@@ -629,8 +629,9 @@
            many digits either one has, and the stack is only as
            wide as the wider operand plus the operator. No ＝:
            the .eq span and the portrait .sp spacing spans hide.
-           Blank problems (slot inside the expression) are not
-           wrapped and keep their single line */
+           Blank (□) problems use the same column: the slot sits
+           in the hidden operand's cell and the known result
+           (.pres) takes the answer slot's place under the rule */
         /* the problem box's height is FIXED by the panel's flex
            layout and must not change when a problem is dealt:
            .problem is taken out of flow (absolute, filling the
@@ -648,6 +649,11 @@
         .pstack .pb{ grid-column:2; grid-row:2; text-align:right; }
         .pstack .vrule{ display:block; height:4px; border-radius:2px; background:var(--text); }
         .pstack .slot{ align-self:flex-end; margin:0; height:1.55em; min-width:1.7em; }
+        /* blank problems: the slot nested in an operand cell gets
+           the same em sizing as the answer slot, and the known
+           result under the rule right-aligns like the slot does */
+        .pstack .pa .slot, .pstack .pb .slot{ margin:0; height:1.55em; min-width:1.7em; padding:0 .18em; }
+        .pstack .pres{ align-self:flex-end; line-height:1.08; }
       }
 
       /* ---------- result screens ---------- */
@@ -5900,7 +5906,30 @@ function renderProblem(){
   var b = G.battle;
   var slot = '<span class="slot'+(b.input ? " filled":"")+'">'+(b.input || "？")+"</span>";
   var html;
-  if(b.prob.blank) html = b.prob.text.replace("□", slot);
+  if(b.prob.blank){
+    /* blank (□) problems take the SAME stack as plain ones: the
+       slot stands in for the hidden operand inside the expression
+       (first or second cell), and the known result takes the
+       answer slot's place — below the rule in landscape, after
+       the ＝ on the portrait single line (the .pstack is inert
+       there, so the spans simply flow in order) */
+    var sides = b.prob.text.split("＝");
+    var bexpr = sides[0].replace(/\s+$/, "");
+    var bres = (sides[1] || "").replace(/^\s+|\s+$/g, "");
+    var bparts = bexpr.split(/\s+/);
+    if(bparts.length===3 && bres){
+      var cellA = bparts[0]==="□" ? slot : bparts[0];
+      var cellB = bparts[2]==="□" ? slot : bparts[2];
+      html = '<span class="pstack"><span class="pexpr">'
+        + '<span class="pa">'+cellA+'</span><span class="sp"> </span>'
+        + '<span class="pop">'+bparts[1]+'</span><span class="sp"> </span>'
+        + '<span class="pb">'+cellB+'</span>'
+        + '<span class="eq"> ＝ </span></span>'
+        + '<span class="vrule"></span><span class="pres">'+bres+"</span></span>";
+    } else {
+      html = b.prob.text.replace("□", slot);
+    }
+  }
   else{
     /* the expression and the answer slot are wrapped in .pstack.
        Portrait keeps the single line: the operand / operator spans
