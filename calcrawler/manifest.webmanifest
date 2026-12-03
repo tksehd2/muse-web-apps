@@ -1,0 +1,16 @@
+{
+  "name": "캘크롤러",
+  "short_name": "캘크롤러",
+  "display": "standalone",
+  "start_url": "./index.html",
+  "scope": "./",
+  "background_color": "#0c0906",
+  "theme_color": "#0c0906",
+  "icons": [
+    {
+      "src": "https://cdn.jsdelivr.net/gh/tksehd2/muse-web-apps@main/calcrawler/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
