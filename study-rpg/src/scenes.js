@@ -101,7 +101,7 @@ class Boot extends Phaser.Scene {
           this.anims.create({
             key: keyFor(actor, facing, motion),
             frames: this.anims.generateFrameNumbers(actor, { start, end: start + 7 }),
-            frameRate: motion === 'idle' ? 6 : motion === 'move' ? 60 : motion === 'cast' ? 32 : 23,
+            frameRate: motion === 'idle' ? 6 : motion === 'move' ? 30 : motion === 'cast' ? 20 : 25,
             repeat: motion === 'idle' || motion === 'move' ? -1 : 0,
           });
         }

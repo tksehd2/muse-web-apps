@@ -7,7 +7,9 @@ SIZE, BASELINE = 64, 58
 OVERLAY = (112, 80)
 ACTORS = ("hero", "hero-female", "guide", "rival", "droplet", "leaf")
 # 立ち絵、左右の歩み、攻撃、発動の原画を既存のコマ順に登録する。
-ACTOR_TIMELINES = ((0,)*8, (0,1,1,0,0,2,2,0), (0,4,3,3,3,4,0,0), (0,4,4,4,4,4,0,0))
+ACTOR_TIMELINES = ((0,)*8, (0,1,1,0,0,2,2,0), (0,4,4,3,3,4,0,0), (0,4,4,4,4,0,0,0))
+# 待機モーションの呼吸: 足元を基準に上半身だけが上下するように、コマごとに全体をずらす。
+IDLE_BOB = (0, -1, -1, -1, 0, 0, 0, 0)
 KINDS = ("sword", "fire-rod", "water-rod", "grass-rod", "keen-sword",
          "lucky-sword", "cap", "band", "vest", "raincoat")
 FX = ("fire", "water", "leaf", "hit", "burst-fire", "burst-water", "burst-leaf", "burst-guard",
@@ -64,7 +66,8 @@ def register_actor(name):
                 head = head_region.getbbox()
                 mid = (head[0] + head[2]) // 2 if head else pic.width // 2
                 left = max(0, min(SIZE - pic.width, SIZE // 2 - mid))
-                sheet.paste(pic, (tick * SIZE + left, (motion * 4 + direction) * SIZE + BASELINE - pic.height))
+                bob = IDLE_BOB[tick] if motion == 0 else 0
+                sheet.paste(pic, (tick * SIZE + left, (motion * 4 + direction) * SIZE + BASELINE - pic.height + bob))
     sheet.save(OUT / (name + ".png"), optimize=True)
 
 
@@ -83,7 +86,9 @@ def register_gear():
         sheet = Image.new("RGBA", (OVERLAY[0] * 8, OVERLAY[1] * 16))
         if index < 6:
             item = cut(weapon, index, 5, 2)
-            item = ImageOps.contain(item, (34, 34), Image.Resampling.LANCZOS)
+            # 杖は細長い原画なので、剣より大きく収めて輪郭を残す。
+            item = ImageOps.contain(item, (36, 36) if index in (1, 2, 3) else (27, 27),
+                                    Image.Resampling.LANCZOS)
         else:
             pictures = [cut(wearables, (index - 6) * 3 + i, 3, 4) for i in range(3)]
         for motion, timeline in enumerate(ACTOR_TIMELINES):
@@ -92,18 +97,43 @@ def register_gear():
                     left = 24
                     top = 8
                     if index < 6:
-                        # 描いた剣と杖を手元に配置するだけ。斜めの原画を持ち方に合わせて回す。
-                        angle, hand_x = ((44, 39), (14, 40), (90, 40), (14, 40))[direction]
-                        if p == 3:
-                            angle -= 65 if direction in (0, 1, 3) else -35
-                            hand_x += 5
-                        held = item.rotate(angle, Image.Resampling.BICUBIC, expand=True)
+                        # 描いた剣と杖を手元に配置する。構え(4)では後ろへ引き、
+                        # 打ち込み(3)では前方へ大きく振る。
                         if direction == 2:
-                            held = ImageOps.mirror(item.rotate(12 if p == 3 else 36,
-                                                              Image.Resampling.BICUBIC, expand=True))
-                            hand_x = SIZE - hand_x
+                            # 横向き(戦闘の基本姿勢): 剣は引き→振り下ろし、杖は構え→前方へ突き出す。
+                            if index in (1, 2, 3):
+                                angle = 115 if p == 3 else 55 if p == 4 else 30
+                            else:
+                                angle = -12 if p == 3 else 80 if p == 4 else 36
+                            held = ImageOps.mirror(item.rotate(angle, Image.Resampling.BICUBIC, expand=True))
+                            hand_x = SIZE - (40 + (8 if p == 3 else -2 if p == 4 else 0))
+                        else:
+                            angle, hand_x = ((44, 39), (14, 40), (90, 40), (14, 40))[direction]
+                            if direction == 1:
+                                # 正面: 打ち込みは左へ伸ばした拳に柄を合わせる。
+                                if p == 3:
+                                    angle, hand_x = 20, 16
+                                elif p == 4:
+                                    angle, hand_x = 85, 23
+                            elif direction == 3:
+                                # 右向き(戦闘の主人公): 剣は頭上後方へ引いてから前方へ、
+                                # 杖は発射の瞬間に前方へ突き出す。
+                                if index in (1, 2, 3):
+                                    if p == 3:
+                                        angle, hand_x = -75, 56
+                                elif p == 3:
+                                    angle, hand_x = -60, 52
+                                elif p == 4:
+                                    angle, hand_x = 85, 36
+                            elif p == 3:
+                                angle -= 65
+                                hand_x += 8
+                            elif p == 4:
+                                angle += 35
+                                hand_x -= 2
+                            held = item.rotate(angle, Image.Resampling.BICUBIC, expand=True)
                         frame = Image.new("RGBA", OVERLAY)
-                        down_by = 35 if p >= 3 else 43
+                        down_by = 34 if p == 3 else 38 if p == 4 else 43
                         frame.paste(held, (left + hand_x - held.width // 2, top + down_by - (held.height * 4 // 5)))
                     else:
                         pic = pictures[(1,0,2,2)[direction]]
@@ -113,7 +143,8 @@ def register_gear():
                             ((33, 17), 10), ((32, 10), 13), ((28, 21), 38), ((29, 22), 38),
                         )[index - 6]
                         frame = stamped(pic, dimensions, (left + 32, top + y))
-                    sheet.paste(frame, (t * OVERLAY[0], (motion * 4 + direction) * OVERLAY[1]))
+                    bob = IDLE_BOB[t] if motion == 0 else 0
+                    sheet.paste(frame, (t * OVERLAY[0], (motion * 4 + direction) * OVERLAY[1] + bob))
         sheet.save(OUT / f"gear-{kind}.png", optimize=True)
 
 
