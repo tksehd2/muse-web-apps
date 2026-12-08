@@ -1,0 +1,21 @@
+{
+  "name": "toyosu-quiz-rpg",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "豊洲一丁目を歩き、クイズで戦うブラウザRPG",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "vite": "^7.2.2"
+  }
+}
