@@ -6,15 +6,15 @@
     <meta name="theme-color" content="#1c3135">
     <meta name="description" content="豊洲一丁目を歩いて、クイズで戦おう。">
     <title>豊洲クイズ探検｜一丁目</title>
-    <script type="module" crossorigin src="./assets/index-Bt4gB6mY.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-C7tcDYH2.css">
+    <script type="module" crossorigin src="./assets/index-CEtpdj1X.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B9XXjTxF.css">
   </head>
   <body>
     <main id="game" data-phase="loading" aria-label="豊洲クイズ探検">
       <section id="stage" aria-label="ゲーム画面">
         <div id="canvas-frame"><div id="canvas"></div></div>
         <div id="stage-hud">
-          <div class="area-tag"><span class="area-dot"></span><span id="area-name">豊洲一丁目</span></div>
+          <div class="area-tag"><img class="area-dot" src="./art/painted/ui-idle.png" alt=""><span id="area-name">豊洲一丁目</span></div>
         </div>
         <div id="defense-layer" hidden></div>
         <div id="curtain" aria-hidden="true"></div>
@@ -22,9 +22,7 @@
       <section id="panel" aria-label="操作" tabindex="-1">
         <header id="panel-toolbar" aria-label="ステータスとメニュー">
           <div class="hp-tag" role="group" aria-label="体力">
-            <svg class="hp-heart" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path fill="currentColor" d="M12 21 3.6 12.7a5.4 5.4 0 0 1 7.6-7.6l.8.8.8-.8a5.4 5.4 0 0 1 7.6 7.6Z"/>
-            </svg>
+            <img class="hp-heart" src="./art/painted/ui-heart.png" alt="">
             <span id="hp-now"></span>
           </div>
           <div id="exp-meter" class="exp-meter" role="progressbar" aria-label="経験値" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0">
@@ -32,9 +30,7 @@
           </div>
           <div class="toolbar-gold" role="group" aria-label="所持金"><span id="gold-now"></span></div>
           <button id="open-menu" type="button" class="toolbar-button" data-cmd="open-menu" aria-label="メニュー">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
-              <path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-            </svg>
+            <img class="toolbar-icon" src="./art/painted/ui-menu.png" width="22" height="22" alt="">
           </button>
         </header>
         <div id="panel-content"><p class="loading">一丁目を読みこみ中…</p></div>
