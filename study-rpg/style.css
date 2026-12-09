@@ -199,7 +199,7 @@ p, h1, h2, h3 { margin: 0; }
   background: var(--paper); color: var(--text);
   font-size: clamp(16px, 4vw, 22px); letter-spacing: .04em; pointer-events: none;
 }
-.direction.interact.ready { background: #ffd968; box-shadow: inset 0 2px #fff3c4, 0 2px #b8860b; }
+.direction.interact.ready { background: #ffd968; box-shadow: inset 0 2px #fff3c4, 0 0 0 3px #b8860b, 0 2px #b8860b; transform: scale(1.08); }
 .action {
   min-height: 31px; padding: 4px 10px; font-size: 13px; cursor: pointer; color: var(--text);
   border: 3px solid var(--ink);

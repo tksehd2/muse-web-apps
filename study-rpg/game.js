@@ -595,18 +595,42 @@ class Game extends Phaser.Scene {
   // ---------- interaction ----------
   near(list, tol) { return list.find(o => Math.abs(o.s - this.s) < tol); }
 
+  // every interactable in range, nearest first — shared by onInteract and the ready light.
+  // (fixed priority let the eraser NPC, whose range reaches the house doorway, hijack it.)
+  nearestTarget() {
+    const cands = [];
+    const push = (list, tol, kind) => list.forEach(o => {
+      const d = Math.abs(o.s - this.s);
+      if (d < tol) cands.push({ d, kind, o });
+    });
+    push(this.npcObjs, 200, 'npc');
+    this.propObjs.forEach(pr => {
+      if (pr.key !== 'house' && pr.key !== 'shop') return;
+      const d = Math.abs(pr.s - this.s);
+      if (d < 200) cands.push({ d, kind: pr.key, o: pr });
+    });
+    this.monObjs.forEach(m => {
+      if (!m.alive) return;
+      const d = Math.abs(m.s - this.s);
+      if (d < 150) cands.push({ d, kind: 'monster', o: m });
+    });
+    push(this.tapeObjs, 230, 'tape');
+    cands.sort((a, b) => a.d - b.d);
+    return cands[0] || null;
+  }
+
   onInteract() {
     if (this.state === 'dialogue') { window.__panel.advanceDialogue(); return; }
     if (this.state !== 'play') return;
-    const npc = this.near(this.npcObjs, 200);
-    if (npc) { this.showDialogue(npc.name, npc.line); return; }
-    // priority: npc -> house/shop props -> monster -> tape -> signpost
-    const prop = this.propObjs.find(p => (p.key === 'house' || p.key === 'shop') && Math.abs(p.s - this.s) < 170);
-    if (prop) { if (prop.key === 'house') this.openHousing(); else this.openShop(); return; }
-    const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 150);
-    if (mon) { this.startBattle(mon); return; }
-    const tape = this.near(this.tapeObjs, 230);
-    if (tape) { this.startTravel(tape.to); return; }
+    const target = this.nearestTarget();
+    if (target) {
+      if (target.kind === 'npc') this.showDialogue(target.o.name, target.o.line);
+      else if (target.kind === 'house') this.openHousing();
+      else if (target.kind === 'shop') this.openShop();
+      else if (target.kind === 'monster') this.startBattle(target.o);
+      else if (target.kind === 'tape') this.startTravel(target.o.to);
+      return;
+    }
     if (Math.abs(130 - this.s) < 120 && this.planetId === 'drawer' || Math.abs(170 - this.s) < 120 && this.planetId === 'mint') {
       this.showDialogue('표지판', this.P.sign); return;
     }
@@ -1098,11 +1122,7 @@ class Game extends Phaser.Scene {
     });
     // old panels.updateWorld: the interact button lights up when a target is in range
     if (window.__input && window.__input.setReady) {
-      const ready = this.state === 'play' && (
-        this.npcObjs.some(n => Math.abs(n.s - this.s) < 200) ||
-        this.propObjs.some(p => (p.key === 'house' || p.key === 'shop') && Math.abs(p.s - this.s) < 170) ||
-        this.monObjs.some(m => m.alive && Math.abs(m.s - this.s) < 150) ||
-        this.tapeObjs.some(tp => Math.abs(tp.s - this.s) < 230));
+      const ready = this.state === 'play' && !!this.nearestTarget();
       if (ready !== this._interactReady) { this._interactReady = ready; window.__input.setReady(ready); }
     }
   }
