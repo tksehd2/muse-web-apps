@@ -1952,16 +1952,13 @@ function updatePlayerMotion(dt) {
   }
   if (!moveVel) return;
   const delta = moveVel * dt;
+  let travelled = 0;
   if (state.map === 'street') {
     // NO body blocking and NO planet ends (user orders): the planet is
     // a full circle, so movement wraps around the whole circumference —
     // walking far enough in one direction returns you to the start.
     state.s = wrapS(state.s + delta);
-    const travelled = Math.abs(delta);
-    if (travelled) {
-      stepTravel += travelled;
-      while (stepTravel >= TILEPX) { stepTravel -= TILEPX; state.steps++; persist(); }
-    }
+    travelled = Math.abs(delta);
     const foe = residents.find(npc => npc.planet === state.planet && !npc.hidden &&
       chasesIntoBattle(npc) && wrapDist(npc.s, state.s) < TILEPX * 0.55);
     if (foe) { foe.alerted = true; startBattle(foe); }
@@ -1970,8 +1967,20 @@ function updatePlayerMotion(dt) {
     if (!room) return;
     // NO furniture collision (user order): free passage across the room;
     // only the room ends constrain movement.
+    const before = state.roomS;
     state.roomS = clampMove(state.roomS, state.roomS + delta,
       EMPTY, room.boundsPx.min + 20, room.boundsPx.max - 20);
+    travelled = Math.abs(state.roomS - before);
+  }
+  // Step accounting + save persistence are SHARED by street and rooms
+  // (§21): a room save must record where the player actually stands,
+  // exactly like a street save — previously room movement never
+  // persisted, so an indoor save silently kept the position of the
+  // last action (entry/purchase) and a reload teleported the player
+  // back to it, desyncing the saved position from the room layout.
+  if (travelled) {
+    stepTravel += travelled;
+    while (stepTravel >= TILEPX) { stepTravel -= TILEPX; state.steps++; persist(); }
   }
 }
 
