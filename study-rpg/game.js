@@ -50,16 +50,16 @@ class Game extends Phaser.Scene {
 
   preload() {
     const A = 'assets/';
-    ['house', 'shop', 'signpost', 'monster', 'npc-eraser', 'disc-drawer', 'disc-mint', 'sky', 'tape', 'far'].forEach(k => this.load.image(k, A + k + '.png'));
+    ['house', 'shop', 'signpost', 'monster', 'npc-eraser', 'disc-drawer', 'disc-mint', 'sky', 'tape', 'far', 'icon-battle'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
   }
 
   create() {
     this.W = this.scale.width; this.H = this.scale.height;
-    this.AX = this.W / 2; this.AY = this.H - 110;
+    this.AX = this.W / 2; this.AY = this.H - 64;
     this.scale.on('resize', gameSize => {
       this.W = gameSize.width; this.H = gameSize.height;
-      this.AX = this.W / 2; this.AY = this.H - 110;
+      this.AX = this.W / 2; this.AY = this.H - 64;
       this.layoutDynamic();
     });
     if (window.__input) window.__input.onInteract = () => this.onInteract();
@@ -68,7 +68,6 @@ class Game extends Phaser.Scene {
     this.world = this.add.container(0, 0);
     this.makeChar();
     this.makeParticles();
-    this.makeDialogue();
     this.state = 'play';
     this.vel = 0; this.stepAcc = 0; this.skidCd = 0; this.camLift = 0; this.lean = 0;
     this.inputState = { dir: 0 };
@@ -154,9 +153,10 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, 'monster').setOrigin(0.5, 1);
       spr.setScale(96 / spr.width);
       this.world.add(spr);
-      const tag = this.add.text(0, 0, '⚔', { fontSize: '26px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 11, y: 6 } }).setOrigin(0.5, 1).setVisible(false).setDepth(15);
+      const tag = this.add.image(0, 0, 'icon-battle').setOrigin(0.5, 1).setVisible(false).setDepth(15);
+      tag.setDisplaySize(56, 56);
       this.tagObjs.push(tag);
-      return { ...m, spr, tag, home: m.s, dir: 1, hp: m.hp, alive: true };
+      return { ...m, spr, tag, home: m.s, dir: 1, hp: m.hp, alive: true, phase: Math.random() * 6 };
     });
     this.tapeObjs = P.tapes.map(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
@@ -193,7 +193,6 @@ class Game extends Phaser.Scene {
       this.farW = this.W;
     }
     if (this.P) this.updateWorldTransform();
-    if (this.dlg) this.layoutDialogue();
   }
 
   // ---------- character rig ----------
@@ -235,100 +234,73 @@ class Game extends Phaser.Scene {
     }
   }
 
-  // ---------- HUD / dialogue / buttons ----------
-  makeDialogue() {
-    this.dlg = this.add.container(0, 0).setVisible(false).setDepth(20);
-    this.dlgBg = this.add.graphics();
-    this.dlgName = this.add.text(0, 0, '', { fontSize: '17px', color: '#9c5a78', fontStyle: 'bold', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
-    this.dlgText = this.add.text(0, 0, '', { fontSize: '20px', color: '#33302a', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
-    this.dlg.add([this.dlgBg, this.dlgName, this.dlgText]);
-    this.numpad = this.add.container(0, 0).setVisible(false).setDepth(21);
-    this.padKeys = [];
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
-    keys.forEach(k => {
-      const kb = this.add.text(0, 0, k, { fontSize: '17px', color: '#33302a', backgroundColor: '#f0e6cd', padding: { x: 10, y: 1 }, fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" })
-        .setInteractive({ useHandCursor: true });
-      kb.on('pointerdown', () => this.padInput(k));
-      this.numpad.add(kb);
-      this.padKeys.push(kb);
-    });
-    this.layoutDialogue();
+  // ---------- dialogue (DOM panel bridge) ----------
+  showDialogue(name, text) {
+    this.state = 'dialogue';
+    window.__panel.showDialogue([{ name, text }], () => { this.state = 'play'; });
   }
-
-  layoutDialogue() {
-    if (!this.dlg) return;
-    const y = this.H - 206; // dialogue zone relative to the stage height
-    this.dlgBg.clear();
-    this.dlgBg.fillStyle(0xfffdf4, 0.97); this.dlgBg.fillRoundedRect(16, y, this.W - 32, 90, 12);
-    this.dlgBg.lineStyle(3, 0x5b4632, 1); this.dlgBg.strokeRoundedRect(16, y, this.W - 32, 90, 12);
-    this.dlgName.setPosition(36, y + 10);
-    this.dlgText.setPosition(36, y + 36);
-    this.dlgText.setWordWrapWidth(this.W - 90);
-    this.padKeys.forEach((kb, i) => {
-      kb.setPosition(this.W - 268 + (i % 3) * 62, y + 6 + Math.floor(i / 3) * 21);
-    });
-  }
-
-  showDialogue(name, text, battle) {
-    this.dlgName.setText(name || '');
-    this.dlgText.setText(text);
-    this.dlgText.setWordWrapWidth(battle ? this.W - 330 : this.W - 90);
-    this.dlg.setVisible(true);
-    this.numpad.setVisible(!!battle);
-  }
-  hideDialogue() { this.dlg.setVisible(false); this.numpad.setVisible(false); }
 
   bindKeys() {
     this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,A,D,UP,SPACE,ENTER');
-    this.input.keyboard.on('keydown', e => {
-      if (this.state === 'battle') {
-        if (/^[0-9]$/.test(e.key)) this.padInput(e.key);
-        else if (e.key === 'Backspace') this.padInput('⌫');
-        else if (e.key === 'Enter') this.padInput('OK');
-      }
-    });
   }
 
   // ---------- interaction ----------
   near(list, tol) { return list.find(o => Math.abs(o.s - this.s) < tol); }
 
   onInteract() {
-    if (this.state === 'dialogue') { this.hideDialogue(); this.state = 'play'; return; }
+    if (this.state === 'dialogue') { window.__panel.advanceDialogue(); return; }
     if (this.state !== 'play') return;
     const npc = this.near(this.npcObjs, 200);
-    if (npc) { this.state = 'dialogue'; this.showDialogue(npc.name, npc.line); return; }
+    if (npc) { this.showDialogue(npc.name, npc.line); return; }
     const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 150);
     if (mon) { this.startBattle(mon); return; }
     const tape = this.near(this.tapeObjs, 230);
     if (tape) { this.startTravel(tape.to); return; }
     if (Math.abs(130 - this.s) < 120 && this.planetId === 'drawer' || Math.abs(170 - this.s) < 120 && this.planetId === 'mint') {
-      this.state = 'dialogue'; this.showDialogue('표지판', this.P.sign); return;
+      this.showDialogue('표지판', this.P.sign); return;
     }
   }
 
-  // ---------- battle ----------
+  // ---------- battle (DOM panel: problem + choices, old-game structure) ----------
   startBattle(mon) {
     this.state = 'battle';
     this.battleMon = mon;
-    this.answer = '';
-    this.nextProblem();
+    this.battleBusy = false;
+    this.problem = this.genProblem();
+    window.__panel.showBattle({
+      title: '몬스터와의 배틀',
+      question: this.problem.q,
+      choices: this.makeChoices(this.problem.v),
+      skills: [],
+      onPick: val => this.pickAnswer(val),
+    });
+  }
+  genProblem() {
+    const a = 2 + Math.floor(Math.random() * 8), b = 1 + Math.floor(Math.random() * 9);
+    return Math.random() < 0.5 ? { q: `${a} + ${b} = ?`, v: a + b } : { q: `${a + b} − ${b} = ?`, v: a };
+  }
+  makeChoices(v) {
+    const set = new Set([v]);
+    const cands = [];
+    if (v >= 10) cands.push(parseInt(String(v).split('').reverse().join(''), 10)); // digit swap
+    cands.push(v + 1, v - 1, v + 2, v - 2, v + 10, v - 10, v + 3, v - 3, v + 11, v + 20);
+    Phaser.Utils.Array.Shuffle(cands);
+    for (const c of cands) {
+      if (set.size >= 4) break;
+      if (c >= 0 && !set.has(c)) set.add(c);
+    }
+    let extra = 4;
+    while (set.size < 4) { if (!set.has(v + extra)) set.add(v + extra); extra += 1; }
+    return Phaser.Utils.Array.Shuffle([...set]);
   }
   nextProblem() {
-    const a = 2 + Math.floor(Math.random() * 8), b = 1 + Math.floor(Math.random() * 9);
-    this.problem = Math.random() < 0.5 ? { q: `${a} + ${b} = ?`, v: a + b } : { q: `${a + b} − ${b} = ?`, v: a };
-    this.answer = '';
-    this.showDialogue('몬스터', `${this.problem.q}   답: `, true);
+    this.problem = this.genProblem();
+    window.__panel.battleNext(this.problem.q, this.makeChoices(this.problem.v));
   }
-  padInput(k) {
-    if (this.state !== 'battle') return;
-    if (k === '⌫') this.answer = this.answer.slice(0, -1);
-    else if (k === 'OK') return this.checkAnswer();
-    else if (this.answer.length < 3) this.answer += k;
-    this.dlgText.setText(`${this.problem.q}   답: ${this.answer}`);
-  }
-  checkAnswer() {
-    if (parseInt(this.answer, 10) === this.problem.v) {
-      const mon = this.battleMon;
+  pickAnswer(val) {
+    if (this.state !== 'battle' || this.battleBusy) return;
+    const mon = this.battleMon;
+    if (val === this.problem.v) {
       mon.hp -= 1;
       this.tweens.add({ targets: this.char, x: this.char.x + (mon.s > this.s ? 46 : -46), duration: 130, yoyo: true });
       this.parts.handR.spr.setRotation(-1.9);
@@ -338,16 +310,15 @@ class Game extends Phaser.Scene {
       if (mon.hp <= 0) {
         mon.alive = false;
         this.tweens.add({ targets: mon.spr, scaleX: 0.05, scaleY: 0.05, alpha: 0, duration: 350 });
-        this.hideDialogue(); this.state = 'play';
-        this.showDialogue('', '몬스터를 물리쳤다!'); this.state = 'dialogue';
+        this.showDialogue('', '몬스터를 물리쳤다!');
       } else {
-        this.showDialogue('몬스터', `맞혔다! 몬스터 체력 ${mon.hp} 남음. 다음 문제!`, true);
-        this.time.delayedCall(700, () => this.nextProblem());
+        this.battleBusy = true;
+        window.__panel.battleFeedback(`맞혔다! 몬스터 체력 ${mon.hp} 남음. 다음 문제!`);
+        window.__panel.battleLock(true);
+        this.time.delayedCall(700, () => { this.battleBusy = false; this.nextProblem(); });
       }
     } else {
-      this.tweens.add({ targets: this.dlg, x: 6, duration: 50, yoyo: true, repeat: 3 });
-      this.answer = '';
-      this.dlgText.setText(`${this.problem.q}   답: `);
+      window.__panel.battleShake();
     }
   }
 
@@ -458,8 +429,7 @@ class Game extends Phaser.Scene {
       m.tag.setVisible(inRange);
       if (inRange) {
         const d = m.s - this.phiD * this.P.R;
-        m.tag.setPosition(this.AX + d, this.AY + 2 - terrainH(th) - m.spr.displayHeight - 8 + this.camLift);
-        m.tag.setRotation(d / this.P.R);
+        m.tag.setPosition(this.AX + d, this.AY + 2 - terrainH(th) - m.spr.displayHeight - 10 + this.camLift + 4 * Math.sin(t / 320 + m.phase));
       }
     });
   }
