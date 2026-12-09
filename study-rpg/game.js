@@ -39,10 +39,10 @@ const CK = 0.21; // character scale (crop units -> screen via container scale)
 
 // terrain undulation: planet-local surface height, periodic in theta (gentle hills on the rim band)
 function terrainH(th) {
-  return 20 * Math.sin(3 * th + 1.7) + 12 * Math.sin(7 * th + 0.4) + 6 * Math.sin(13 * th + 4.1);
+  return 26 * Math.sin(3 * th + 1.7) + 15 * Math.sin(7 * th + 0.4) + 7 * Math.sin(13 * th + 4.1);
 }
 function terrainSlope(th, R) { // dh/ds at angle th
-  return (60 * Math.cos(3 * th + 1.7) + 84 * Math.cos(7 * th + 0.4) + 78 * Math.cos(13 * th + 4.1)) / R;
+  return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
 }
 
 class Game extends Phaser.Scene {
@@ -122,6 +122,8 @@ class Game extends Phaser.Scene {
     this.planetId = id;
     this.P = PLANETS[id];
     this.world.removeAll(true);
+    if (this.tagObjs) this.tagObjs.forEach(tg => tg.destroy());
+    this.tagObjs = [];
     const P = this.P, R = P.R;
     const disc = this.add.image(0, 0, P.disc).setDisplaySize(2 * R * 1.01, 2 * R * 1.01);
     this.world.add(disc);
@@ -136,16 +138,16 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, n.key).setOrigin(0.5, 1);
       spr.setScale(n.w / spr.width);
       this.world.add(spr);
-      const tag = this.add.text(0, 0, '···', { fontSize: '26px', color: '#5b4632', fontStyle: 'bold' }).setOrigin(0.5, 1).setVisible(false);
-      this.world.add(tag);
+      const tag = this.add.text(0, 0, '···', { fontSize: '26px', color: '#5b4632', fontStyle: 'bold' }).setOrigin(0.5, 1).setVisible(false).setDepth(15);
+      this.tagObjs.push(tag);
       return { ...n, spr, tag, phase: Math.random() * 6 };
     });
     this.monObjs = P.monsters.map(m => {
       const spr = this.add.image(0, 0, 'monster').setOrigin(0.5, 1);
       spr.setScale(96 / spr.width);
       this.world.add(spr);
-      const tag = this.add.text(0, 0, '⚔', { fontSize: '26px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 11, y: 6 } }).setOrigin(0.5, 1).setVisible(false);
-      this.world.add(tag);
+      const tag = this.add.text(0, 0, '⚔', { fontSize: '26px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 11, y: 6 } }).setOrigin(0.5, 1).setVisible(false).setDepth(15);
+      this.tagObjs.push(tag);
       return { ...m, spr, tag, home: m.s, dir: 1, hp: m.hp, alive: true };
     });
     this.tapeObjs = P.tapes.map(t => {
@@ -293,11 +295,11 @@ class Game extends Phaser.Scene {
   onInteract() {
     if (this.state === 'dialogue') { this.hideDialogue(); this.state = 'play'; return; }
     if (this.state !== 'play') return;
-    const npc = this.near(this.npcObjs, 170);
+    const npc = this.near(this.npcObjs, 200);
     if (npc) { this.state = 'dialogue'; this.showDialogue(npc.name, npc.line); return; }
-    const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 110);
+    const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 150);
     if (mon) { this.startBattle(mon); return; }
-    const tape = this.near(this.tapeObjs, 170);
+    const tape = this.near(this.tapeObjs, 230);
     if (tape) { this.startTravel(tape.to); return; }
     if (Math.abs(130 - this.s) < 120 && this.planetId === 'drawer' || Math.abs(170 - this.s) < 120 && this.planetId === 'mint') {
       this.state = 'dialogue'; this.showDialogue('표지판', this.P.sign); return;
@@ -418,7 +420,7 @@ class Game extends Phaser.Scene {
     const maxStep = 0.85 * dt;
     if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
     this.phiD += step;
-    const liftT = this.state === 'play' ? Phaser.Math.Clamp(-slope * 130, -10, 11) : 0;
+    const liftT = this.state === 'play' ? Phaser.Math.Clamp(-slope * 80, -8, 9) : 0;
     this.camLift += (liftT - this.camLift) * (1 - Math.exp(-4 * dt));
     this.updateWorldTransform();
     if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(AX + (this.s - this.phiD * R), AY + 2 - terrainH(this.s / R) + this.camLift);
@@ -427,16 +429,16 @@ class Game extends Phaser.Scene {
 
     // npc idle + prompt
     this.npcObjs.forEach(n => {
-      const rr = this.P.R + terrainH(n.s / this.P.R) + 3 * Math.sin(t / 480 + n.phase);
-      n.spr.setPosition(rr * Math.sin(n.s / this.P.R), -rr * Math.cos(n.s / this.P.R));
-      n.spr.setRotation(n.s / this.P.R);
-      const inRange = Math.abs(n.s - this.s) < 170 && this.state === 'play';
+      const th = n.s / this.P.R;
+      const rr = this.P.R + terrainH(th) + 3 * Math.sin(t / 480 + n.phase);
+      n.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
+      n.spr.setRotation(th);
+      const inRange = Math.abs(n.s - this.s) < 200 && this.state === 'play';
       n.tag.setVisible(inRange);
       if (inRange) {
-        const th = n.s / this.P.R;
-        const tr = this.P.R + terrainH(th) + n.spr.displayHeight + 26;
-        n.tag.setPosition(tr * Math.sin(th), -tr * Math.cos(th));
-        n.tag.setRotation(th);
+        const d = n.s - this.phiD * this.P.R;
+        n.tag.setPosition(AX + d, AY + 2 - terrainH(th) - n.spr.displayHeight - 8 + this.camLift);
+        n.tag.setRotation(d / this.P.R);
       }
     });
     // monster patrol + encounter
@@ -452,12 +454,12 @@ class Game extends Phaser.Scene {
       m.spr.setRotation(th);
       m.spr.setScale((96 / m.spr.width) * (m.dir > 0 ? 1 : -1), 96 / m.spr.width);
       // old-game method: battle icon bubble over the monster's head when near; interact button starts the battle (no touch-to-battle)
-      const inRange = this.state === 'play' && Math.abs(m.s - this.s) < 110;
+      const inRange = this.state === 'play' && Math.abs(m.s - this.s) < 150;
       m.tag.setVisible(inRange);
       if (inRange) {
-        const tr = this.P.R + terrainH(th) + m.spr.displayHeight + 26;
-        m.tag.setPosition(tr * Math.sin(th), -tr * Math.cos(th));
-        m.tag.setRotation(th);
+        const d = m.s - this.phiD * this.P.R;
+        m.tag.setPosition(AX + d, AY + 2 - terrainH(th) - m.spr.displayHeight - 8 + this.camLift);
+        m.tag.setRotation(d / this.P.R);
       }
     });
   }
