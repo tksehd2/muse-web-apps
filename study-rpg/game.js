@@ -438,7 +438,9 @@ class Game extends Phaser.Scene {
   makeSkyFx() {
     this.farA = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
     this.farB = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
-    this.farW = this.farA.displayWidth;
+    this.farA.setDisplaySize(this.W, this.W * 316 / 1800);
+    this.farB.setDisplaySize(this.W, this.W * 316 / 1800);
+    this.farW = this.W;
     this.nextDisc = this.add.image(this.AX, 92, 'disc-mint').setDepth(-1).setAlpha(0).setScale(0.1).setTint(0x93a3b8);
   }
 
@@ -477,8 +479,10 @@ class Game extends Phaser.Scene {
     if (this.tagObjs) this.tagObjs.forEach(tg => tg.destroy());
     this.tagObjs = [];
     const P = this.P, R = P.R;
-    const disc = this.add.image(0, 0, P.disc).setDisplaySize(2 * R * 1.01, 2 * R * 1.01);
-    this.world.add(disc);
+    // the planet disc is scene-level (not in the rotating world container) so its rim can
+    // be glued to the hero's feet every frame — see updateWorldTransform
+    if (!this.discImg) this.discImg = this.add.image(0, 0, P.disc).setDepth(-1);
+    this.discImg.setTexture(P.disc);
     this.propObjs = [];
     P.props.forEach(p => {
       const spr = this.add.image(0, 0, p.key).setOrigin(0.5, 1);
@@ -527,14 +531,21 @@ class Game extends Phaser.Scene {
   updateWorldTransform() {
     this.world.setPosition(this.AX, this.AY + this.P.R + (this.camLift || 0));
     this.world.setRotation(-this.phiD);
+    if (this.discImg && this.P) {
+      const R = this.P.R;
+      this.discImg.setDisplaySize(2 * R * 1.01, 2 * R * 1.01);
+      // rim top == hero's feet: AY + 2 - terrainH(hero) + camLift
+      this.discImg.setPosition(this.AX, this.AY + 2 + R + (this.camLift || 0) - terrainH(this.s / R));
+      this.discImg.setRotation(-this.phiD);
+    }
   }
 
   // re-layout everything that depends on the stage size
   layoutDynamic() {
     if (this.skyImg) this.skyImg.setDisplaySize(this.W, this.H);
-    if (this.farA && this.W > this.farW) {
-      this.farA.setDisplaySize(this.W, this.farA.displayHeight);
-      this.farB.setDisplaySize(this.W, this.farB.displayHeight);
+    if (this.farA) {
+      this.farA.setDisplaySize(this.W, this.W * 316 / 1800);
+      this.farB.setDisplaySize(this.W, this.W * 316 / 1800);
       this.farW = this.W;
     }
     if (this.P) this.updateWorldTransform();
