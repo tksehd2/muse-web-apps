@@ -554,11 +554,11 @@ function closedChestDialogue(remainingMs) {
 // content/residents.js (ported verbatim)
 // =====================================================================
 const RESIDENT_TEMPLATES = Object.freeze({
-  guide: { kind: 'talk', actor: 'guide', name: 'みちこさん', interval: 1750, movement: 'patrol' },
-  sign: { kind: 'talk', actor: 'sign' },
-  // Old-game monsters (リク / しずくん / はっぱまる) REMOVED by user order —
-  // they do not fit the 文具世界 stationery concept (§15). The battle system
-  // stays and will serve future stationery-world monsters.
+  // ALL old-game resident templates REMOVED by user order — the monsters
+  // (リク / しずくん / はっぱまる, §15) and the guide/sign NPCs (§26 content
+  // sweep): old content does not fit the 文具世界 stationery concept. The
+  // battle system stays and will serve future stationery-world monsters;
+  // future stationery NPCs will get new templates here.
 });
 
 function placeResident(template, placement) {
@@ -642,8 +642,12 @@ const arcX = (left, x) => (x - left + 0.5) * TILEPX;
 // bootResidents() runs during initial script evaluation, long before
 // the scene section; it used to sit there and would TDZ-throw here.)
 const BASE_R = 1024;                   // planet radius = disc texture radius (2048px file at scale 1)
-const FRONT_DY = 26;                   // front disc/ring centre offset below the world centre: only a near rim band (below the hero's feet) crosses the screen bottom
+// (FRONT_DY deleted in §25: this is an orthographic SIDE view, not
+// perspective — the front disc shares the EXACT centre/radius of the
+// back disc; front/back depth comes only from render order and the
+// front copy's random rotation phase offset.)
 const CIRC = 2 * Math.PI * BASE_R;     // ≈ 6434 world units — one full lap
+const BUFFER_PX = 165;                 // camera deadzone half-width (arc px around the anchor): inside it only the hero moves, the world is still; past it the world rotates 1:1 with the player (§24)
 const wrapS = s => ((s % CIRC) + CIRC) % CIRC;
 // Shortest signed delta from b to a on the circle, in (-CIRC/2, CIRC/2].
 const wrapDelta = (a, b) => { const d = wrapS(a - b); return d > CIRC / 2 ? d - CIRC : d; };
@@ -683,9 +687,9 @@ const PLANET_ICHICHOME = {
   // coordinates over the FULL circumference — the old layout squeezed the
   // top-view street map's coordinates into s∈[24,2496] (38% of the circle),
   // crowded and overlapping, with the back side empty. Fixed points the
-  // design respects: spawn/guide s=1584, tape s=1680 (zone kept clear of
-  // props), sign s=1704, fish-feed s=2016, park-sign s=432, lot signposts
-  // at s=1435/2299. Rhythm: plaza cluster near spawn, then alternating
+  // design respects: spawn s=1584, tape s=1680 (zone kept clear of
+  // props), dressing signposts s=1704/336, lot signposts at s=1435/2299.
+  // Rhythm: plaza cluster near spawn, then alternating
   // trees (variants alternate), lamps at long intervals, and quiet
   // negative-space stretches on the back side with only low accents.
   // Every centre gap ≥ the two sprites' half-width sum (no overlaps).
@@ -702,19 +706,13 @@ const PLANET_ICHICHOME = {
     { type: 'tree-gold', s: 5650 }, { type: 'planter-pink', s: 5950 },
     { type: 'bench', s: 6200 },
   ],
-  spots: [
-    { id: 'canal-fish-feed', kind: 'fishFeed', planet: 'ichichome', s: arcX(-6, 19),
-      splashS: arcX(-6, 21) },
-  ],
-  residents: [
-    placeResident('guide', { id: 'guide', planet: 'ichichome', s: arcX(-6, 10), facing: 'down',
-      patrolS: [arcX(-6, 10) - 24, arcX(-6, 10) + 56],
-      lines: ['豊洲(とよす)一丁目(いっちょうめ)へようこそ！ 近(ちか)くの人(ひと)や家(いえ)は、まんなかのボタンで調(しら)べられるよ。', '北(きた)の「おうち」は きみの家(いえ)だよ。見(み)つけた かぐを ここに かざれるよ。'] }),
-    placeResident('sign', { id: 'sign', planet: 'ichichome', s: arcX(-6, 11) + 24, name: '一丁目(いっちょうめ)の立(た)て札(ふだ)',
-      lines: ['ここは豊洲(とよす)一丁目(いっちょうめ)。北東(ほくとう)の青(あお)い屋根(やね)は ぶきやだよ。', '家(いえ)の中(なか)の宝箱(たからばこ)は、時間(じかん)がたつとまた開(あ)けられるよ。'] }),
-    placeResident('sign', { id: 'park-sign', planet: 'ichichome', s: arcX(-6, -3), name: '西(にし)の小(ちい)さな公園(こうえん)',
-      lines: ['西(にし)の公園(こうえん)から北(きた)へまわると、運河(うんが)の遊歩道(ゆうほどう)まで歩(ある)けるよ。'] }),
-  ],
+  // Content sweep (§26, user blanket order): ALL old-game field content
+  // is deleted — the fish-feed spot and the ported guide/sign NPCs with
+  // their old dialogue are gone. The two signposts remain as pure
+  // set-dressing (no text, no talk target) at their §23 fixed points.
+  spots: [],
+  signs: [arcX(-6, 11) + 24, arcX(-6, -3)],
+  residents: [],
 };
 
 const PLANET_NORTH_BANK = {
@@ -732,10 +730,10 @@ const PLANET_NORTH_BANK = {
     { type: 'tree-gold', s: 5500 }, { type: 'planter-pink', s: 6050 },
   ],
   spots: [],
-  residents: [
-    placeResident('sign', { id: 'north-sign', planet: 'north-bank', s: arcX(9, 12), name: '運河(うんが)の北広場(きたひろば)',
-      lines: ['ここは運河(うんが)の北広場(きたひろば)。道(みち)を南(みなみ)にもどると、一丁目(いっちょうめ)の家(いえ)が見(み)えてくるよ。'] }),
-  ],
+  // Content sweep (§26): the ported north-sign NPC/dialogue is deleted;
+  // its signpost stays as set-dressing only. Quiet nature + tape arrival.
+  signs: [arcX(9, 12)],
+  residents: [],
 };
 
 const PLANETS = Object.freeze([PLANET_ICHICHOME, PLANET_NORTH_BANK]);
@@ -751,13 +749,14 @@ const HOUSE_BY_ID = new Map(HOUSES.map(house => [house.id, house]));
 const PLANET_BY_ID = Object.fromEntries(PLANETS.map(planet => [planet.id, planet]));
 const EMPTY = Object.freeze([]);
 const DOOR_TARGETS = HOUSES.map(h => ({ id: h.id, kind: 'door', house: h, planet: h.planet, s: h.doorS }));
-// Pace (user tuning 2026-12-09): the original pacing (one content unit
-// per 138 ms = 695.7 world units/s) was too fast to control, so ALL
-// movement — player and residents — is scaled by SPEED_SCALE ≈ 0.647
-// (the user's 232 -> 150 sampled ratio): player top speed is now
-// ≈ 450 world units/s. No acceleration ramp (full speed instantly);
-// the deceleration ease-out is kept (its stop threshold scales too).
-const SPEED_SCALE = 0.647;
+// Pace (user tuning 2026-12-09/10): the original pacing (one content
+// unit per 138 ms = 695.7 world units/s) was too fast to control. The
+// §14 cut to ≈450 (SPEED_SCALE 0.647) was still too fast, so ALL
+// movement — player and residents — is scaled by SPEED_SCALE ≈ 0.4313:
+// player top speed is now ≈ 300 world units/s (≈43% of the original).
+// Motion is a pure step function (§24): full speed instantly on press,
+// instant stop on release — no acceleration or deceleration anywhere.
+const SPEED_SCALE = 0.4313;
 const WORLD_SPEED = TILEPX / 0.138 * SPEED_SCALE;
 const chasesIntoBattle = npc => npc.kind === 'foe' && npc.movement === 'chase';
 
@@ -860,15 +859,14 @@ function stepResident(npc, player, dt) {
 // chosen so it is reachable on the arc / in the room (doors included).
 // ---------------------------------------------------------------------
 const TARGET_RANGE = { door: 1.7, talk: 1.7, foe: 1.7, chest: 1.6, merchant: 1.8,
-  decorate: 1.6, exit: 1.7, tape: 1.7, fishFeed: 1.1 };
+  decorate: 1.6, exit: 1.7, tape: 1.7 };
 
 // Type priority when several targets are in range (user order): foes first,
 // signs last — nearest wins only within the same priority class. Interactions
 // are proximity-only: no facing gates (there is no up/down input any more).
 const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2,
-  merchant: 3, chest: 4, decorate: 4, fishFeed: 5 };
+  merchant: 3, chest: 4, decorate: 4 };
 function targetPriority(t) {
-  if (t.actor === 'sign') return 6;
   return TARGET_PRIORITY[t.kind] ?? 6;
 }
 
@@ -968,10 +966,6 @@ const FIELD_TYPES = Object.freeze({
     label: target => target.duel ? '対戦する' : '戦う', icon: 'battle',
     run: (target, context) => context.startBattle(target),
   },
-  fishFeed: {
-    label: 'えさを投げる', icon: 'fish-feed',
-    run: (target, context) => context.worldEffect(playFishFeed, target),
-  },
   merchant: {
     label: target => `${SHOP_ROLES[target.role].label}を みる`,
     icon: 'merchant', markerHeight: 27,
@@ -994,7 +988,7 @@ const FIELD_TYPES = Object.freeze({
     },
   },
   tape: {
-    label: 'テープで 移動する', icon: 'door', markerHeight: 27,
+    label: 'テープで 移動する', icon: 'travel', markerHeight: 27,
     run: (target, context) => context.travelTape(target),
   },
 });
@@ -1191,6 +1185,11 @@ function animateTitleHero(canvas, state) {
     img.src = `assets/title-part-${appearance}-${name}.png`;
     imgs[name] = img;
   }
+  if (appearance === 'eraser') { // §24: left-facing body, MONO print intact
+    const l = new Image();
+    l.src = 'assets/title-part-eraser-bodyL.png';
+    imgs.bodyL = l;
+  }
   const g = canvas.getContext('2d');
   const logicalWidth = canvas.width, logicalHeight = canvas.height;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1199,8 +1198,12 @@ function animateTitleHero(canvas, state) {
   let handle, last, target = 72, x = 72, direction = 1, changed = 0, idleUntil = 0, walkDist = 0;
 
   function drawPart(name, dxPx, dyPx, rot) {
-    const img = imgs[name];
-    if (!img.complete || !img.naturalWidth) return;
+    // §24: the eraser body walking left uses the pre-rendered
+    // left-facing variant (MONO print unmirrored) — drawn unflipped;
+    // its lean rotation is the mirror of the flipped draw, rot * 1.
+    const useL = name === 'body' && appearance === 'eraser' && direction < 0;
+    const img = useL ? imgs.bodyL : imgs[name];
+    if (!img || !img.complete || !img.naturalWidth) return;
     const p = geo.parts[name];
     const w = img.naturalWidth * sc, h = img.naturalHeight * sc;
     const cx = x + (p.dx + dxPx) * sc * direction;
@@ -1209,8 +1212,8 @@ function animateTitleHero(canvas, state) {
       : foot + (p.dyCenter + dyPx) * sc - h / 2;
     g.save();
     g.translate(Math.round(cx), Math.round(cy + h / 2));
-    g.scale(direction, 1);
-    g.rotate(rot * direction);
+    g.scale(useL ? 1 : direction, 1);
+    g.rotate(rot * (useL ? 1 : direction));
     g.drawImage(img, -w / 2, -h / 2, w, h);
     g.restore();
   }
@@ -1283,7 +1286,7 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
   `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
-const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'chest', 'fish-feed', 'merchant', 'decorate']);
+const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
 const DIALOGUE_STEP_MS = 32;
@@ -1705,68 +1708,6 @@ function makePanels() {
 
 
 // =====================================================================
-// field/fish-feed.js — planet view: the same sequence (toss -> ripple ->
-// droplets -> fish jump -> ripple) at the splash arc position.
-// =====================================================================
-function playFishFeed(scene, target) {
-  const shore = scene.pointAtS(target.s);
-  const water = scene.pointAtS(target.splashS);
-  const startX = shore.x + 5, startY = shore.y - 30, surface = water.y - 6;
-  const epoch = scene.effectEpoch;
-  const alive = () => epoch === scene.effectEpoch;
-  const lerp = (a, b, t) => a + (b - a) * t;
-  return new Promise(resolve => {
-    const done = () => resolve();
-    const mk = (key, x, y, depth) => scene.add.image(x, y, key).setDepth(depth);
-    const ripple = (x, y, wide) => {
-      if (!alive()) return;
-      const ring = mk('fx-ripple', x, y, 60);
-      scene.tweens.add({ targets: ring, alpha: 0, duration: 420, ease: 'Quad.easeOut',
-        onComplete: () => ring.destroy() });
-    };
-    const droplets = (x, y) => {
-      if (!alive()) return;
-      for (const [dx, height] of [[-9, 9], [-4, 13], [3, 11], [8, 7]]) {
-        const drop = mk('fx-droplet', x, y, 61);
-        const progress = { value: 0 };
-        scene.tweens.add({ targets: progress, value: 1, duration: 360, onUpdate: () => {
-          const t = progress.value;
-          drop.setPosition(x + dx * t, y - Math.sin(Math.PI * t) * height).setAlpha(1 - t);
-        }, onComplete: () => drop.destroy() });
-      }
-    };
-    const feed = mk('fx-feed', startX, startY, 61);
-    const toss = { value: 0 };
-    scene.tweens.add({ targets: toss, value: 1, duration: 285, onUpdate: () => {
-      const t = toss.value;
-      feed.setPosition(lerp(startX, water.x, t), lerp(startY, surface, t) - Math.sin(Math.PI * t) * 14);
-    }, onComplete: () => {
-      feed.destroy();
-      if (!alive()) return done();
-      ripple(water.x, surface, false);
-      scene.time.delayedCall(90, () => {
-        if (!alive()) return done();
-        droplets(water.x, surface);
-        const fish = mk('fish-feed', water.x, surface, 62);
-        const jump = { value: 0 };
-        scene.tweens.add({ targets: jump, value: 1, duration: 570, onUpdate: () => {
-          const t = jump.value;
-          fish.setPosition(water.x + t * 12, surface - Math.sin(Math.PI * t) * 29)
-            .setRotation(lerp(-.72, .56, t));
-        }, onComplete: () => {
-          fish.destroy();
-          if (!alive()) return done();
-          ripple(water.x + 12, surface, true);
-          droplets(water.x + 12, surface);
-          scene.time.delayedCall(380, done);
-        } });
-      });
-    } });
-  });
-}
-
-
-// =====================================================================
 // main.js — game flow controller (ported; bridge.world/arena/sound are
 // implemented by the single Phaser scene below)
 // =====================================================================
@@ -1950,11 +1891,10 @@ function ensureWorldLoop() {
 function updatePlayerMotion(dt) {
   const dir = heldMove?.dir;
   const sign = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
-  if (sign) moveVel = sign * WORLD_SPEED; // full speed immediately: NO acceleration ramp
-  else if (moveVel) { // deceleration ease-out on release (kept, binding)
-    moveVel *= Math.exp(-9 * dt);
-    if (Math.abs(moveVel) < 10 * SPEED_SCALE) moveVel = 0;
-  }
+  // PURE STEP FUNCTION (§24, user order, amended): velocity is assigned,
+  // never integrated — press -> instant top speed, release -> instant
+  // stop. No ease-in, no ease-out, no decay anywhere in player motion.
+  moveVel = sign * WORLD_SPEED;
   if (!moveVel) return;
   const delta = moveVel * dt;
   let travelled = 0;
@@ -2502,13 +2442,24 @@ window.addEventListener('keyup', event => {
 // the world when the visible area grows past 1280x720. Every image is authored at its
 // intended display size in this space and rendered at scale 1 (no
 // setDisplaySize, no non-uniform scaling anywhere). Movement feel: NO
-// acceleration ramp — full speed immediately; deceleration ease-out on
-// release is kept in the controller's velocity decay + the camera ease
-// below.
+// acceleration ramp — velocity is a pure step function (§24): instant
+// top speed on press, instant stop on release. The camera has NO ease
+// either: hard deadzone buffer, then exact 1:1 rotation.
 // =====================================================================
 const VIEW_W = 1280, VIEW_H = 720;
 const AX = VIEW_W / 2;                 // hero anchor x
 const AY = VIEW_H - 64;                // hero anchor y (feet line)
+// Grounding calibration (§25, PIXEL-measured in headless Chromium):
+// the disc texture's VISIBLE ground line (grass surface + outline) is
+// at radius 1013.5, not BASE_R 1024 — everything placed at 1024 floated
+// ~10 world px above the visible line. SURFACE_R is the radius bases
+// are placed at: the visible line minus a 2px "planted" overlap.
+const SURFACE_R = 1011.5;
+// World centre (§25, user order): raised 72 world units (10% of 720)
+// so the rim/feet line sits ~586 in reference space and the visible
+// land band roughly doubles. The centre is a CONSTANT — the planet
+// still only rotates in place (§23 law holds at the new anchor).
+const WORLD_CY = AY + 2 + BASE_R - 72;
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -2518,15 +2469,19 @@ const PARTS = {
   body:  { key: 'pbody',  x: 0.0, y: -16.6,  ox: 0.5, oy: 1.0 },
   handL: { key: 'phandL', x: -50.8, y: -84.2, ox: 0.5, oy: 0.5 },
   handR: { key: 'phandR', x: 50.2, y: -84.2, ox: 0.5, oy: 0.5 },
-  footL: { key: 'pfootL', x: -20.2, y: -10.5,  ox: 0.5, oy: 0.5 },
-  footR: { key: 'pfootR', x: 27.5, y: -10.1,  ox: 0.5, oy: 0.5 },
+  // Feet re-anchored (§25): bottom edge of the foot sprite (measured
+  // opaque bounds) sits at +2 relative to the char origin = planted.
+  footL: { key: 'pfootL', x: -20.2, y: -8.5,  ox: 0.5, oy: 0.5 },
+  footR: { key: 'pfootR', x: 27.5, y: -9.0,  ox: 0.5, oy: 0.5 },
 };
 const EPARTS = {
   body:  { key: 'ebody',  x: 0.0, y: -28.8, ox: 0.5, oy: 1.0 },
   handL: { key: 'ehandL', x: -56.5, y: -70.1, ox: 0.5, oy: 0.5 },
   handR: { key: 'ehandR', x: 55.6, y: -70.1, ox: 0.5, oy: 0.5 },
-  footL: { key: 'efootL', x: -18.3, y: -15.5,  ox: 0.5, oy: 0.5 },
-  footR: { key: 'efootR', x: 18.9, y: -15.8,  ox: 0.5, oy: 0.5 },
+  // Feet re-anchored (§25): the eraser feet floated 4-5px above the
+  // char origin (sprite bottoms at -4.0/-4.8); now at +2 = planted.
+  footL: { key: 'efootL', x: -18.3, y: -9.5,  ox: 0.5, oy: 0.5 },
+  footR: { key: 'efootR', x: 18.9, y: -10.8,  ox: 0.5, oy: 0.5 },
 };
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 
@@ -2538,7 +2493,9 @@ const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 // terrain height at the player — while walking, the planet visibly sank
 // into the floor. Both functions are deleted; nothing may reintroduce
 // a position term into the world transform.)
-const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', sign: 'signpost' });
+// No field residents remain (§26 content sweep): the guide/sign actors
+// were old-game content. Future stationery NPCs register textures here.
+const ACTOR_TEX = Object.freeze({});
 const ACTOR_TINT = Object.freeze({});
 
 class Game extends Phaser.Scene {
@@ -2551,14 +2508,18 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape', 'decor-ring',
-     'house', 'shop', 'signpost', 'npc-eraser', 'chest', 'chest-open',
-     'fish-feed', 'door'].forEach(k => this.load.image(k, A + k + '.png'));
+    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
+     'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'door'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
+    // Left-facing eraser body (§24): pre-rendered variant whose MONO
+    // sleeve print reads correctly — the body is texture-swapped, never
+    // flipX'd (flipX mirrors the lettering).
+    this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
     ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
      'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
-    ['idle', 'door', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'fish-feed']
+    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
@@ -2589,29 +2550,22 @@ class Game extends Phaser.Scene {
     // every entity's screen position per frame via polar() with a
     // per-entity terrainH radius, while the disc is a rigid circle:
     // measured base-to-rim divergence up to ~±60px while moving.)
-    this.worldC = this.add.container(AX, AY + 2 + BASE_R).setDepth(1);
+    this.worldC = this.add.container(AX, WORLD_CY).setDepth(1);
     this.discImg = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
     this.worldC.add(this.discImg);
-    // Surface decorations, back ring (user direction, §20): the SAME
-    // decor-ring texture rides inside worldC just above the disc, but
-    // with its own rotation = +0.1*phiD + phase, so its total angular
-    // rate is 0.9x the world's — crumbs drift past BEHIND the hero.
-    this.decorBack = this.add.image(0, 0, 'decor-ring').setOrigin(0.5, 0.5).setDepth(1);
-    this.worldC.add(this.decorBack);
-    // Front layers (§20): the disc printed a SECOND time in frontC, a
-    // container carrying the identical world transform shifted FRONT_DY
-    // down, so only a near rim band crosses the screen bottom in front
-    // of the hero's feet. The front decor ring rides in frontC with
-    // rotation = -0.1*phiD + phase -> total rate 1.1x the world, so
-    // crumbs also pass IN FRONT of the hero while walking. Both rings
-    // are pure functions of phiD (no time term): they stop when the
-    // world stops, and can never desync from the rim transform family.
-    this.phaseB = 0; this.phaseF = 0;
-    this.frontC = this.add.container(AX, AY + 2 + BASE_R + FRONT_DY).setDepth(15);
+    // Front layer (§25, user order — supersedes the §20 ring system,
+    // which is DELETED): the disc printed a SECOND time in frontC.
+    // frontC carries the IDENTICAL transform as worldC (same centre,
+    // same rotation — orthographic side view, no offset). The front
+    // copy differs ONLY by (a) render order (in front of the hero)
+    // and (b) a random rotation PHASE offset (this.phaseF, set in
+    // buildStreet), so its baked-in surface decorations pass in front
+    // of the hero's feet while the back copy's pass behind. Both
+    // copies rotate at exactly the world rate.
+    this.phaseF = 0;
+    this.frontC = this.add.container(AX, WORLD_CY).setDepth(15);
     this.frontDisc = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
     this.frontC.add(this.frontDisc);
-    this.decorFront = this.add.image(0, 0, 'decor-ring').setOrigin(0.5, 0.5);
-    this.frontC.add(this.decorFront);
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
@@ -2619,13 +2573,14 @@ class Game extends Phaser.Scene {
     this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
     this.makeBattleHud();
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
-    this.rs = null; this.prevRs = 0; this.velRender = 0;
+    this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
     this.faceSign = state.facing === 'left' ? -1 : 1;
     this.walkPhase = 0; this.handBoost = 0; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.foeCue = null; this.effectEpoch = 0;
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
+    this.phiPx = this.rs;
     this.phi = this.phiD = this.rs / BASE_R;
     this.fitCamera();
     this.scale.on('resize', () => this.fitCamera());
@@ -2695,7 +2650,6 @@ class Game extends Phaser.Scene {
       gg.fillStyle(0x6fc3ff, 1); gg.fillEllipse(26, 20, 50, 26);
       gg.fillStyle(0xbfe6ff, 1); gg.fillCircle(38, 10, 8);
     });
-    tex('fx-feed', 10, 8, (gg) => { gg.fillStyle(0xd9a066, 1); gg.fillEllipse(5, 4, 9, 7); });
     tex('fx-hit', 44, 44, (gg, w, h) => {
       gg.fillStyle(0xfff3b0, 1);
       for (let i = 0; i < 8; i++) {
@@ -2761,7 +2715,7 @@ class Game extends Phaser.Scene {
     // object's s/BASE_R - phiD, at the layer's rate f); radius constant.
     // Positioned around the planet centre exactly like polar(), and the
     // sprite turns with its angle just as surface objects do.
-    const cy = AY + BASE_R + this.camLift;
+    const cy = WORLD_CY - 2 + this.camLift;
     const place = (list, f) => {
       if (!list) return;
       for (const c of list) {
@@ -2772,18 +2726,18 @@ class Game extends Phaser.Scene {
     };
     place(this.cloudsFar, SKY_FAR_F);
     place(this.clouds, SKY_NEAR_F);
-    // Destination silhouette: travel context only — near the tape on the
-    // street. The old 1700px range exceeded the whole planet arc, so it
-    // never hid; it also leaked into rooms. Now: street + |d| < 700 only.
+    // Destination silhouette (§25, user order): visible ONLY while
+    // the tape/travel target is the player's ACTIVE nearest target
+    // (the interaction bubble is showing travel). Proximity alone is
+    // NOT enough — it used to hang in the sky like a grey moon
+    // whenever the player was merely within 700 units of the tape.
     if (this.nextDisc) {
-      const tape = state.map === 'street'
-        ? (this.streetObjs || []).find(o => o.kind === 'tape') : null;
+      const tgt = state.map === 'street' ? bridge.target() : null;
       let targetA = 0;
-      if (tape) {
-        const d = wrapDelta(tape.target.s, state.s); // shortest way around the circle
-        const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 700, 0, 1);
-        targetA = prox * 0.5;
-        if (prox > 0) this.nextDisc.setPosition(
+      if (tgt && tgt.kind === 'tape') {
+        targetA = 0.5;
+        const d = wrapDelta(tgt.s, state.s); // shortest way around the circle
+        this.nextDisc.setPosition(
           Phaser.Math.Clamp(AX + d * 0.5, 130, VIEW_W - 130), 128 + 8 * Math.sin(t / 900));
       }
       this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
@@ -2800,7 +2754,7 @@ class Game extends Phaser.Scene {
   makeChar() {
     if (this.char) this.char.destroy();
     const defs = state.appearance === 'eraser' ? EPARTS : PARTS;
-    this.char = this.add.container(AX, AY + 2).setDepth(10);
+    this.char = this.add.container(AX, WORLD_CY - SURFACE_R).setDepth(10);
     this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
     this.char.add(this.cosmeticSpr);
     this.parts = {};
@@ -2811,6 +2765,7 @@ class Game extends Phaser.Scene {
       this.char.add(spr);
     }
     this.char.bringToTop(this.parts.body.spr);
+    this.applyBodyFacing();
     this.w_updateCosmetic();
   }
   rebuildChar() { this.makeChar(); }
@@ -2820,6 +2775,20 @@ class Game extends Phaser.Scene {
       p.spr.setX(p.bx * this.faceSign);
       p.spr.setFlipX(this.faceSign < 0);
     }
+    this.applyBodyFacing();
+  }
+  // Eraser body (§24): NEVER flipX — it mirrors the MONO print on the
+  // sleeve (reads ОНОМ). Facing is expressed by swapping to the
+  // pre-rendered left-facing variant 'ebodyL', whose print reads
+  // correctly. The other eraser parts (round hands, flat feet) carry no
+  // print and flip normally; the pencil has no print at all (lengthwise
+  // stripes, cap up, lead down — mirror-safe) and keeps flipX.
+  applyBodyFacing() {
+    if (!this.parts || state.appearance !== 'eraser') return;
+    const b = this.parts.body.spr;
+    b.setFlipX(false);
+    const want = this.faceSign < 0 ? 'ebodyL' : 'ebody';
+    if (b.texture.key !== want) b.setTexture(want);
   }
   rigUpdate(t, moving) {
     const P = this.parts;
@@ -2876,20 +2845,21 @@ class Game extends Phaser.Scene {
     }
   }
 
-  // Surface radius at an arc position: the disc is a rigid circle, so
-  // footing is exactly BASE_R everywhere. Terrain undulation can no
-  // longer be applied per entity (that is what made them float — see
-  // the world-container note in create()); and the shared bob it later
-  // became was REMOVED in §23 (user law: the planet only rotates in
-  // place — the centre is fixed, nothing bobs).
-  rAt(sPx) { return BASE_R; }
+  // Surface radius at an arc position: the disc is a rigid circle.
+  // Footing is SURFACE_R everywhere — the PIXEL-calibrated visible
+  // ground line (§25), NOT the texture's edge radius BASE_R. Terrain
+  // undulation can no longer be applied per entity (that is what made
+  // them float — see the world-container note in create()); and the
+  // shared bob it later became was REMOVED in §23 (user law: the
+  // planet only rotates in place — the centre is fixed, nothing bobs).
+  rAt(sPx) { return SURFACE_R; }
   // Game-space point on the surface at arc position sPx. This is THE
   // world transform — mathematically identical to the world
   // container's (same FIXED centre, same rotation -phiD) —
   // kept for screen-space consumers: battle foe, anchors, fish splash.
   polar(sPx, rPx) {
     const dx = sPx / BASE_R - this.phiD;
-    const cy = AY + 2 + BASE_R;   // FIXED centre (§23): rotation only
+    const cy = WORLD_CY;   // FIXED centre (§23/§25): rotation only
     return { x: AX + rPx * Math.sin(dx), y: cy - rPx * Math.cos(dx) };
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
@@ -2900,18 +2870,20 @@ class Game extends Phaser.Scene {
     if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
     this.discImg.setTexture(planet.disc);
     if (this.frontDisc) this.frontDisc.setTexture(planet.disc);
-    // Fresh random rotation phase for both decor rings on every planet
-    // build (§20): the front/back decoration patterns never repeat the
-    // same alignment twice.
-    this.phaseB = Math.random() * Math.PI * 2;
+    // Fresh random rotation PHASE offset for the FRONT disc copy on
+    // every planet build (§25): the front copy's baked-in decorations
+    // never align with the back copy's. The offset is a constant child
+    // rotation — the copy still rotates at exactly the world rate.
     this.phaseF = Math.random() * Math.PI * 2;
+    if (this.frontDisc) this.frontDisc.setRotation(this.phaseF);
     if (this.nextDisc) this.nextDisc.setTexture(planet.nextDisc);
     this.streetObjs = [];
     const addObj = (spr, s, kind, extra = {}) => {
-      // Placed ONCE in world-container space: radius BASE_R on the rim
-      // (tape sits 4px in, as before), angle s/BASE_R, upright against
-      // the surface. The container's rotation does the rest per frame.
-      const th = s / BASE_R, r = BASE_R + (kind === 'tape' ? -4 : 0);
+      // Placed ONCE in world-container space: radius SURFACE_R (the
+      // visible ground line, §25) on the rim (tape sits 4px in, as
+      // before), angle s/BASE_R, upright against the surface. The
+      // container's rotation does the rest per frame.
+      const th = s / BASE_R, r = SURFACE_R + (kind === 'tape' ? -4 : 0);
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
       spr.setRotation(th);
       this.worldC.add(spr);
@@ -2919,25 +2891,15 @@ class Game extends Phaser.Scene {
       this.streetObjs.push(o);
       return o;
     };
-    // Interiors frozen (user decision 2026-12-09): buildings are NOT
-    // rendered on the field at all, so nobody can enter them. The
-    // room / shop / housing code stays intact but unreachable. Only
-    // the standalone signpost props that stood by the lots remain,
-    // as ordinary street furniture.
-    planet.houses.forEach(h => {
-      if (h.signpost) {
-        const sg = this.add.image(0, 0, 'signpost').setOrigin(0.5, 1);
-        addObj(sg, h.s + 235, 'sign-prop');
-      }
-    });
-    planet.props.forEach(p => {
-      const spr = this.add.image(0, 0, 'prop-' + p.type).setOrigin(0.5, 1);
-      addObj(spr, p.s, 'prop');
-    });
-    planet.spots.forEach(t => {
-      const spr = this.add.image(0, 0, 'fish-feed').setOrigin(0.5, 1);
-      addObj(spr, t.s + 48, 'spot', { target: t });
-    });
+    // Architecture rule (user, 2026-12-10): ALL decorations WITHOUT
+    // function are drawn INTO the disc texture — planet.props, the lot
+    // signposts (houses' signpost points) and planet.signs were baked
+    // radially into disc-earth.png / disc-mint.png at build time
+    // (work/build_disc_land.py, work/bake_mint_props.py). NO prop
+    // sprites exist on the street. Only functional objects remain as
+    // sprites on the back-disc layer: the hero and the tape towers.
+    // (Interiors stay frozen: buildings are not rendered, nobody can
+    // enter; the room/shop/housing code stays intact but unreachable.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
@@ -3092,34 +3054,44 @@ class Game extends Phaser.Scene {
         if (Math.random() < 0.55) this.dust.emitParticle(1, this.char.x + Phaser.Math.Between(-6, 6), this.char.y - 1);
       }
     }
-    // Camera: eased follow with look-ahead, rotation capped (anti-dizziness).
-    const phiT = (this.rs - Phaser.Math.Clamp(this.velRender * 0.42, -165, 165)) / BASE_R;
-    let diff = phiT - this.phiD;
-    let stepA = diff * (1 - Math.exp(-7 * dt));
-    const maxStep = 0.85 * dt;
-    if (Math.abs(stepA) > maxStep) stepA = Math.sign(stepA) * maxStep;
-    this.phiD += stepA;
-    this.phi = this.phiD;
+    // Camera (§24, user order: "remove the acceleration"): a HARD
+    // deadzone buffer + EXACT 1:1 tracking — no easing curve, no
+    // look-ahead, no rate cap. phiPx is the world rotation in arc px.
+    // While the hero's offset from the anchor stays within ±BUFFER_PX,
+    // phiPx does not change at all (the world is still; only the hero
+    // moves inside the buffer — the user's design). Past the buffer
+    // edge, phiPx = rs ∓ BUFFER_PX in the SAME frame, so the world
+    // angular rate equals the player's arc rate exactly, from the
+    // first frame the buffer is exited. (The previous eased chase with
+    // look-ahead made the rotation rate ramp up and settle — perceived
+    // as acceleration at every movement start. It is deleted.)
+    if (this.phiPx === null || this.phiPx === undefined) this.phiPx = this.rs;
+    const bufOff = this.rs - this.phiPx;
+    if (bufOff > BUFFER_PX) this.phiPx = this.rs - BUFFER_PX;
+    else if (bufOff < -BUFFER_PX) this.phiPx = this.rs + BUFFER_PX;
     // Texel snap: quantize the world rotation to whole game px of arc.
-    this.phiPxQ = Math.round(this.phiD * BASE_R);
+    this.phiPxQ = Math.round(this.phiPx);
     this.phiD = this.phiPxQ / BASE_R;
+    this.phi = this.phiD;
     // THE PLANET ONLY ROTATES IN PLACE (§23, user law): the world
     // transform is pure rotation about the FIXED centre
-    // (AX, AY + 2 + BASE_R). The position is a constant — no bob, no
+    // (AX, WORLD_CY). The position is a constant — no bob, no
     // lift, no sinking, for any reason. Only the angle (-phiD) changes.
-    this.worldC.setPosition(AX, AY + 2 + BASE_R);
+    this.worldC.setPosition(AX, WORLD_CY);
     this.worldC.setRotation(-this.phiD);
-    // Front layers (§20): identical fixed-centre transform + FRONT_DY.
-    // Ring child rotations make the totals 0.9x (back, set here on the
-    // worldC child) and 1.1x (front) of phiD.
-    this.decorBack.setRotation(this.phaseB + 0.1 * this.phiD);
-    this.frontC.setPosition(AX, AY + 2 + BASE_R + FRONT_DY);
+    // Front layer (§25): frontC carries the IDENTICAL transform as
+    // worldC — same centre, same rotation. No offset (orthographic
+    // side view). The front copy's phase lives on the frontDisc child
+    // (set in buildStreet), so nothing per-frame is needed here.
+    this.frontC.setPosition(AX, WORLD_CY);
     this.frontC.setRotation(-this.phiD);
-    this.decorFront.setRotation(this.phaseF - 0.1 * this.phiD);
-    // Hero: feet stay on the fixed feet line (AY + 2) — only the
-    // in-buffer horizontal offset moves.
-    let hx = AX + Math.round(this.rs - this.phiPxQ);
-    let hy = AY + 2;
+    // Hero: the ground point follows the surface circle at SURFACE_R
+    // (via polar, the same transform as everything else) — inside the
+    // camera buffer the hero walks along the curve, feet planted on
+    // the visible line at every offset.
+    const hp = this.polar(this.rs, SURFACE_R);
+    let hx = hp.x;
+    let hy = hp.y;
     if (this.travelAnim) {
       const a = this.travelAnim;
       a.t += dt / 0.95;
@@ -3149,11 +3121,19 @@ class Game extends Phaser.Scene {
         }
         const bob = npc.moving ? Math.abs(Math.sin(t / 130)) * 2.5 : 0;
         // Container-space placement (same rigid transform as the
-        // disc): radius BASE_R + bob along the surface normal at npc.s.
-        const th = npc.s / BASE_R, rr = BASE_R + bob;
+        // disc): radius SURFACE_R + bob along the surface normal at npc.s.
+        const th = npc.s / BASE_R, rr = SURFACE_R + bob;
         o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
         o.spr.setRotation(th);
-        o.spr.setFlipX(npc.facing === 'left');
+        // Eraser actor (§24): never flipX (mirrors the MONO print) —
+        // swap to the pre-rendered left-facing texture instead.
+        if (npc.actor === 'guide') {
+          o.spr.setFlipX(false);
+          const wantTex = npc.facing === 'left' ? 'npc-eraserL' : 'npc-eraser';
+          if (o.spr.texture.key !== wantTex) o.spr.setTexture(wantTex);
+        } else {
+          o.spr.setFlipX(npc.facing === 'left');
+        }
         // No alert bubble above foe heads (user order): the interaction
         // icon lives above the PLAYER's head only (see updateMarker).
       });
@@ -3191,7 +3171,6 @@ class Game extends Phaser.Scene {
         const ho = (this.streetObjs || []).find(s2 => s2.kind === 'house' && s2.house.id === target.id);
         if (ho) h = ho.spr.height;
       } else if (target.kind === 'tape') h = 558;
-      else if (target.kind === 'fishFeed') h = 45;
       else {
         const ro = this.residentObjs?.get(target.id);
         if (ro) h = ro.spr.height;
@@ -3230,6 +3209,7 @@ class Game extends Phaser.Scene {
     this.renderCurrent(false);
     if (!animate) {
       this.rs = state.s; this.prevRs = this.rs;
+      this.phiPx = this.rs;
       this.roomRs = null;
       if (this.roomObjs) {
         const room = roomFor(state.map);
