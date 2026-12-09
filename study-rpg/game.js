@@ -1,0 +1,3398 @@
+// study-rpg — full faithful re-port of the old game (old-source/) into the
+// planet-view build. KEEP from the v25 build: planet view mechanics, tape
+// travel, DOM shell + ratios, doodle skin, save key 'toyosu-quiz-rpg-v1'.
+// Everything else is ported from old-source/src/*. See PORT_REPORT.md.
+// =====================================================================
+// rules.js — 出題・成長・保存ルール (ported verbatim; APPEARANCES replaced
+// by the two protagonists per the user's design — see hero-identity below)
+// =====================================================================
+const STORAGE_KEY = 'toyosu-quiz-rpg-v1';
+const TUNING = Object.freeze({
+  chestCooldownMs: 15 * 60_000,
+  defenseMax: 100,
+  defenseMinGain: 28,
+  defenseMaxGain: 52,
+  defenseIntroMs: 320,
+  defenseTimeMs: 11_000,
+  defenseResultMs: 720,
+  respawnAfterSteps: 16,
+  criticalChance: .15,
+});
+
+const ELEMENTS = Object.freeze({
+  fire: { label: 'ひ', accent: '#ff9267', beats: 'grass' },
+  water: { label: 'みず', accent: '#70c8fc', beats: 'fire' },
+  grass: { label: 'くさ', accent: '#a5e487', beats: 'water' },
+});
+
+const SUBJECTS = Object.freeze({
+  math: { label: '算数', reading: 'さんすう', element: 'fire', starter: 'spark' },
+  english: { label: '英語', reading: 'えいご', element: 'water', starter: 'wave' },
+  japanese: { label: '国語', reading: 'こくご', element: 'grass', starter: 'petal' },
+});
+
+const SKILLS = Object.freeze([
+  { id: 'spark', subject: 'math', name: 'ひのや', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'wave', subject: 'english', name: 'みずのなみ', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'petal', subject: 'japanese', name: 'はなのかぜ', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 10, kind: 'heal' },
+  { id: 'sun', subject: 'math', name: 'たいようのひ', tier: 1, value: 16, price: 20, kind: 'attack' },
+  { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 20, kind: 'attack' },
+  { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 20, kind: 'attack' },
+]);
+const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
+
+const ENGLISH = [
+  [
+    ['apple', 'りんご'], ['bird', 'とり'], ['chair', 'いす'], ['cloud', 'くも'],
+    ['door', 'ドア'], ['fish', 'さかな'], ['flower', 'はな'], ['rain', 'あめ'],
+    ['shoe', 'くつ'], ['snow', 'ゆき'], ['tree', '木'], ['water', '水'],
+    ['book', '本'], ['hand', '手'], ['moon', '月'], ['train', '電車'],
+    ['river', '川'], ['window', 'まど'], ['star', 'ほし'], ['garden', '庭'],
+  ],
+  [
+    ['borrow', 'かりる'], ['choose', 'えらぶ'], ['climb', 'のぼる'], ['close', 'しめる'],
+    ['draw', '絵をかく'], ['forget', 'わすれる'], ['listen', '耳をかたむける'], ['open', 'あける'],
+    ['return', 'かえす'], ['teach', 'おしえる'], ['wait', 'まつ'], ['wash', 'あらう'],
+    ['lend', 'かす'], ['push', 'おす'], ['pull', '引く'], ['carry', 'はこぶ'],
+  ],
+];
+
+const JAPANESE = [
+  [
+    ['毎朝', 'まいあさ'], ['毎日', 'まいにち'], ['毎晩', 'まいばん'], ['毎週', 'まいしゅう'],
+    ['教室', 'きょうしつ'], ['学校', 'がっこう'], ['図書館', 'としょかん'], ['体育館', 'たいいくかん'],
+    ['道具', 'どうぐ'], ['花火', 'はなび'], ['電車', 'でんしゃ'], ['天気', 'てんき'],
+    ['青空', 'あおぞら'], ['雨水', 'あまみず'], ['小雨', 'こさめ'], ['早起き', 'はやおき'],
+    ['帰り道', 'かえりみち'], ['風車', 'かざぐるま'], ['水玉', 'みずたま'], ['読書', 'どくしょ'],
+  ],
+  [
+    ['博物館', 'はくぶつかん'], ['水族館', 'すいぞくかん'], ['映画館', 'えいがかん'], ['運動場', 'うんどうじょう'],
+    ['横断歩道', 'おうだんほどう'], ['図書室', 'としょしつ'], ['通学路', 'つうがくろ'], ['交差点', 'こうさてん'],
+    ['観察', 'かんさつ'], ['発見', 'はっけん'], ['広場', 'ひろば'], ['植物', 'しょくぶつ'],
+    ['朝焼け', 'あさやけ'], ['夕焼け', 'ゆうやけ'], ['公園', 'こうえん'], ['食堂', 'しょくどう'],
+  ],
+];
+
+const pickInt = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+const maxHp = level => 32 + (level - 1) * 8;
+const playerMaxHp = player => equipmentValue(maxHp(player.level), gearEffects(player, 'hp'));
+
+function shuffle(items, rng) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = pickInt(rng, 0, i);
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+function makeQuiz(subject, tier = 0, rng = Math.random) {
+  const advanced = tier > 0;
+  if (subject !== 'math') {
+    const rows = (subject === 'english' ? ENGLISH : JAPANESE)[Number(advanced)];
+    const row = rows[pickInt(rng, 0, rows.length - 1)];
+    const column = pickInt(rng, 0, 1);
+    const answer = row[1 - column];
+    const options = shuffle(rows.filter(item => item[1 - column] !== answer), rng)
+      .slice(0, 3).map(item => item[1 - column]);
+    const prompt = subject === 'english'
+      ? (column === 0 ? '日本語では？' : '英語では？')
+      : (column === 0 ? '読み方は？' : '漢字で書くと？');
+    return { subject, prompt, question: row[column], answer, options: shuffle([answer, ...options], rng), explanation: `「${row[0]}」 ⇔ 「${row[1]}」` };
+  }
+  const kind = pickInt(rng, 0, advanced ? 4 : 2);
+  let question, value, explanation;
+  if (kind === 0) {
+    const a = pickInt(rng, 21, advanced ? 195 : 69);
+    const b = pickInt(rng, 12, advanced ? 91 : 55);
+    value = a + b;
+    question = `${a} ＋ ${b}`;
+    explanation = `${a} ＋ ${b} ＝ ${value}`;
+  } else if (kind === 1) {
+    const a = pickInt(rng, 44, advanced ? 190 : 95);
+    const b = pickInt(rng, 16, a - 9);
+    value = a - b;
+    question = `${a} − ${b}`;
+    explanation = `${a} − ${b} ＝ ${value}`;
+  } else if (kind === 2) {
+    const a = pickInt(rng, 18, advanced ? 98 : 59);
+    const quotient = pickInt(rng, 6, 24);
+    const divisor = pickInt(rng, 2, advanced ? 5 : 3);
+    const b = quotient * divisor;
+    value = a + quotient;
+    question = `${a} ＋ ${b} ÷ ${divisor}`;
+    explanation = `わり算が先。 ${b} ÷ ${divisor} ＝ ${quotient}。 ${a} ＋ ${quotient} ＝ ${value}。`;
+  } else {
+    const a = pickInt(rng, 3, 9), b = pickInt(rng, 3, 9), c = pickInt(rng, 12, 39);
+    const product = a * b;
+    value = product + c;
+    question = `${a} × ${b} ＋ ${c}`;
+    explanation = `かけ算が先。 ${a} × ${b} ＝ ${product}。 ${product} ＋ ${c} ＝ ${value}。`;
+  }
+  const nearby = [1, -1, 2, -2, 5, -5, 10, -10].map(n => value + n).filter(n => n > 0);
+  const answer = String(value);
+  const options = shuffle([answer, ...shuffle(nearby, rng).slice(0, 3).map(String)], rng);
+  return { subject, prompt: '計算しよう', question, answer, options, explanation };
+}
+
+const spawn = Object.freeze({ map: 'street', x: 10, y: 8, facing: 'up' });
+
+function freshSave(subject = null, identity = {}) {
+  const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
+  const starter = starterSubject ? SUBJECTS[starterSubject].starter : null;
+  return {
+    version: 3, ...spawn, hp: maxHp(1), level: 1, exp: 0, gold: 0, steps: 0,
+    name: cleanHeroName(identity.name) || DEFAULT_NAME,
+    appearance: APPEARANCES.includes(identity.appearance) ? identity.appearance : 'pencil',
+    starterSubject, ownedSkills: starter ? [starter] : [], loadout: [starter, null, null, null],
+    ownedGear: [], equipped: emptyGear(),
+    housing: newHousing(),
+    notes: [], chests: {}, field: {}, defeated: {}, defense: 0,
+  };
+}
+
+function readSave(storage) {
+  const initial = freshSave();
+  try {
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY));
+    if (saved?.version !== initial.version || !Object.hasOwn(SUBJECTS, saved.starterSubject) ||
+        !Array.isArray(saved.notes) || !Array.isArray(saved.ownedSkills) ||
+        !saved.ownedSkills.every(id => Object.hasOwn(SKILL_BY_ID, id)) ||
+        !saved.ownedSkills.includes(SUBJECTS[saved.starterSubject].starter) ||
+        !Array.isArray(saved.loadout) || saved.loadout.length !== 4 ||
+        !saved.loadout.some(id => SKILL_BY_ID[id]?.kind === 'attack') ||
+        !saved.loadout.every(id => id === null || saved.ownedSkills.includes(id)) ||
+        !Number.isInteger(saved.x) || !Number.isInteger(saved.y) ||
+        !Number.isFinite(saved.hp) || !Number.isInteger(saved.level) || saved.level < 1 ||
+        !Number.isSafeInteger(saved.gold) || saved.gold < 0) return initial;
+    const ownedGear = Array.isArray(saved.ownedGear) ? saved.ownedGear.filter(id => Object.hasOwn(GEAR_BY_ID, id)) : [];
+    const equipped = emptyGear();
+    for (const slot of Object.keys(GEAR_SLOTS)) {
+      const id = saved.equipped?.[slot];
+      if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
+    }
+    const state = { ...initial, ...saved, ownedGear, equipped, housing: housingFrom(saved.housing),
+      name: cleanHeroName(saved.name) || DEFAULT_NAME,
+      appearance: APPEARANCES.includes(saved.appearance) ? saved.appearance : initial.appearance };
+    state.hp = Math.min(state.hp, playerMaxHp(state));
+    return state;
+  } catch {
+    return initial;
+  }
+}
+
+function writeSave(storage, save) {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function openChest(save, chest, now = Date.now()) {
+  const readyAt = save.chests[chest.id] ?? 0;
+  if (now < readyAt) return { gold: 0, remaining: readyAt - now };
+  save.chests[chest.id] = now + (chest.cooldownMs ?? TUNING.chestCooldownMs);
+  save.gold += chest.gold;
+  return { gold: chest.gold, remaining: 0 };
+}
+
+const hasSkill = (save, id) => save.ownedSkills.includes(id);
+
+function purchaseSkill(save, id) {
+  if (!save.starterSubject || !Object.hasOwn(SKILL_BY_ID, id)) return false;
+  const { price } = SKILL_BY_ID[id];
+  if (hasSkill(save, id) || save.gold < price) return false;
+  save.gold -= price;
+  save.ownedSkills.push(id);
+  return true;
+}
+
+function nextLoadout(save, slot, id) {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= save.loadout.length || !hasSkill(save, id)) return null;
+  const next = save.loadout.slice();
+  const previous = next.indexOf(id);
+  if (previous !== -1) next[previous] = next[slot];
+  next[slot] = id;
+  return next.some(skill => SKILL_BY_ID[skill]?.kind === 'attack') ? next : null;
+}
+
+const canEquipSkill = (save, slot, id) => nextLoadout(save, slot, id) !== null;
+
+function equipSkill(save, slot, id) {
+  const next = nextLoadout(save, slot, id);
+  if (!next) return false;
+  save.loadout = next;
+  return true;
+}
+
+function rollDefense(save, rng = Math.random) {
+  save.defense += pickInt(rng, TUNING.defenseMinGain, TUNING.defenseMaxGain);
+  if (save.defense < TUNING.defenseMax) return false;
+  save.defense = 0;
+  return true;
+}
+
+function isWeakHit(skill, foe) {
+  return skill.kind === 'attack' && ELEMENTS[SUBJECTS[skill.subject].element].beats === foe.element;
+}
+
+function rolledCritical(player, rng) {
+  const extra = gearEffects(player, 'critical')[0]?.grade ?? 0;
+  return rng() < (Math.round(TUNING.criticalChance * 100) + extra) / 100;
+}
+
+function damageFor(skill, foe, rng = Math.random, player) {
+  const weak = isWeakHit(skill, foe);
+  const critical = rolledCritical(player, rng);
+  const multiplier = weak && critical ? 3 : weak || critical ? 1.5 : 1;
+  const base = skill.value * multiplier;
+  const element = SUBJECTS[skill.subject].element;
+  const damage = equipmentValue(base, gearEffects(player, 'attack', element));
+  const instantGrade = gearEffects(player, 'instant')[0]?.grade ?? 0;
+  const instant = instantGrade > 0 && !foe.boss && !foe.instantDefeatImmune && rng() < instantGrade / 100;
+  return { weak, critical, multiplier, damage, instant, gearBonus: damage - Math.round(base) };
+}
+
+function healingFor(skill, player, rng = Math.random) {
+  const critical = rolledCritical(player, rng);
+  const base = skill.value * (critical ? 1.5 : 1);
+  const missing = Math.max(0, playerMaxHp(player) - player.hp);
+  const amount = Math.min(equipmentValue(base, gearEffects(player, 'heal')), missing);
+  return { critical, amount, gearBonus: amount - Math.min(Math.round(base), missing) };
+}
+
+function incomingDamageFor(player, value, element) {
+  return equipmentValue(value, gearEffects(player, 'guard', element), true);
+}
+
+function recordMiss(save, quiz, selected) {
+  const note = { ...quiz, selected, at: Date.now() };
+  delete note.options;
+  save.notes.unshift(note);
+  return note;
+}
+
+const expForNext = level => 12 + (level - 1) * 8;
+
+function rewardFor(save, foe) {
+  const gap = Math.max(0, save.level - foe.level);
+  const gold = Math.max(1, Math.floor(foe.gold / (1 + gap)));
+  const exp = Math.max(0, Math.floor(foe.exp / (1 + gap * 2)) - gap);
+  save.gold += gold;
+  save.exp += exp;
+  const oldLevel = save.level;
+  while (save.exp >= expForNext(save.level)) {
+    save.exp -= expForNext(save.level);
+    save.level++;
+  }
+  if (oldLevel !== save.level) save.hp = playerMaxHp(save);
+  return { gold, exp, levelUp: oldLevel !== save.level };
+}
+
+// =====================================================================
+// equipment.js (ported verbatim)
+// =====================================================================
+const GEAR_SLOTS = Object.freeze({ weapon: 'ぶき', head: 'あたま', body: 'ふく' });
+const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とてもおおきく'];
+const FAMILIES = [
+  { id: 'sword', slot: 'weapon', name: 'きのつるぎ', effect: 'attack', color: 0xca9764 },
+  { id: 'fire-rod', slot: 'weapon', name: 'ひのつえ', effect: 'elementAttack', element: 'fire', color: 0xff8358 },
+  { id: 'water-rod', slot: 'weapon', name: 'みずのつえ', effect: 'elementAttack', element: 'water', color: 0x80d9ff },
+  { id: 'grass-rod', slot: 'weapon', name: 'くさのつえ', effect: 'elementAttack', element: 'grass', color: 0xa7db7d },
+  { id: 'keen-sword', slot: 'weapon', name: 'めいじんのつるぎ', effect: 'critical', color: 0xcadce9 },
+  { id: 'lucky-sword', slot: 'weapon', name: 'ラッキーソード', effect: 'instant', color: 0xffdb82 },
+  { id: 'cap', slot: 'head', name: 'ぼうし', effect: 'hp', color: 0xefbb68 },
+  { id: 'band', slot: 'head', name: 'はちまき', effect: 'heal', color: 0xff94b5 },
+  { id: 'vest', slot: 'body', name: 'ベスト', effect: 'guard', color: 0x8dc483 },
+  { id: 'raincoat', slot: 'body', name: 'レインコート', effect: 'elementGuard', element: 'water', color: 0x75baee },
+];
+const PRICES = [8, 15, 24, 34, 45];
+const GEAR = Object.freeze(FAMILIES.flatMap(({ id, ...family }) => PRICES.map((price, index) =>
+  Object.freeze({ ...family, family: id, id: `${id}-${index + 1}`, price, grade: index + 1 }))));
+const GEAR_BY_ID = Object.freeze(Object.fromEntries(GEAR.map(item => [item.id, item])));
+const emptyGear = () => ({ weapon: null, head: null, body: null });
+const hasGear = (save, id) => save.ownedGear.includes(id);
+
+function purchaseGear(save, id) {
+  if (!save.starterSubject || !Object.hasOwn(GEAR_BY_ID, id)) return false;
+  const { price } = GEAR_BY_ID[id];
+  if (hasGear(save, id) || save.gold < price) return false;
+  save.gold -= price;
+  save.ownedGear.push(id);
+  return true;
+}
+
+function setGear(save, slot, id) {
+  if (!Object.hasOwn(GEAR_SLOTS, slot) || (id !== null && (!hasGear(save, id) || GEAR_BY_ID[id]?.slot !== slot))) return false;
+  save.equipped[slot] = id;
+  return true;
+}
+
+function gearEffects(save, effect, element) {
+  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item &&
+    (item.effect === effect || (item.effect === `element${effect[0].toUpperCase()}${effect.slice(1)}` && item.element === element)));
+}
+
+function equipmentValue(value, effects, decrease = false) {
+  const base = Math.round(value);
+  if (!effects.length || value <= 0) return base;
+  const rate = effects.reduce((total, item) => total + item.grade, 0) / 100;
+  const minimum = Math.max(...effects.map(item => item.grade));
+  const adjusted = Math.round(value * (decrease ? 1 - rate : 1 + rate));
+  return decrease ? Math.max(1, Math.min(adjusted, base - minimum)) : Math.max(adjusted, base + minimum);
+}
+
+const GEAR_ELEMENT_NAMES = { fire: 'ひ', water: 'みず', grass: 'くさ' };
+function gearDescription(item) {
+  const how = GRADES[item.grade - 1];
+  const element = GEAR_ELEMENT_NAMES[item.element];
+  const phrases = {
+    attack: ['こうげきダメージが', 'ふえる'],
+    elementAttack: [`${element}の こうげきダメージが`, 'ふえる'],
+    critical: ['クリティカルが', 'でやすくなる'],
+    instant: ['いちげきで かつ ことが', 'ふえる'],
+    hp: ['さいだいHPが', 'ふえる'],
+    heal: ['かいふくりょうが', 'ふえる'],
+    guard: ['うける ダメージが', 'へる'],
+    elementGuard: [`${element}の ダメージが`, 'へる'],
+  };
+  return [phrases[item.effect][0], how, phrases[item.effect][1]].filter(Boolean).join(' ');
+}
+
+// =====================================================================
+// housing.js (ported verbatim)
+// =====================================================================
+const STARTER_HOME = 'home-start';
+const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
+const HIGH_FIRST = [...RARITIES].reverse();
+const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] });
+const DECOR = Object.freeze([
+  { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true },
+  { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false },
+  { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true },
+  { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true },
+  { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true },
+  { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true },
+]);
+const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
+const GIFT = ['N', 'SR', 'SSSR'];
+const zeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
+
+function newHousing() {
+  return { homes: [STARTER_HOME], items: {}, placed: {}, cosmetic: null, wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
+}
+
+const _count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const homeKey = key => typeof key === 'string' && /^[a-z][a-z0-9-]*$/.test(key) && !Object.hasOwn(Object.prototype, key);
+const knownDecor = id => typeof id === 'string' && Object.hasOwn(DECOR_BY_ID, id);
+const coordinate = value => Number.isSafeInteger(value);
+
+function housingFrom(value) {
+  const state = newHousing();
+  state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(homeKey) : [])])];
+  for (const item of DECOR) {
+    const amount = _count(value?.items?.[item.id]);
+    if (amount) state.items[item.id] = item.cosmetic ? 1 : amount;
+  }
+  for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
+    state.placed[home] = value.placed[home].filter(item => knownDecor(item?.id) && !DECOR_BY_ID[item.id].cosmetic &&
+      coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id, x, y }));
+  }
+  if (knownDecor(value?.cosmetic) && DECOR_BY_ID[value.cosmetic].cosmetic && state.items[value.cosmetic]) state.cosmetic = value.cosmetic;
+  state.wins = _count(value?.wins);
+  state.tutorial = Math.min(GIFT.length, _count(value?.tutorial));
+  state.due = _count(value?.due) || 5;
+  state.found = Array.isArray(value?.found) ? RARITIES.filter(rank => value.found.includes(rank)) : [];
+  for (const rank of RARITIES) state.pity[rank] = Math.min(LOOT[rank][1], _count(value?.pity?.[rank]));
+  return state;
+}
+
+function randomRank(rng) {
+  let roll = rng();
+  for (const rank of HIGH_FIRST) {
+    if (roll < LOOT[rank][0]) return rank;
+    roll -= LOOT[rank][0];
+  }
+}
+
+function giveDecor(housing, item, houseLoot) {
+  if (item.cosmetic && housing.items[item.id]) return false;
+  housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
+  if (!item.cosmetic && !housing.found.includes(item.rarity)) housing.found.push(item.rarity);
+  houseLoot.push(item.id);
+  return true;
+}
+
+function awardDecor(housing, rng = Math.random) {
+  housing.wins++;
+  const houseLoot = [];
+  const natural = randomRank(rng);
+  const teaching = housing.tutorial < GIFT.length;
+  if (!teaching) for (const rank of RARITIES) housing.pity[rank] = Math.min(LOOT[rank][1], housing.pity[rank] + 1);
+  const highest = HIGH_FIRST.find(rank => rank === natural || housing.pity[rank] >= LOOT[rank][1]);
+  if (highest) {
+    const options = DECOR.filter(item => item.rarity === highest && (!item.cosmetic || !housing.items[item.id]));
+    const picked = options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
+    if (giveDecor(housing, picked, houseLoot) && !teaching) housing.pity[highest] = 0;
+  }
+  if (teaching) {
+    const rank = GIFT[housing.tutorial];
+    const appeared = houseLoot.some(id => DECOR_BY_ID[id].rarity === rank && !DECOR_BY_ID[id].cosmetic);
+    if (housing.wins >= housing.due || (appeared && (housing.tutorial > 0 || housing.wins >= 3))) {
+      if (!housing.found.includes(rank)) giveDecor(housing, DECOR.find(item => item.rarity === rank && !item.cosmetic), houseLoot);
+      housing.tutorial++;
+      housing.due = housing.wins + 10;
+    }
+  }
+  return houseLoot;
+}
+
+const placementsFor = (housing, home) => housing?.placed?.[home] ?? [];
+const inPlacement = (area, x, y) => !!area && coordinate(x) && coordinate(y) &&
+  x >= area.x && y >= area.y && x < area.x + area.width && y < area.y + area.height;
+
+function furnitureAt(housing, home, x, y) {
+  return placementsFor(housing, home).find(item => inPlacement({ ...DECOR_BY_ID[item.id], x: item.x, y: item.y }, x, y));
+}
+
+function placeFurniture(housing, home, area, id, x, y) {
+  if (!housing.homes.includes(home) || !knownDecor(id) || !housing.items[id] || DECOR_BY_ID[id].cosmetic) return false;
+  const { width, height } = DECOR_BY_ID[id];
+  if (!inPlacement(area, x, y) || !inPlacement(area, x + width - 1, y + height - 1)) return false;
+  for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
+    if (furnitureAt(housing, home, x + dx, y + dy)) return false;
+  }
+  (housing.placed[home] ??= []).push({ id, x, y });
+  if (--housing.items[id] === 0) delete housing.items[id];
+  return true;
+}
+
+function storeFurniture(housing, home, x, y) {
+  if (!housing.homes.includes(home)) return false;
+  const item = furnitureAt(housing, home, x, y);
+  if (!item) return false;
+  housing.placed[home].splice(housing.placed[home].indexOf(item), 1);
+  housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
+  return true;
+}
+
+function wearCosmetic(housing, id) {
+  if (id !== null && (!knownDecor(id) || !DECOR_BY_ID[id].cosmetic || !housing.items[id])) return false;
+  housing.cosmetic = id;
+  return true;
+}
+
+function nearestHome(homes, owned, point) {
+  let nearest, distance = Infinity;
+  for (const home of homes) {
+    if (!owned.includes(home.id)) continue;
+    const gap = Math.abs(home.x + 2 - point.x) + Math.abs(home.y + 4 - point.y);
+    if (gap < distance) { nearest = home; distance = gap; }
+  }
+  return nearest;
+}
+
+// =====================================================================
+// hero-identity.js — appearance choices replaced by the two protagonists
+// (user design: 연필군/지우개짱 replace the old male/female characters)
+// =====================================================================
+const DEFAULT_NAME = 'ぼうけんしゃ';
+const APPEARANCES = ['pencil', 'eraser'];
+const APPEARANCE_LABELS = Object.freeze({ pencil: 'えんぴつくん', eraser: 'けしごむちゃん' });
+
+function cleanHeroName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  return Array.from(name).slice(0, 12).join('');
+}
+
+// =====================================================================
+// dialogue.js (ported verbatim)
+// =====================================================================
+const YOMIGANA = /([0-9]*\p{Script=Han}+)\(([\p{Script=Hiragana}ー]+)\)/gu;
+const MINUTE_READINGS = [
+  'れいふん', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん',
+  'はっぷん', 'きゅうふん', 'じゅっぷん', 'じゅういっぷん', 'じゅうにふん', 'じゅうさんぷん', 'じゅうよんぷん', 'じゅうごふん',
+];
+
+function parseDialogue(source) {
+  const parts = [];
+  let end = 0;
+  for (const match of source.matchAll(YOMIGANA)) {
+    if (match.index > end) parts.push(source.slice(end, match.index));
+    parts.push({ base: match[1], reading: match[2] });
+    end = match.index + match[0].length;
+  }
+  if (end < source.length) parts.push(source.slice(end));
+  return parts;
+}
+
+function dialogueLabel(parts, useReading = false) {
+  return parts.map(part => typeof part === 'string' ? part : useReading ? part.reading : part.base).join('');
+}
+
+function closedChestDialogue(remainingMs) {
+  const minutes = Math.ceil(remainingMs / 60_000);
+  const reading = MINUTE_READINGS[minutes];
+  const suffix = [0, 1, 3, 4, 6, 8].includes(minutes % 10) ? 'ぷん' : 'ふん';
+  const time = reading ? `${minutes}分(${reading})` : `${minutes} 分(${suffix})`;
+  return {
+    name: '宝箱(たからばこ)',
+    lines: [`からっぽ。あと ${time}ほどでもう一度(いちど)開(あ)けられるよ。`],
+    cursor: 0,
+  };
+}
+
+// =====================================================================
+// content/residents.js (ported verbatim)
+// =====================================================================
+const RESIDENT_TEMPLATES = Object.freeze({
+  guide: { kind: 'talk', actor: 'guide', name: 'みちこさん', interval: 1750, movement: 'patrol' },
+  sign: { kind: 'talk', actor: 'sign' },
+  rival: {
+    kind: 'foe', actor: 'rival', name: 'リク', element: 'fire', subject: 'math',
+    battlePlan: { cycle: ['ember-strike', 'strong-hit'] },
+    level: 2, hp: 44, power: 7, gold: 10, exp: 9, backdrop: 'park', duel: true, instantDefeatImmune: true,
+    interval: 1350, movement: 'patrol',
+  },
+  droplet: {
+    kind: 'foe', actor: 'droplet', name: 'しずくん', element: 'water', subject: 'english',
+    battlePlan: { cycle: ['big-wave', 'water-shot'] },
+    level: 1, hp: 34, power: 5, gold: 6, exp: 5, backdrop: 'canal', interval: 760, movement: 'chase', notice: 4,
+  },
+  leaf: {
+    kind: 'foe', actor: 'leaf', name: 'はっぱまる', element: 'grass', subject: 'japanese',
+    battlePlan: { cycle: ['leaf-strike'], onceBelow: { fraction: .5, skill: 'leaf-renew' } },
+    level: 1, hp: 36, power: 5, gold: 7, exp: 6, backdrop: 'park', interval: 930, movement: 'flee', notice: 3,
+  },
+});
+
+function placeResident(template, placement) {
+  if (!Object.hasOwn(RESIDENT_TEMPLATES, template)) throw new Error(`住人の種類が見つかりません: ${template}`);
+  return { ...RESIDENT_TEMPLATES[template], ...placement };
+}
+
+// =====================================================================
+// content/shops.js (ported verbatim)
+// =====================================================================
+const SHOP_ROLES = Object.freeze({
+  head: { label: 'ぼうし', type: 'gear', x: 4, y: 7, ink: 0x9a7956, light: 0xe5bf8a,
+    wares: ['gear-cap', 'gear-band'] },
+  body: { label: 'ふく', type: 'gear', x: 8, y: 7, ink: 0xaf725b, light: 0xffc596,
+    wares: ['gear-vest', 'gear-raincoat'] },
+  weapon: { label: 'ぶき', type: 'gear', x: 6, y: 11, ink: 0x9a5d51, light: 0xe5b495,
+    wares: ['gear-sword', 'gear-keen-sword', 'gear-fire-rod'] },
+  english: { label: 'えいごの わざ', type: 'skill', x: 14, y: 7, ink: 0x577d9a, light: 0xa8d4f2,
+    wares: ['skill-wave', 'skill-tide'] },
+  math: { label: 'さんすうの わざ', type: 'skill', x: 18, y: 7, ink: 0x696b9d, light: 0xc5c0ec,
+    wares: ['skill-spark', 'skill-heal', 'skill-sun'] },
+  japanese: { label: 'こくごの わざ', type: 'skill', x: 16, y: 11, ink: 0x946884, light: 0xe9b2c7,
+    wares: ['skill-petal', 'skill-bloom'] },
+});
+
+function makeShop(id, staff) {
+  const furniture = [], targets = [];
+  for (const [role, { x, y }] of Object.entries(SHOP_ROLES)) {
+    const appearance = staff[role] === 'female' ? 'female' : 'male';
+    furniture.push({ type: 'shop-merchant', x, y: y - 1, frame: `${role}-${appearance}` });
+    furniture.push({ type: 'shop-stand', x, y, width: 3, role });
+    targets.push({ id: `${id}-merchant-${role}`, kind: 'merchant', role, x, y,
+      trigger: 'front', requiresFacing: 'up', frontWidth: 3, markerHeight: 14 });
+  }
+  return { furniture, targets };
+}
+
+// =====================================================================
+// content/room-layouts.js (ported verbatim)
+// =====================================================================
+const ROOM_LAYOUTS = [
+  {
+    furniture: [{ type: 'bed', x: 6, y: 6 }, { type: 'shelf', x: 10, y: 5 }, { type: 'table', x: 10, y: 8 }, { type: 'plant', x: 16, y: 10 }],
+    walls: [],
+  },
+  {
+    furniture: [{ type: 'bed', x: 15, y: 6 }, { type: 'shelf', x: 8, y: 5 }, { type: 'table', x: 14, y: 8 }, { type: 'plant', x: 6, y: 11 }, { type: 'bench', x: 8, y: 9 }],
+    walls: [{ x: 11, y: 5 }, { x: 11, y: 6 }, { x: 11, y: 7 }],
+  },
+  {
+    furniture: [{ type: 'bed', x: 14, y: 6 }, { type: 'shelf', x: 14, y: 5 }, { type: 'table', x: 8, y: 8 }, { type: 'plant', x: 15, y: 10 }, { type: 'shelf', x: 11, y: 5 }],
+    walls: [{ x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 }, { x: 12, y: 8 }, { x: 13, y: 8 }],
+  },
+  {
+    theme: 'shop', bounds: { left: 2, right: 21, top: 5, bottom: 13 },
+    furniture: [{ type: 'plant', x: 2, y: 11 }, { type: 'plant', x: 20, y: 11 }],
+    walls: [],
+  },
+  {
+    theme: 'home', bounds: { left: 8, top: 5, right: 15, bottom: 13 },
+    furniture: [{ type: 'bed', x: 13, y: 7 }, { type: 'plant', x: 14, y: 11 }],
+    walls: [],
+  },
+];
+
+// =====================================================================
+// WORLD MODEL — planet/arc based (the top-view tile engine is DELETED:
+// no tile coordinates, no grid BFS, no tile-map regions anywhere).
+// Every world position is a continuous arc position `s`: arc px along
+// the planet surface from the planet's west edge (native 1280x720-space
+// px; TILEPX = the arc length of one original content unit).
+// =====================================================================
+const TILEPX = 96;
+const arcX = (left, x) => (x - left + 0.5) * TILEPX;
+
+const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female',
+  english: 'male', math: 'female', japanese: 'male' });
+
+// Tape strips: the walkable washi-tape roads between planets (kept
+// mechanic). Standing at a tape and interacting travels to the other end.
+const TAPES = Object.freeze([
+  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: arcX(-6, 11),
+    toPlanet: 'north-bank', toS: arcX(9, 11) },
+  { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: arcX(9, 11),
+    toPlanet: 'ichichome', toS: arcX(-6, 11) },
+]);
+
+const PLANET_ICHICHOME = {
+  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-drawer', nextDisc: 'next-mint',
+  left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
+  houses: [
+    { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
+      layout: 4, signpost: true,
+      placement: { x: 9, y: 6, width: 3, height: 3 },
+      interactables: [{ id: 'home-furniture-sign', kind: 'decorate', x: 12, y: 10, asset: 'signpost' }] },
+    { id: 'asa', title: '朝日の家', planet: 'ichichome', s: arcX(-6, 4), doorS: arcX(-6, 4), layout: 0,
+      interactables: [{ kind: 'chest', id: 'asa', x: 15, y: 6, gold: 5 }] },
+    { id: 'aoi', title: 'ぶきや', planet: 'ichichome', s: arcX(-6, 15), doorS: arcX(-6, 15), layout: 3,
+      signpost: true,
+      furniture: _shopAoi.furniture, interactables: _shopAoi.targets },
+    { id: 'hanami', title: '花だなの家', planet: 'ichichome', s: arcX(-6, 4) + 260, doorS: arcX(-6, 4) + 260, layout: 2,
+      interactables: [{ kind: 'chest', id: 'hanami', x: 7, y: 6, gold: 7 }] },
+    { id: 'minato', title: '運河のそばの家', planet: 'ichichome', s: arcX(-6, 15) + 260, doorS: arcX(-6, 15) + 260, layout: 0, mirror: true,
+      interactables: [{ kind: 'chest', id: 'minato', x: 7, y: 6, gold: 6 }] },
+  ],
+  props: [
+    { type: 'tree', s: arcX(-6, 7) }, { type: 'tree-gold', s: arcX(-6, 8) },
+    { type: 'tree', s: arcX(-6, 18) }, { type: 'tree', s: arcX(-6, 1) },
+    { type: 'flowers', s: arcX(-6, 7) }, { type: 'flowers', s: arcX(-6, 17) },
+    { type: 'flowers', s: arcX(-6, 4) }, { type: 'flowers', s: arcX(-6, 14) },
+    { type: 'bench', s: arcX(-6, 7) }, { type: 'bench', s: arcX(-6, 9) },
+    { type: 'lamp', s: arcX(-6, 12) }, { type: 'lamp', s: arcX(-6, 19) },
+    { type: 'tree-gold', s: arcX(-6, -5) }, { type: 'tree', s: arcX(-6, -2) },
+    { type: 'tree-gold', s: arcX(-6, -5) }, { type: 'tree', s: arcX(-6, -2) },
+    { type: 'bench', s: arcX(-6, -2) }, { type: 'bench', s: arcX(-6, -3) },
+    { type: 'flowers', s: arcX(-6, -5) }, { type: 'flowers', s: arcX(-6, -4) },
+    { type: 'flowers', s: arcX(-6, 16) },
+    { type: 'tree', s: arcX(-6, 3) }, { type: 'tree-gold', s: arcX(-6, 15) },
+    { type: 'tree', s: arcX(-6, 6) },
+    { type: 'bench', s: arcX(-6, 8) }, { type: 'bench', s: arcX(-6, 17) },
+    { type: 'lamp', s: arcX(-6, 19) }, { type: 'lamp', s: arcX(-6, -4) },
+    { type: 'planter-pink', s: arcX(-6, -72 / 16) }, { type: 'shrub-bed', s: arcX(-6, -82 / 16) },
+    { type: 'shrub-bed', s: arcX(-6, 126 / 16) }, { type: 'planter-pink', s: arcX(-6, 196 / 16) },
+    { type: 'shrub-bed', s: arcX(-6, 289 / 16) }, { type: 'shrub-bed', s: arcX(-6, 202 / 16) },
+    { type: 'planter-pink', s: arcX(-6, 300 / 16) },
+  ],
+  spots: [
+    { id: 'canal-fish-feed', kind: 'fishFeed', planet: 'ichichome', s: arcX(-6, 19),
+      requiresFacing: 'right', splashS: arcX(-6, 21) },
+  ],
+  residents: [
+    placeResident('guide', { id: 'guide', planet: 'ichichome', s: arcX(-6, 10), facing: 'down',
+      patrolS: [arcX(-6, 10) - 24, arcX(-6, 10) + 56],
+      lines: ['豊洲(とよす)一丁目(いっちょうめ)へようこそ！ 近(ちか)くの人(ひと)や家(いえ)は、まんなかのボタンで調(しら)べられるよ。', '北(きた)の「おうち」は きみの家(いえ)だよ。見(み)つけた かぐを ここに かざれるよ。'] }),
+    placeResident('sign', { id: 'sign', planet: 'ichichome', s: arcX(-6, 11) + 24, name: '一丁目(いっちょうめ)の立(た)て札(ふだ)',
+      lines: ['ここは豊洲(とよす)一丁目(いっちょうめ)。北東(ほくとう)の青(あお)い屋根(やね)は ぶきやだよ。', '家(いえ)の中(なか)の宝箱(たからばこ)は、時間(じかん)がたつとまた開(あ)けられるよ。'] }),
+    placeResident('sign', { id: 'park-sign', planet: 'ichichome', s: arcX(-6, -3), name: '西(にし)の小(ちい)さな公園(こうえん)',
+      lines: ['西(にし)の公園(こうえん)から北(きた)へまわると、運河(うんが)の遊歩道(ゆうほどう)まで歩(ある)けるよ。'] }),
+    placeResident('rival', { id: 'riku', planet: 'ichichome', s: arcX(-6, 13), facing: 'left',
+      patrolS: [arcX(-6, 13), arcX(-6, 14)] }),
+    placeResident('droplet', { id: 'drop', planet: 'ichichome', s: arcX(-6, 17), facing: 'left',
+      patrolS: [arcX(-6, 17), arcX(-6, 19)] }),
+    placeResident('leaf', { id: 'leaf', planet: 'ichichome', s: arcX(-6, 7), facing: 'right',
+      patrolS: [arcX(-6, 6), arcX(-6, 7)] }),
+  ],
+};
+
+const PLANET_NORTH_BANK = {
+  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-drawer',
+  left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
+  houses: [],
+  props: [
+    { type: 'tree-gold', s: arcX(9, 13) }, { type: 'tree', s: arcX(9, 16) },
+    { type: 'bench', s: arcX(9, 15) }, { type: 'lamp', s: arcX(9, 19) },
+    { type: 'flowers', s: arcX(9, 10) }, { type: 'flowers', s: arcX(9, 14) },
+    { type: 'flowers', s: arcX(9, 17) },
+    { type: 'planter-pink', s: arcX(9, 231 / 16) }, { type: 'shrub-bed', s: arcX(9, 271 / 16) },
+  ],
+  spots: [],
+  residents: [
+    placeResident('sign', { id: 'north-sign', planet: 'north-bank', s: arcX(9, 12), name: '運河(うんが)の北広場(きたひろば)',
+      lines: ['ここは運河(うんが)の北広場(きたひろば)。道(みち)を南(みなみ)にもどると、一丁目(いっちょうめ)の家(いえ)が見(み)えてくるよ。'] }),
+  ],
+};
+
+const PLANETS = Object.freeze([PLANET_ICHICHOME, PLANET_NORTH_BANK]);
+
+
+// =====================================================================
+// World model runtime: derived indexes, rooms (continuous px), resident
+// boot + continuous arc behaviour, field-target picking, save bridging.
+// =====================================================================
+const HOUSES = PLANETS.flatMap(planet => planet.houses);
+const RESIDENTS = PLANETS.flatMap(planet => planet.residents);
+const HOUSE_BY_ID = new Map(HOUSES.map(house => [house.id, house]));
+const PLANET_BY_ID = Object.fromEntries(PLANETS.map(planet => [planet.id, planet]));
+const EMPTY = Object.freeze([]);
+const DOOR_TARGETS = HOUSES.map(h => ({ id: h.id, kind: 'door', house: h, planet: h.planet, s: h.doorS }));
+const WORLD_SPEED = TILEPX / 0.138; // original pacing: one content unit per 138 ms
+const chasesIntoBattle = npc => npc.kind === 'foe' && npc.movement === 'chase';
+
+const roomCellX = x => (x - 11 + 0.5) * TILEPX;
+const roomEntryS = () => roomCellX(11);
+
+function roomFor(id) {
+  const house = HOUSE_BY_ID.get(id);
+  if (!house) return null;
+  const layout = ROOM_LAYOUTS[house.layout];
+  const bounds = layout.bounds ?? { left: 5, top: 5, right: 18, bottom: 13 };
+  const conv = item => {
+    const x = house.mirror ? 22 - item.x : item.x;
+    return { ...item, x, sx: roomCellX(x), widthPx: (item.width ?? 1) * TILEPX };
+  };
+  return {
+    house, theme: layout.theme, bounds,
+    boundsPx: { min: (bounds.left - 11) * TILEPX, max: (bounds.right - 11) * TILEPX },
+    furniture: [...layout.furniture, ...(house.furniture ?? [])].map(conv),
+    interactables: (house.interactables ?? []).map(conv),
+    entryS: roomEntryS(),
+    exit: { id, kind: 'exit', house, sx: roomCellX(11) },
+  };
+}
+
+// 1D movement clamp: `to` may not cross any [a,b] blocker interval.
+function clampMove(from, to, intervals, min, max) {
+  let r = Math.min(max, Math.max(min, to));
+  for (const [a, b] of intervals) {
+    if (from <= a && r > a) r = a;
+    else if (from >= b && r < b) r = b;
+  }
+  return r;
+}
+
+// content/art.js prop blocking (ported): which furniture types block.
+const PROP_BLOCKS = Object.freeze({ flowers: false, 'fish-feed-spot': false, 'river-fish': false });
+const propBlocks = type => PROP_BLOCKS[type] ?? true;
+
+function roomBlockedIntervals(room, state) {
+  const iv = [];
+  room.furniture.forEach(f => {
+    if (f.type === 'shop-merchant') iv.push([f.sx - 30, f.sx + 30]);
+    else if (propBlocks(f.type)) iv.push([f.sx - f.widthPx / 2, f.sx + f.widthPx / 2]);
+  });
+  room.interactables.forEach(t => {
+    if (fieldBlocks(t, state)) iv.push([t.sx - TILEPX / 2, t.sx + TILEPX / 2]);
+  });
+  return iv;
+}
+
+// ---------------------------------------------------------------------
+// Residents: boot + continuous behaviour along the arc.
+// Speeds derive from the original per-tile intervals (TILEPX per
+// interval), so pacing matches the original game.
+// ---------------------------------------------------------------------
+function bootResidents(save) {
+  const list = RESIDENTS.map(item => ({
+    ...item, homeS: item.s, patrolDir: 1, moving: false, alerted: false,
+    hidden: item.kind === 'foe' && (save.defeated[item.id] ?? 0) > save.steps,
+  }));
+  if (save.map === 'street') {
+    const pp = save.y < -5 ? 'north-bank' : 'ichichome';
+    const ps = arcFromTiles(PLANET_BY_ID[pp], save.x);
+    for (const npc of list) {
+      if (!npc.patrolS && npc.planet === pp && Math.abs(npc.s - ps) < TILEPX * 0.6) {
+        npc.s = ps + (npc.s >= ps ? TILEPX : -TILEPX);
+      }
+    }
+  }
+  return list;
+}
+
+const arcFromTiles = (planet, x) => (x - planet.left + 0.5) * TILEPX;
+
+function patrolStep(npc, speed, dt) {
+  const [a, b] = npc.patrolS;
+  if (npc.patrolDir > 0 && npc.s >= b) npc.patrolDir = -1;
+  if (npc.patrolDir < 0 && npc.s <= a) npc.patrolDir = 1;
+  npc.s += npc.patrolDir * speed * dt;
+  npc.s = Math.min(b, Math.max(a, npc.s));
+  npc.facing = npc.patrolDir < 0 ? 'left' : 'right';
+  npc.moving = true;
+}
+
+// Returns 'contact' when a chasing foe reaches the player.
+function stepResident(npc, player, dt) {
+  npc.moving = false;
+  if (npc.hidden || !npc.movement) return null;
+  const speed = TILEPX / (npc.interval / 1000);
+  const same = player && player.planet === npc.planet;
+  const gap = same ? Math.abs(player.s - npc.s) : Infinity;
+  if (npc.movement === 'patrol') {
+    patrolStep(npc, speed, dt);
+  } else if (npc.movement === 'chase') {
+    if (!same || gap > npc.notice * TILEPX) { npc.alerted = false; return null; }
+    npc.alerted = true;
+    if (gap <= TILEPX * 0.55) return 'contact';
+    const dir = Math.sign(player.s - npc.s);
+    npc.s += dir * speed * dt;
+    npc.facing = dir < 0 ? 'left' : 'right';
+    npc.moving = true;
+  } else if (npc.movement === 'flee') {
+    if (same && gap <= npc.notice * TILEPX) {
+      const dir = npc.s > player.s ? 1 : -1;
+      const P = PLANET_BY_ID[npc.planet];
+      npc.s = Math.min(P.maxS, Math.max(P.minS, npc.s + dir * speed * dt));
+      npc.facing = dir < 0 ? 'left' : 'right';
+      npc.moving = true;
+    } else {
+      patrolStep(npc, speed, dt);
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------
+// Field targets: nearest reachable trigger wins. Every zone below was
+// chosen so it is reachable on the arc / in the room (doors included).
+// ---------------------------------------------------------------------
+const TARGET_RANGE = { door: 1.3, talk: 1.3, foe: 1.3, chest: 1.3, merchant: 1.8,
+  decorate: 1.3, exit: 1.3, tape: 1.2, fishFeed: 0.62 };
+
+function pickFieldTarget(cands, pos, facing) {
+  let best, bestD = Infinity;
+  for (const t of cands) {
+    if (!t || !typeOf(t, FIELD_TYPES)) continue;
+    if (t.requiresFacing && facing !== t.requiresFacing) continue;
+    const tp = t.s ?? t.sx;
+    if (tp === undefined) continue;
+    const d = Math.abs(tp - pos);
+    let range = (TARGET_RANGE[t.kind] ?? 1.2) * TILEPX;
+    if (t.kind === 'merchant') range = (((t.frontWidth ?? 3) / 2) + 0.3) * TILEPX;
+    if (d <= range && d < bestD) { best = t; bestD = d; }
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------------
+// Save bridging: the save FORMAT is unchanged (same key/version/fields,
+// x/y included). Runtime positions live in planet/arc space; x/y are
+// derived at the save boundary (and converted back on load).
+// ---------------------------------------------------------------------
+function initRuntimePosition() {
+  if (state.map === 'street') {
+    state.planet = state.y < -5 ? 'north-bank' : 'ichichome';
+    state.s = arcFromTiles(PLANET_BY_ID[state.planet], state.x);
+    state.roomS = 0;
+  } else {
+    const room = roomFor(state.map);
+    state.planet = room ? room.house.planet : 'ichichome';
+    state.roomS = roomCellX(state.x);
+    state.s = room ? room.house.doorS : arcFromTiles(PLANET_BY_ID.ichichome, 10);
+  }
+}
+
+function syncSaveCoords() {
+  if (state.map === 'street') {
+    const P = PLANET_BY_ID[state.planet] ?? PLANET_BY_ID.ichichome;
+    state.x = P.left + Math.min(P.tiles - 1, Math.max(0, Math.floor(state.s / TILEPX)));
+    state.y = P.saveY;
+  } else {
+    state.x = 11 + Math.round(state.roomS / TILEPX - 0.5);
+    state.y = 12;
+  }
+}
+
+function applyHomeRespawn(save) {
+  const room = save.map !== 'street' ? roomFor(save.map) : null;
+  const here = save.map === 'street'
+    ? { planet: save.planet, s: save.s ?? 0 }
+    : { planet: room?.house.planet, s: room?.house.doorS ?? 0 };
+  let best = null, bestD = Infinity;
+  for (const h of HOUSES) {
+    if (!h.placement || !save.housing.homes.includes(h.id)) continue;
+    const d = h.planet === here.planet ? Math.abs(h.s - here.s) : 1e9 + Math.abs(h.s);
+    if (d < bestD) { bestD = d; best = h; }
+  }
+  if (!best) return false;
+  save.map = best.id;
+  save.planet = best.planet;
+  save.roomS = roomEntryS();
+  save.facing = 'up';
+  return true;
+}
+
+
+// =====================================================================
+// field/interactions.js (ported verbatim; 'tape' is the kept planet-view
+// travel mechanic from the current build, added as a field type)
+// =====================================================================
+const FIELD_TYPES = Object.freeze({
+  door: {
+    label: target => `${target.house?.title ?? '家'}に入る`, icon: 'door', markerHeight: 27,
+    run: (target, context) => context.enterHouse(target.house),
+  },
+  exit: {
+    label: '外に出る', icon: 'door',
+    run: (target, context) => context.exitHouse(target.house),
+  },
+  talk: {
+    label: '話す・読む', icon: 'talk',
+    run: (target, context) => context.showDialogue({ name: target.name, lines: target.lines, cursor: 0 }),
+  },
+  foe: {
+    label: target => target.duel ? '対戦する' : '戦う', icon: 'battle',
+    run: (target, context) => context.startBattle(target),
+  },
+  fishFeed: {
+    label: 'えさを投げる', icon: 'fish-feed',
+    run: (target, context) => context.worldEffect(playFishFeed, target),
+  },
+  merchant: {
+    label: target => `${SHOP_ROLES[target.role].label}を みる`,
+    icon: 'merchant', blocks: true, markerHeight: 27,
+    run: (target, context) => context.openShop(target.role),
+  },
+  decorate: {
+    label: 'かぐを かざる', icon: 'decorate', blocks: true,
+    run: (target, context) => context.openDecoration(),
+  },
+  chest: {
+    label: '宝箱を調べる', icon: 'chest', blocks: true, originY: .86,
+    texture: (target, state, now) => (state.chests[target.id] ?? 0) > now
+      ? target.openAsset ?? 'chest-open' : target.asset ?? 'chest',
+    refreshAt: (target, state) => state.chests[target.id],
+    run(target, context) {
+      const reward = openChest(context.state, target, context.now());
+      if (!reward.gold) return context.showDialogue(closedChestDialogue(reward.remaining));
+      context.floatAt(target, `+${reward.gold}G`);
+      return context.fieldChanged();
+    },
+  },
+  tape: {
+    label: 'テープで 移動する', icon: 'door', markerHeight: 27,
+    run: (target, context) => context.travelTape(target),
+  },
+});
+
+const typeOf = (target, types) => target && Object.hasOwn(types, target.kind) ? types[target.kind] : undefined;
+
+function fieldPresentation(target, types = FIELD_TYPES) {
+  const type = typeOf(target, types);
+  if (!type) return { label: 'アクション', icon: 'idle', markerHeight: 26 };
+  const label = typeof type.label === 'function' ? type.label(target) : type.label;
+  return { label, icon: type.icon ?? target.kind, markerHeight: target.markerHeight ?? type.markerHeight ?? 26 };
+}
+
+function fieldBlocks(target, state, types = FIELD_TYPES) {
+  const rule = target.blocks ?? typeOf(target, types)?.blocks;
+  return typeof rule === 'function' ? rule(target, state) : rule === true;
+}
+
+function fieldVisual(target, state, now, types = FIELD_TYPES) {
+  const type = typeOf(target, types);
+  const texture = type?.texture?.(target, state, now) ?? target.asset;
+  return texture ? { texture, ...(target.frame === undefined ? {} : { frame: target.frame }),
+    originY: target.originY ?? type?.originY ?? .88 } : null;
+}
+
+function nextFieldRefresh(targets, state, now, types = FIELD_TYPES) {
+  let soonest = Infinity;
+  for (const target of targets) {
+    const at = typeOf(target, types)?.refreshAt?.(target, state);
+    if (at > now && at < soonest) soonest = at;
+  }
+  return soonest;
+}
+
+function makeFieldRunner(types = FIELD_TYPES) {
+  const active = new Set();
+  return (target, context) => {
+    const run = typeOf(target, types)?.run;
+    if (!run) return false;
+    const key = JSON.stringify([context.state.map, target.kind, target.id ?? target.s ?? target.sx]);
+    if (active.has(key)) return false;
+    active.add(key);
+    try {
+      const result = run(target, context);
+      if (result && typeof result.then === 'function') {
+        return Promise.resolve(result).finally(() => active.delete(key));
+      }
+      active.delete(key);
+      return true;
+    } catch (error) {
+      active.delete(key);
+      throw error;
+    }
+  };
+}
+
+
+// =====================================================================
+// battle/enemy-patterns.js (ported verbatim)
+// =====================================================================
+const ENEMY_SKILLS = Object.freeze({
+  'water-shot': { style: 'english' },
+  'big-wave': { name: 'おおなみ', style: 'english', projectile: 'wave', extra: 2, shake: .007,
+    charge: { tint: 0x83d9ff } },
+  'ember-strike': { style: 'math' },
+  'strong-hit': { name: 'つよい こうげき', style: 'math', extra: 2, shake: .006,
+    charge: { tint: 0xffc986, incoming: .75 } },
+  'leaf-strike': { style: 'japanese' },
+  'leaf-renew': { name: 'ひかりの かいふく', heal: 6 },
+});
+
+const rollPlayerHit = (skill, battle, player, rng) => damageFor(skill, battle.foe, rng, player);
+const chargedSkill = battle => ENEMY_SKILLS[battle.memory?.charged];
+
+function enemyStrike(battle, skill = {}) {
+  return {
+    kind: 'strike', name: skill.name, damage: battle.foe.power + (skill.extra ?? 0),
+    element: battle.foe.element, defenseSubject: battle.foe.subject, style: skill.style ?? 'hit',
+    projectile: skill.projectile, charged: !!skill.charge, shake: skill.shake ?? 0,
+  };
+}
+
+function executeSkill(battle, id) {
+  if (!Object.hasOwn(ENEMY_SKILLS, id)) throw new Error(`敵のわざがありません: ${id}`);
+  const skill = ENEMY_SKILLS[id];
+  return skill.heal ? { kind: 'recover', name: skill.name, amount: skill.heal } : enemyStrike(battle, skill);
+}
+
+const ENEMY_PATTERNS = Object.freeze({
+  standard: { playerHit: rollPlayerHit, choose: enemyStrike },
+  rotation: {
+    hint: battle => chargedSkill(battle) ? `つぎは ${chargedSkill(battle).name}` : '',
+    playerHit(skill, battle, player, rng) {
+      const hit = rollPlayerHit(skill, battle, player, rng);
+      const multiplier = chargedSkill(battle)?.charge?.incoming;
+      if (!multiplier || hit.instant) return hit;
+      return { ...hit, damage: Math.max(1, Math.floor(hit.damage * multiplier)), braced: true };
+    },
+    choose(battle) {
+      const plan = battle.foe.battlePlan;
+      const memory = battle.memory;
+      if (memory.charged) {
+        const id = memory.charged;
+        delete memory.charged;
+        return executeSkill(battle, id);
+      }
+      if (plan.onceBelow && !memory.usedBelow && battle.hp <= battle.foe.hp * plan.onceBelow.fraction) {
+        memory.usedBelow = true;
+        return executeSkill(battle, plan.onceBelow.skill);
+      }
+      const index = (memory.cursor ?? 0) % plan.cycle.length;
+      const id = plan.cycle[index];
+      memory.cursor = index + 1;
+      const skill = ENEMY_SKILLS[id];
+      if (skill?.charge) {
+        memory.charged = id;
+        return { kind: 'charge', name: skill.name, tint: skill.charge.tint };
+      }
+      return executeSkill(battle, id);
+    },
+  },
+});
+
+const ENEMY_ACTIONS = Object.freeze({
+  strike: {
+    defensible: true,
+    message: (move, battle) => `${battle.foe.name}の${move.name ?? '攻撃'}！`,
+    run: (move, context) => context.hitPlayer(move.damage, move.element, move),
+  },
+  charge: {
+    message: (move, battle) => `${battle.foe.name}が ちからを ためている！`,
+    run: (move, context) => context.arena.prepareFoe(move.tint),
+  },
+  recover: {
+    message: (move, battle) => `${battle.foe.name}の ${move.name}！`,
+    async run(move, context) {
+      await context.arena.recoverFoe(move.amount);
+      context.restoreEnemy(move.amount);
+    },
+  },
+});
+
+function patternFor(battle, patterns) {
+  const key = battle.foe.battlePattern ?? (battle.foe.battlePlan ? 'rotation' : 'standard');
+  if (!Object.hasOwn(patterns, key)) throw new Error(`敵の戦闘パターンがありません: ${key}`);
+  return patterns[key];
+}
+
+function playerHitFor(skill, battle, player, patterns = ENEMY_PATTERNS, rng = Math.random) {
+  return (patternFor(battle, patterns).playerHit ?? ENEMY_PATTERNS.standard.playerHit)(skill, battle, player, rng);
+}
+
+const enemyHint = battle => patternFor(battle, ENEMY_PATTERNS).hint?.(battle) ?? '';
+
+function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACTIONS) {
+  battle.enemyTurns++;
+  const move = patternFor(battle, patterns).choose(battle);
+  if (!Object.hasOwn(actions, move.kind)) throw new Error(`敵の行動がありません: ${move.kind}`);
+  const action = actions[move.kind];
+  return {
+    message: action.message(move, battle),
+    defenseSubject: action.defensible ? move.defenseSubject : undefined,
+    style: move.style, projectile: move.projectile, charged: move.charged,
+    run: context => action.run(move, context),
+  };
+}
+
+// =====================================================================
+// title-motion.js — adapted: the title preview draws the protagonist rig
+// (pencil/eraser parts) instead of the old human actor sheet.
+// =====================================================================
+const RIG_GEOMETRY = Object.freeze({
+  pencil: {
+    anchor: [337, 850],
+    parts: {
+      body: { dx: 0, dyBottom: -79 }, handL: { dx: -242, dyCenter: -401 }, handR: { dx: 239, dyCenter: -401 },
+      footL: { dx: -96, dyCenter: -50 }, footR: { dx: 131, dyCenter: -48 },
+    },
+  },
+  eraser: {
+    anchor: [329, 845],
+    parts: {
+      body: { dx: 0, dyBottom: -137 }, handL: { dx: -269, dyCenter: -334 }, handR: { dx: 265, dyCenter: -334 },
+      footL: { dx: -87, dyCenter: -74 }, footR: { dx: 90, dyCenter: -75 },
+    },
+  },
+});
+
+function titleRandom() {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
+}
+
+function animateTitleHero(canvas, state) {
+  const appearance = APPEARANCES.includes(state.appearance) ? state.appearance : 'pencil';
+  const geo = RIG_GEOMETRY[appearance];
+  const imgs = {};
+  for (const name of ['body', 'handL', 'handR', 'footL', 'footR']) {
+    const img = new Image();
+    img.src = `assets/title-part-${appearance}-${name}.png`;
+    imgs[name] = img;
+  }
+  const g = canvas.getContext('2d');
+  const logicalWidth = canvas.width, logicalHeight = canvas.height;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const foot = 64;              // foot line in the 144x72 logical canvas
+  const sc = 52 / 850;          // crop units -> preview px (hero ~52px tall)
+  let handle, last, target = 72, x = 72, direction = 1, changed = 0, idleUntil = 0, walkDist = 0;
+
+  function drawPart(name, dxPx, dyPx, rot) {
+    const img = imgs[name];
+    if (!img.complete || !img.naturalWidth) return;
+    const p = geo.parts[name];
+    const w = img.naturalWidth * sc, h = img.naturalHeight * sc;
+    const cx = x + (p.dx + dxPx) * sc * direction;
+    const cy = name === 'body'
+      ? foot + (p.dyBottom + dyPx) * sc - h
+      : foot + (p.dyCenter + dyPx) * sc - h / 2;
+    g.save();
+    g.translate(Math.round(cx), Math.round(cy + h / 2));
+    g.scale(direction, 1);
+    g.rotate(rot * direction);
+    g.drawImage(img, -w / 2, -h / 2, w, h);
+    g.restore();
+  }
+
+  function tick(now) {
+    if (!last) { last = now; changed = now; idleUntil = now + 1100 + titleRandom() * 1700; }
+    const dt = Math.min(40, now - last);
+    last = now;
+    if (!reduced && x === target && now >= idleUntil) {
+      direction = titleRandom() < .5 ? -1 : 1;
+      if (x < 48) direction = 1;
+      if (x > 96) direction = -1;
+      target = Math.max(37, Math.min(107, x + direction * (15 + titleRandom() * 14)));
+      changed = now;
+      idleUntil = now + 1900 + titleRandom() * 2100;
+    }
+    const moving = x !== target;
+    if (moving) {
+      const stepPx = Math.min(dt * .043, Math.abs(target - x));
+      x += Math.sign(target - x) * stepPx;
+      walkDist += stepPx;
+    }
+    const t = now / 1000;
+    const ph = walkDist / 34 * Math.PI; // reuse the in-game walk phase relation
+    g.clearRect(0, 0, logicalWidth, logicalHeight);
+    g.fillStyle = 'rgba(91, 70, 50, 0.20)'; g.beginPath(); g.ellipse(72, foot + 1, 56, 5, 0, 0, Math.PI * 2); g.fill();
+    if (moving && !reduced) {
+      drawPart('footL', 15 * Math.sin(ph), -10 * Math.max(0, Math.sin(ph)), 0);
+      drawPart('footR', 15 * Math.sin(ph + Math.PI), -10 * Math.max(0, Math.sin(ph + Math.PI)), 0);
+      drawPart('handL', -11 * Math.sin(ph), 2.5 * Math.sin(2 * ph), .12 * Math.sin(ph));
+      drawPart('handR', 11 * Math.sin(ph), 2.5 * Math.sin(2 * ph + Math.PI), -.12 * Math.sin(ph));
+      drawPart('body', 0, -4 * Math.abs(Math.sin(ph)), .038 * Math.sin(ph));
+    } else {
+      const b = reduced ? 0 : Math.sin(t * 1000 / 380);
+      drawPart('footL', 0, 0, 0);
+      drawPart('footR', 0, 0, 0);
+      drawPart('handL', 0, 3 * b, .09 * b);
+      drawPart('handR', 0, -3 * b, -.09 * b);
+      drawPart('body', 0, 3.5 * b, .01 * b);
+    }
+    handle = requestAnimationFrame(tick);
+  }
+  handle = requestAnimationFrame(tick);
+  return {
+    point() {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      return { x: left + x * width / logicalWidth, y: top + (foot - 26) * height / logicalHeight };
+    },
+    stop: () => cancelAnimationFrame(handle),
+  };
+}
+
+// =====================================================================
+// panels.js (ported; all imagery is the doodle asset set in assets/,
+// appearance choices are the two protagonists)
+// =====================================================================
+const html = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const uiPicture = (id, className = 'ui-icon') =>
+  `<img class="${className}" src="assets/icon-${id}.png" alt="" draggable="false">`;
+const icon = (kind, id, label = '') =>
+  `<img class="${kind}-icon" src="assets/icon-${kind}-${html(id)}.png" alt="${html(label)}">`;
+const button = (label, cmd, { arg = '', primary = false, disabled = false } = {}) =>
+  `<button type="button" class="action${primary ? ' primary' : ''}" data-cmd="${cmd}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>${html(label)}</button>`;
+const heading = (title, meta = '', level = 'h2') =>
+  `<div class="panel-head"><${level} class="section-name">${html(title)}</${level}><span class="head-info">${typeof meta === 'string'
+    ? html(meta) : icon('element', meta.element) + html(meta.text)}</span></div>`;
+const panel = (title, body, footer = '', meta = '', level = 'h2') =>
+  `<div class="ui ${footer ? 'has-footer' : ''}">${heading(title, meta, level)}${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`;
+const advanceControls = (cmd, label, { pending = false, description } = {}) =>
+  `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
+   <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
+
+const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'chest', 'fish-feed', 'merchant', 'decorate']);
+const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
+const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
+const DIALOGUE_STEP_MS = 32;
+const dialogueUnits = text => dialogueSegmenter
+  ? Array.from(dialogueSegmenter.segment(text), ({ segment }) => segment)
+  : Array.from(text);
+
+function appendDialoguePart(container, part) {
+  if (typeof part === 'string') {
+    const tail = container.lastChild;
+    if (tail?.nodeType === Node.TEXT_NODE) tail.appendData(part);
+    else container.append(part);
+    return;
+  }
+  const ruby = document.createElement('ruby');
+  const reading = document.createElement('rt');
+  reading.textContent = part.reading;
+  ruby.append(part.base, reading);
+  container.append(ruby);
+}
+
+function choices(quiz, command) {
+  return `<div class="choices">${quiz.options.map((answer, i) =>
+    `<button type="button" class="choice" data-cmd="${command}" data-arg="${i}">${html(answer)}</button>`).join('')}</div>`;
+}
+
+const guardTitle = (id = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
+  ${uiPicture('shield', 'guard-shield')}<span>ガードチャンス！</span></h2>`;
+
+function skillButton(skill, command, arg, detail, weak = false, disabled = false) {
+  if (!skill) return command === 'slot'
+    ? `<button type="button" class="skill empty-skill" data-cmd="slot" data-arg="${arg}"><span class="icon" aria-hidden="true">${uiPicture('add')}</span><span class="label">あきわく</span><small>${html(detail)}</small></button>`
+    : `<div class="skill empty-skill" aria-hidden="true"><span class="icon">${uiPicture('empty')}</span><span class="label">あきわく</span></div>`;
+  const elementId = SUBJECTS[skill.subject].element;
+  const element = ELEMENTS[elementId];
+  return `<button type="button" class="skill" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
+    <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
+    <small>${icon('element', elementId, element.label)}${html(detail)}${weak ? ' <em>よわて ×1.5</em>' : ''}</small>
+  </button>`;
+}
+
+const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${skill.value}`;
+
+function gearButton(item, command, arg, title, detail, disabled = false) {
+  const color = item?.color.toString(16).padStart(6, '0') ?? '76978e';
+  return `<button type="button" class="skill gear-card" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
+    <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture('add')}</span><span class="label">${html(title)}</span>
+    <small>${html(detail)}</small>
+  </button>`;
+}
+
+const decorPicture = item => `<img class="decor-icon" src="assets/icon-decor-${item.id}.png" alt="">`;
+const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
+function noteBox(note) {
+  if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
+  return `<div class="panel-body note-box">
+    <p class="prompt">${html(note.question)}</p>
+    <div class="answer-line"><span class="incorrect">自分の答え：${html(note.selected ?? '未回答')}</span><span class="correct">正解：${html(note.answer)}</span></div>
+    <p class="explain">${html(note.explanation)}</p>
+  </div>`;
+}
+
+function makePanels() {
+  const game = document.querySelector('#game');
+  const content = document.querySelector('#panel-content');
+  const titleLayer = document.querySelector('#title-layer');
+  const titleContent = document.querySelector('#title-content');
+  let preview;
+  const titleArt = appearance => `<img class="creation-portrait" src="assets/part-${appearance}-body.png" alt="">`;
+  function purchaseList(role, items, gold, note) {
+    const previous = content.querySelector('.merchant-list');
+    const y = previous?.dataset.merchant === role ? previous.scrollTop : 0;
+    content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role].label)}">
+      <div class="skills shop-list merchant-list" data-merchant="${role}">${items}</div>
+      <div class="footer merchant-footer"><span class="caption shop-note" role="status">${html(note)}</span>
+        <span class="merchant-gold" aria-label="所持金">${gold}G</span>
+        ${button('もどる', 'close-shop', { primary: true })}</div>
+    </section>`;
+    content.querySelector('.merchant-list').scrollTop = y;
+  }
+  const defense = document.querySelector('#defense-layer');
+  const area = document.querySelector('.area-tag');
+  const areaName = document.querySelector('#area-name');
+  const hpValue = document.querySelector('#hp-now');
+  const expMeter = document.querySelector('#exp-meter');
+  const expFill = document.querySelector('#exp-fill');
+  const expValue = document.querySelector('#exp-now');
+  const goldValue = document.querySelector('#gold-now');
+  const curtain = document.querySelector('#curtain');
+  let areaTimer, revealTimer, revealAll;
+  const cancelTalkReveal = () => {
+    clearTimeout(revealTimer);
+    revealAll = null;
+  };
+  function showAdvancePane(title, body, command, label) {
+    content.innerHTML = `<div class="ui advance-pane">${heading(title)}${body}${advanceControls(command, label)}</div>`;
+    content.querySelector('.advance-hit').focus({ preventScroll: true });
+  }
+
+  return {
+    game, defense, curtain,
+    title(state) {
+      preview?.stop();
+      titleLayer.hidden = false;
+      titleLayer.classList.remove('title-opening');
+      const started = !!state.starterSubject;
+      titleContent.innerHTML = `<div class="title-screen">
+        <div class="title-heading"><span class="title-town">豊洲一丁目</span><h1>豊洲クイズ探検</h1></div>
+        <canvas class="title-avatar" aria-label="キャラクター" width="144" height="72"></canvas>
+        <div class="title-actions">
+          ${button(started ? `${state.name}の ぼうけんを はじめる` : 'キャラクターを つくる',
+            started ? 'start-adventure' : 'new-character', { primary: true })}
+          <p class="title-status" role="status"></p>
+        </div></div>`;
+      preview = animateTitleHero(titleContent.querySelector('canvas'), state);
+    },
+    characterCreate(appearance) {
+      preview?.stop();
+      preview = null;
+      const starters = Object.entries(SUBJECTS).map(([id, subject]) => {
+        const skill = SKILL_BY_ID[subject.starter];
+        return `<label class="creation-option">
+          <input type="radio" name="subject" value="${id}" required>
+          <span>${icon('skill', skill.id)}<ruby>${subject.label}<rt>${subject.reading}</rt></ruby></span>
+        </label>`;
+      }).join('');
+      titleContent.innerHTML = `<form class="creation-form" id="character-form">
+        <h1>キャラクターを つくる</h1>
+        <fieldset><legend>みため</legend><div class="creation-options">
+          ${APPEARANCES.map(id => `<label class="creation-option">
+            <input type="radio" name="appearance" value="${id}"${appearance === id ? ' checked' : ''}>
+            <span>${titleArt(id)}${APPEARANCE_LABELS[id]}</span></label>`).join('')}
+        </div></fieldset>
+        <label class="creation-name">なまえ<input type="text" name="name" maxlength="12" autocomplete="off" required></label>
+        <fieldset><legend>すきな かもく</legend><div class="creation-options subjects">${starters}</div></fieldset>
+        <p class="title-status" role="status"></p>
+        <div class="footer">${button('もどる', 'title-back')}<button type="submit" class="action primary">ぼうけんを はじめる</button></div>
+      </form>`;
+    },
+    titleStatus(text) {
+      const status = titleContent.querySelector('.title-status');
+      if (status) status.textContent = text;
+    },
+    async revealAdventure(point) {
+      const box = titleLayer.getBoundingClientRect();
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reduced) {
+        const avatar = titleContent.querySelector('.title-avatar');
+        if (avatar && preview) {
+          const from = preview.point();
+          avatar.style.transform = `translate(${point.x - from.x}px, ${point.y - from.y}px) scale(.54)`;
+        }
+        const x = point.x - box.left, y = point.y - box.top;
+        titleLayer.style.setProperty('--iris-x', `${x}px`);
+        titleLayer.style.setProperty('--iris-y', `${y}px`);
+        titleLayer.style.setProperty('--iris-r', '0px');
+        titleLayer.classList.add('title-opening');
+        await new Promise(resolve => setTimeout(resolve, 145));
+        const radius = Math.hypot(Math.max(x, box.width - x), Math.max(y, box.height - y)) + 12;
+        await new Promise(resolve => {
+          let start;
+          function grow(now) {
+            start ??= now;
+            const t = Math.min(1, (now - start) / 570);
+            const progress = 1 - (1 - t) ** 2;
+            titleLayer.style.setProperty('--iris-r', `${Math.round(radius * progress)}px`);
+            if (t < 1) requestAnimationFrame(grow);
+            else resolve();
+          }
+          requestAnimationFrame(grow);
+        });
+      }
+      preview?.stop();
+      preview = null;
+      titleLayer.hidden = true;
+      titleLayer.classList.remove('title-opening');
+      titleContent.replaceChildren();
+    },
+    enterArea(name) {
+      areaName.textContent = name;
+      area.classList.remove('quiet');
+      clearTimeout(areaTimer);
+      areaTimer = setTimeout(() => area.classList.add('quiet'), 3200);
+    },
+    status(state) {
+      const hp = `${state.hp}/${playerMaxHp(state)}`;
+      const target = expForNext(state.level);
+      const exp = `EXP ${state.exp}/${target}`;
+      const gold = `${state.gold}G`;
+      if (hpValue.textContent !== hp) hpValue.textContent = hp;
+      if (expValue.textContent !== exp) {
+        expValue.textContent = exp;
+        expMeter.setAttribute('aria-valuemax', target);
+        expMeter.setAttribute('aria-valuenow', state.exp);
+        expFill.style.width = `${Math.max(0, Math.min(100, 100 * state.exp / target))}%`;
+      }
+      if (goldValue.textContent !== gold) goldValue.textContent = gold;
+    },
+    updateWorld(target) {
+      const center = content.querySelector('.interact');
+      if (!center) return;
+      center.classList.toggle('ready', !!target);
+      center.setAttribute('aria-disabled', String(!target));
+      const { label, icon } = fieldPresentation(target);
+      center.setAttribute('aria-label', label);
+      if (center.dataset.icon !== icon) {
+        center.dataset.icon = icon;
+        center.querySelector('.interact-icon').src = actionPicture(icon);
+      }
+    },
+    world(mapName, target) {
+      const arrows = [['up', '上'], ['left', '左'], ['right', '右'], ['down', '下']];
+      content.innerHTML = panel('豊洲クイズ探検', `<div class="panel-body walk-ui">
+        <div class="dpad" aria-label="十字キー">${arrows.map(([dir, label]) =>
+          `<button type="button" class="direction" data-dir="${dir}" data-cmd="move" data-arg="${dir}" aria-label="${label}">${uiPicture('advance', 'direction-icon')}</button>`).join('')}
+          <button type="button" class="direction interact" data-cmd="interact" data-icon="idle" aria-label="アクション">${uiPicture('idle', 'interact-icon')}</button>
+        </div>
+      </div>`, '', mapName, 'h1');
+      this.updateWorld(target);
+    },
+    talk(name, text, more) {
+      cancelTalkReveal();
+      const titleParts = parseDialogue(name), parts = parseDialogue(text);
+      const label = more ? 'つぎへ' : 'とじる';
+      content.innerHTML = `<div class="ui dialogue advance-pane">
+        <div class="panel-head"><h2 class="section-name" aria-label="${html(dialogueLabel(titleParts))}"><span></span></h2></div>
+        <p class="panel-body textbox dialogue-text"></p>
+        ${advanceControls('talk-next', 'すべて表示', { pending: true, description: dialogueLabel(parts, true) })}
+      </div>`;
+      const title = content.querySelector('.dialogue h2 span');
+      titleParts.forEach(part => appendDialoguePart(title, part));
+      const advance = content.querySelector('.advance-hit');
+      const cue = content.querySelector('.advance-cue');
+      const visible = content.querySelector('.dialogue-text');
+      revealAll = () => {
+        cancelTalkReveal();
+        visible.replaceChildren();
+        parts.forEach(part => appendDialoguePart(visible, part));
+        cue.hidden = false;
+        advance.setAttribute('aria-label', label);
+      };
+      const units = parts.flatMap(part => typeof part === 'string' ? dialogueUnits(part) : [part]);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || units.length < 2) {
+        revealAll();
+      } else {
+        let cursor = 0;
+        const tick = () => {
+          appendDialoguePart(visible, units[cursor++]);
+          if (cursor === units.length) revealAll();
+          else revealTimer = setTimeout(tick, DIALOGUE_STEP_MS);
+        };
+        tick();
+      }
+      advance.focus({ preventScroll: true });
+    },
+    finishTalkReveal() {
+      if (!revealAll) return false;
+      revealAll();
+      return true;
+    },
+    cancelTalkReveal,
+    menu(state, saved) {
+      content.innerHTML = `<div class="ui town-menu" data-menu-view="actions">
+        <div class="panel-head"><h2 class="section-name">探検メニュー</h2><div class="menu-top-actions">
+          ${state.housing.items['magic-circle'] ? `<button type="button" class="action cosmetic-menu" data-cmd="cosmetics" aria-label="みため">${decorPicture(DECOR_BY_ID['magic-circle'])}</button>` : ''}
+          ${button('ステータス', 'menu-summary')}</div></div>
+        <div class="menu-values"><span>レベル ${state.level}</span><span>経験値 ${state.exp}/${expForNext(state.level)}</span><span>ゴールド ${state.gold}G</span></div>
+        <p class="caption menu-save">保存：${saved ? 'このブラウザーに自動保存' : '利用できません'}</p>
+        <div class="menu-actions">
+          ${button('わざの入れかえ', 'loadout')}${button('そうび', 'equipment')}${button('まちがいノート', 'review')}
+          ${button(state.muted ? '音：切' : '音：入', 'sound')}${button('もどる', 'world', { primary: true })}
+        </div>
+      </div>`;
+    },
+    toggleMenuSummary() {
+      const menu = content.querySelector('.town-menu');
+      const showStats = menu.dataset.menuView !== 'stats';
+      menu.dataset.menuView = showStats ? 'stats' : 'actions';
+      menu.querySelector('[data-cmd="menu-summary"]').textContent = showStats ? '操作へ' : 'ステータス';
+    },
+    loadout(state) {
+      content.innerHTML = panel('わざの入れかえ', `<div class="panel-body skills">${state.loadout.map((id, i) =>
+        skillButton(SKILL_BY_ID[id], 'slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[id]?.subject]?.label ?? ''}`)).join('')}</div>`,
+      `<span class="caption">入れかえる場所をえらぼう</span>${button('もどる', 'menu', { primary: true })}`);
+    },
+    pickSkill(state, slot, page) {
+      const owned = SKILLS.filter(skill => hasSkill(state, skill.id));
+      const list = owned.slice(page * 4, page * 4 + 4);
+      const last = Math.ceil(owned.length / 4) - 1;
+      content.innerHTML = panel(`${slot + 1}番のわざ`, `<div class="panel-body skills skill-library">${list.map(skill => {
+        const canEquip = canEquipSkill(state, slot, skill.id);
+        const detail = !canEquip ? 'こうげきわざを のこそう' : state.loadout.includes(skill.id) ? 'セットずみ' : skillValue(skill);
+        return skillButton(skill, 'equip', skill.id, detail, false, !canEquip);
+      }).join('')}</div>`, `${button('前', 'skill-page', { arg: page - 1, disabled: page === 0 })}
+      <span class="caption">${page + 1}/${last + 1}</span>${button('次', 'skill-page', { arg: page + 1, disabled: page === last })}
+      ${button('もどる', 'loadout')}`);
+    },
+    skillShop(state, subject, bought) {
+      const items = SKILLS.filter(skill => skill.subject === subject).map(skill => {
+        const owned = hasSkill(state, skill.id);
+        const detail = `${skillValue(skill)} ・ ${owned ? 'もっている' : `${skill.price}G`}`;
+        return skillButton(skill, 'buy-skill', skill.id, detail, false, owned || state.gold < skill.price);
+      }).join('');
+      purchaseList(subject, items, state.gold, bought ? `${SKILL_BY_ID[bought].name}を かったよ！` : '');
+    },
+    gearShop(state, slot, bought) {
+      const items = GEAR.filter(item => item.slot === slot).map(item => {
+        const owned = hasGear(state, item.id);
+        return gearButton(item, 'buy-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
+          gearDescription(item), owned || state.gold < item.price);
+      }).join('');
+      purchaseList(slot, items, state.gold, bought ? `${GEAR_BY_ID[bought].name}を かったよ！` : '');
+    },
+    equipment(state) {
+      const slots = Object.entries(GEAR_SLOTS).map(([slot, label]) => {
+        const item = GEAR_BY_ID[state.equipped[slot]];
+        return gearButton(item, 'pick-equipment', slot, `${label} ・ ${item?.name ?? 'なし'}`,
+          item ? gearDescription(item) : 'えらんで そうびする');
+      }).join('');
+      content.innerHTML = panel('そうび', `<div class="panel-body skills skill-library">${slots}</div>`,
+        button('もどる', 'menu', { primary: true }));
+    },
+    pickEquipment(state, slot) {
+      const items = GEAR.filter(item => item.slot === slot && hasGear(state, item.id)).map(item =>
+        gearButton(item, 'equip-gear', item.id, item.name, gearDescription(item), state.equipped[slot] === item.id)).join('');
+      const remove = gearButton(null, 'equip-gear', '', 'はずす', 'なにも つけない', !state.equipped[slot]);
+      content.innerHTML = panel(`${GEAR_SLOTS[slot]}の そうび`,
+        `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`,
+        button('もどる', 'equipment', { primary: true }));
+    },
+    decoration(housing, selected, message = '') {
+      const items = DECOR.filter(item => !item.cosmetic && housing.items[item.id]).map(item =>
+        `<button type="button" class="skill decor-entry" data-cmd="select-decor" data-arg="${item.id}" aria-pressed="${selected === item.id}">
+          ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${item.width}×${item.height} ・ ${housing.items[item.id]}こ</small></button>`).join('');
+      content.innerHTML = panel('かぐを かざる',
+        `<div class="panel-body skills shop-list decor-list">${items || '<p class="caption">しまってある かぐは ないよ。</p>'}</div>`,
+        `<span class="caption" role="status">${html(message || (selected === 'store' ? 'しまう かぐを タッチ' : 'かぐを えらんで、マスを タッチ'))}</span>
+          <button type="button" class="action" data-cmd="select-decor" data-arg="store" aria-pressed="${selected === 'store'}">しまう</button>
+          ${button('おわる', 'close-decoration', { primary: true })}`);
+    },
+    cosmetics(housing) {
+      const choices = DECOR.filter(item => item.cosmetic && housing.items[item.id]).map(item =>
+        `<button type="button" class="skill decor-entry" data-cmd="wear-cosmetic" data-arg="${item.id}" aria-pressed="${housing.cosmetic === item.id}">
+          ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${housing.cosmetic === item.id ? 'つけている' : 'あしもとの えんしゅつ'}</small></button>`).join('');
+      content.innerHTML = panel('みため', `<div class="panel-body skills skill-library">${choices}
+        ${button('はずす', 'wear-cosmetic', { disabled: !housing.cosmetic })}</div>`, button('もどる', 'menu', { primary: true }));
+    },
+    review(notes, page) {
+      content.innerHTML = panel('まちがいノート', noteBox(notes[page]), `${button('前', 'note-page', { arg: page - 1, disabled: page === 0 })}
+        <span class="caption">${notes.length ? page + 1 : 0}/${notes.length}</span>
+        ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}
+        ${button('もどる', 'menu', { primary: true })}`);
+    },
+    battle(state, foe, hint = '') {
+      const element = ELEMENTS[foe.element];
+      content.innerHTML = panel(foe.name + (foe.duel ? 'との対戦' : 'とのバトル'), `<div class="panel-body skills">${state.loadout.map(id => {
+        const skill = SKILL_BY_ID[id];
+        return skillButton(skill, 'skill', id, skill && skillValue(skill), skill && isWeakHit(skill, foe));
+      }).join('')}</div>`, '', element ? { element: foe.element, text: hint || `あいて：${element.label}` } : hint);
+    },
+    attackQuiz(skill, quiz) {
+      content.innerHTML = panel(skill.name, `<div class="panel-body quiz-body"><p class="question">${html(quiz.question)}</p>${choices(quiz, 'answer')}</div>`,
+        `<span class="caption">${html(quiz.prompt)}</span>${button('やめる', 'cancel-quiz')}`, SUBJECTS[skill.subject].label);
+    },
+    defenseIntro() {
+      defense.dataset.view = 'intro';
+      defense.innerHTML = `<div role="status">${guardTitle()}</div>`;
+      defense.hidden = false;
+    },
+    showDefense(quiz) {
+      defense.dataset.view = 'quiz';
+      const question = quiz.subject === 'math' ? `${quiz.question} = ?` : quiz.question;
+      const answers = quiz.options.map((value, index) => `<button type="button" class="choice guard-choice"
+        data-cmd="guard-answer" data-arg="${index}" aria-keyshortcuts="${index + 1}">
+        <span class="guard-number" aria-hidden="true">${index + 1}.</span><span class="guard-option">${html(value)}</span>
+      </button>`).join('');
+      defense.innerHTML = `<section class="defense-quiz" aria-labelledby="defense-title">
+        ${guardTitle('defense-title')}
+        <p class="guard-instruction">こたえて ふせごう！</p>
+        <div class="guard-time">
+          <div class="timer" role="progressbar" aria-label="残り時間" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <span id="defense-seconds"></span>
+        </div>
+        <p class="guard-prompt">${html(quiz.prompt)}</p>
+        <p class="question">${html(question)}</p>
+        <div class="guard-answers">${answers}</div>
+      </section>`;
+      defense.hidden = false;
+      return { bar: defense.querySelector('i'), clock: defense.querySelector('#defense-seconds'), quizView: defense.firstElementChild };
+    },
+    hideDefense() {
+      defense.hidden = true;
+      delete defense.dataset.view;
+      defense.replaceChildren();
+    },
+    battleNote(note) {
+      showAdvancePane('まちがいノート', noteBox(note), 'after-note', 'つぎへ');
+    },
+    message(title, text) {
+      content.innerHTML = panel(title, `<p class="panel-body plain-message" role="status">${html(text)}</p>`);
+    },
+    result(name, rewards, state) {
+      const title = rewards ? '勝利！' : '力つきた…';
+      const text = rewards ? `＋${rewards.gold}G　＋${rewards.exp} EXP` : 'ちかくの じぶんの いえに もどるよ。';
+      const loot = (rewards?.decor ?? []).map(id => {
+        const item = DECOR_BY_ID[id];
+        return `<div class="decor-prize" data-decor="${id}">${decorPicture(item)}<span>${decorLabel(item)}</span></div>`;
+      }).join('');
+      showAdvancePane(title, `<div class="panel-body result-box"><p class="headline">${html(text)}</p>
+        ${rewards?.levelUp ? `<p>レベル ${state.level} に アップ！</p><p class="caption">さいだいHP：${playerMaxHp(state)}</p>` : `<p class="caption">${html(name)}</p>`}
+        ${loot ? `<div class="decor-prizes">${loot}</div>` : ''}</div>`,
+      'finish', '探検にもどる');
+    },
+  };
+}
+
+
+// =====================================================================
+// field/fish-feed.js — planet view: the same sequence (toss -> ripple ->
+// droplets -> fish jump -> ripple) at the splash arc position.
+// =====================================================================
+function playFishFeed(scene, target) {
+  const shore = scene.pointAtS(target.s);
+  const water = scene.pointAtS(target.splashS);
+  const startX = shore.x + 5, startY = shore.y - 30, surface = water.y - 6;
+  const epoch = scene.effectEpoch;
+  const alive = () => epoch === scene.effectEpoch;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  return new Promise(resolve => {
+    const done = () => resolve();
+    const mk = (key, x, y, depth) => scene.add.image(x, y, key).setDepth(depth);
+    const ripple = (x, y, wide) => {
+      if (!alive()) return;
+      const ring = mk('fx-ripple', x, y, 60);
+      scene.tweens.add({ targets: ring, alpha: 0, duration: 420, ease: 'Quad.easeOut',
+        onComplete: () => ring.destroy() });
+    };
+    const droplets = (x, y) => {
+      if (!alive()) return;
+      for (const [dx, height] of [[-9, 9], [-4, 13], [3, 11], [8, 7]]) {
+        const drop = mk('fx-droplet', x, y, 61);
+        const progress = { value: 0 };
+        scene.tweens.add({ targets: progress, value: 1, duration: 360, onUpdate: () => {
+          const t = progress.value;
+          drop.setPosition(x + dx * t, y - Math.sin(Math.PI * t) * height).setAlpha(1 - t);
+        }, onComplete: () => drop.destroy() });
+      }
+    };
+    const feed = mk('fx-feed', startX, startY, 61);
+    const toss = { value: 0 };
+    scene.tweens.add({ targets: toss, value: 1, duration: 285, onUpdate: () => {
+      const t = toss.value;
+      feed.setPosition(lerp(startX, water.x, t), lerp(startY, surface, t) - Math.sin(Math.PI * t) * 14);
+    }, onComplete: () => {
+      feed.destroy();
+      if (!alive()) return done();
+      ripple(water.x, surface, false);
+      scene.time.delayedCall(90, () => {
+        if (!alive()) return done();
+        droplets(water.x, surface);
+        const fish = mk('fish-feed', water.x, surface, 62);
+        const jump = { value: 0 };
+        scene.tweens.add({ targets: jump, value: 1, duration: 570, onUpdate: () => {
+          const t = jump.value;
+          fish.setPosition(water.x + t * 12, surface - Math.sin(Math.PI * t) * 29)
+            .setRotation(lerp(-.72, .56, t));
+        }, onComplete: () => {
+          fish.destroy();
+          if (!alive()) return done();
+          ripple(water.x + 12, surface, true);
+          droplets(water.x + 12, surface);
+          scene.time.delayedCall(380, done);
+        } });
+      });
+    } });
+  });
+}
+
+
+// =====================================================================
+// main.js — game flow controller (ported; bridge.world/arena/sound are
+// implemented by the single Phaser scene below)
+// =====================================================================
+const ui = makePanels();
+const state = readSave(window.localStorage);
+const residents = bootResidents(state);
+initRuntimePosition();
+if (state.hp <= 0) {
+  applyHomeRespawn(state);
+  state.hp = playerMaxHp(state);
+} else if (state.map !== 'street' && !roomFor(state.map)) {
+  state.map = 'street';
+  state.planet = 'ichichome';
+  state.s = arcFromTiles(PLANET_BY_ID.ichichome, 10);
+  state.hp = playerMaxHp(state);
+}
+const bridge = { state, residents, target: () => currentTarget(), muted: !!state.muted, onReady };
+let SCENE = null; // set by the Phaser scene on create
+const scenes = {
+  open: foe => SCENE ? SCENE.enterBattle(foe) : Promise.resolve(),
+  close: () => { if (SCENE) SCENE.exitBattle(); },
+};
+bridge.sound = name => { if (SCENE) SCENE.playSound(name, bridge.muted); };
+bridge.arena = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.arenaCall(prop, ...args) : Promise.resolve() });
+bridge.world = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.worldCall(prop, ...args) : undefined });
+
+let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame = 0;
+let page = 0, slot = 0, dialogue, saved = true;
+let gearSlot = 'weapon';
+let shopRole;
+let selectedDecor = null;
+let worldReady = false, waitingToOpen = false;
+const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
+let fieldTimer, heldMove;
+
+const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+const setPhase = next => {
+  if (phase === 'talk' && next !== 'talk') {
+    ui.cancelTalkReveal();
+    dialogue = null;
+  }
+  if (phase === 'world' && next !== 'world') stopHold();
+  phase = next;
+  ui.game.dataset.phase = next;
+};
+const persist = () => {
+  syncSaveCoords();
+  saved = writeSave(window.localStorage, state);
+  ui.status(state);
+};
+const mapName = () => roomFor(state.map)?.house.title ?? PLANET_BY_ID[state.planet]?.name ?? '豊洲一丁目';
+const runFieldAction = makeFieldRunner();
+function currentTarget() {
+  if (state.map === 'street') {
+    const cands = [
+      ...DOOR_TARGETS.filter(d => d.planet === state.planet),
+      ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
+      ...(PLANET_BY_ID[state.planet]?.spots ?? []),
+      ...TAPES.filter(t => t.planet === state.planet),
+    ];
+    return pickFieldTarget(cands, state.s, state.facing);
+  }
+  const room = roomFor(state.map);
+  if (!room) return undefined;
+  return pickFieldTarget([room.exit, ...room.interactables], state.roomS, state.facing);
+}
+const fieldContext = {
+  state, now: Date.now,
+  enterHouse, exitHouse, startBattle, openShop, openDecoration,
+  travelTape(target) {
+    state.planet = target.toPlanet;
+    state.s = target.toS;
+    state.map = 'street';
+    state.facing = 'up';
+    lastTargetShown = undefined;
+    if (SCENE) SCENE.playTravelIn();
+    refreshWorld();
+    persist();
+    enterWorld(true);
+  },
+  showDialogue(value) { dialogue = value; showTalk(); },
+  floatAt: (target, text) => bridge.world.float(target, text),
+  worldEffect: (effect, target) => effect(SCENE, target),
+  fieldChanged() {
+    refreshWorld();
+    persist();
+    scheduleFieldRefresh();
+  },
+};
+
+function onReady() {
+  worldReady = true;
+  const label = document.getElementById('loading-label');
+  if (label) label.remove();
+  if (waitingToOpen) void revealAdventure();
+}
+
+function showTitle() {
+  setPhase('title');
+  ui.title(state.starterSubject ? state : { appearance: randomTitleSkin });
+}
+
+function openCharacterCreator() {
+  setPhase('character-create');
+  ui.characterCreate(randomTitleSkin);
+}
+
+function createCharacter(form) {
+  const data = new FormData(form);
+  const name = cleanHeroName(data.get('name')), appearance = data.get('appearance');
+  if (!name || !APPEARANCES.includes(appearance)) {
+    ui.titleStatus('なまえと みためを えらんでね。');
+    return;
+  }
+  const initial = freshSave(data.get('subject'), { name, appearance });
+  if (!initial.starterSubject) return;
+  Object.assign(state, initial);
+  initRuntimePosition();
+  if (SCENE) SCENE.rebuildChar();
+  ui.title(state);
+  startAdventure();
+}
+
+function startAdventure() {
+  if (!state.starterSubject || phase === 'adventure-opening') return;
+  setPhase('adventure-opening');
+  ui.game.querySelector('[data-cmd="start-adventure"]')?.setAttribute('disabled', '');
+  if (!worldReady) {
+    waitingToOpen = true;
+    ui.titleStatus('まちを よみこみ中…');
+  } else void revealAdventure();
+}
+
+async function revealAdventure() {
+  waitingToOpen = false;
+  ui.titleStatus('');
+  refreshWorld();
+  persist();
+  ui.world(mapName(), bridge.target());
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await ui.revealAdventure(bridge.world.heroClientPoint());
+  enterWorld(true);
+}
+
+function enterWorld(area = false) {
+  stopHold();
+  setPhase('world');
+  ensureWorldLoop();
+  ui.world(mapName(), bridge.target());
+  if (area) ui.enterArea(mapName());
+  scheduleFieldRefresh();
+}
+
+function refreshWorld(animate = false) {
+  bridge.world.refresh(animate);
+  if (phase === 'world') ui.updateWorld(bridge.target());
+}
+
+const isOutside = () => phase === 'world' && state.map === 'street' && !document.hidden;
+
+let worldLoopId = null, worldLoopLast = 0, moveVel = 0, stepTravel = 0, lastTargetShown;
+
+function ensureWorldLoop() {
+  if (worldLoopId !== null) return;
+  worldLoopLast = performance.now();
+  const loop = now => {
+    worldLoopId = null;
+    if (phase !== 'world') return;
+    const dt = Math.min(50, Math.max(0, now - worldLoopLast)) / 1000;
+    worldLoopLast = now;
+    updatePlayerMotion(dt);
+    if (state.map === 'street') updateResidents(dt);
+    syncSaveCoords();
+    const t = currentTarget();
+    if (t !== lastTargetShown) { lastTargetShown = t; ui.updateWorld(t); }
+    worldLoopId = requestAnimationFrame(loop);
+  };
+  worldLoopId = requestAnimationFrame(loop);
+}
+
+function updatePlayerMotion(dt) {
+  const dir = heldMove?.dir;
+  const sign = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
+  if (sign) moveVel = sign * WORLD_SPEED; // full speed immediately: NO acceleration ramp
+  else if (moveVel) { // deceleration ease-out on release (kept, binding)
+    moveVel *= Math.exp(-9 * dt);
+    if (Math.abs(moveVel) < 10) moveVel = 0;
+  }
+  if (!moveVel) return;
+  const delta = moveVel * dt;
+  if (state.map === 'street') {
+    const P = PLANET_BY_ID[state.planet];
+    const iv = residents
+      .filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc))
+      .map(npc => [npc.s - 40, npc.s + 40]);
+    const ns = clampMove(state.s, state.s + delta, iv, P.minS, P.maxS);
+    const travelled = Math.abs(ns - state.s);
+    state.s = ns;
+    if (travelled) {
+      stepTravel += travelled;
+      while (stepTravel >= TILEPX) { stepTravel -= TILEPX; state.steps++; persist(); }
+    }
+    const foe = residents.find(npc => npc.planet === state.planet && !npc.hidden &&
+      chasesIntoBattle(npc) && Math.abs(npc.s - state.s) < TILEPX * 0.55);
+    if (foe) { foe.alerted = true; startBattle(foe); }
+  } else {
+    const room = roomFor(state.map);
+    if (!room) return;
+    state.roomS = clampMove(state.roomS, state.roomS + delta,
+      roomBlockedIntervals(room, state), room.boundsPx.min + 20, room.boundsPx.max - 20);
+  }
+}
+
+function updateResidents(dt) {
+  const player = { planet: state.planet, s: state.s };
+  for (const npc of residents) {
+    if (npc.hidden) {
+      if (npc.kind === 'foe' && (state.defeated[npc.id] ?? 0) <= state.steps &&
+          (state.planet !== npc.planet || Math.abs(state.s - npc.homeS) > TILEPX * 0.6)) {
+        npc.hidden = false; npc.s = npc.homeS; npc.alerted = false;
+      }
+      continue;
+    }
+    if (stepResident(npc, player, dt) === 'contact') { startBattle(npc); return; }
+  }
+}
+
+function stopHold(source) {
+  if (!heldMove || (source !== undefined && source !== heldMove.source)) return;
+  heldMove = null;
+}
+
+function startHold(dir, source) {
+  if (phase !== 'world' || heldMove?.source === source) return;
+  stopHold();
+  heldMove = { dir, source };
+  state.facing = dir;
+  lastTargetShown = undefined;
+  ui.updateWorld(bridge.target());
+}
+
+function tapMove(dir) {
+  startHold(dir, 'tap');
+  setTimeout(() => stopHold('tap'), 170);
+}
+
+function scheduleFieldRefresh() {
+  clearTimeout(fieldTimer);
+  const now = Date.now();
+  const next = nextFieldRefresh(state.map === 'street' ? EMPTY : roomFor(state.map)?.interactables ?? EMPTY, state, now);
+  if (!Number.isFinite(next)) return;
+  fieldTimer = setTimeout(() => {
+    if (phase !== 'world') return;
+    refreshWorld();
+    scheduleFieldRefresh();
+  }, next - now + 40);
+}
+
+function useAction() {
+  if (phase !== 'world') return;
+  runFieldAction(bridge.target(), fieldContext);
+}
+
+function enterHouse(house) {
+  state.map = house.id;
+  state.planet = house.planet;
+  state.roomS = roomEntryS();
+  state.facing = 'up';
+  lastTargetShown = undefined;
+  refreshWorld();
+  persist();
+  enterWorld(true);
+}
+
+function exitHouse(house) {
+  state.map = 'street';
+  state.planet = house.planet;
+  state.s = house.doorS;
+  state.facing = 'down';
+  lastTargetShown = undefined;
+  refreshWorld();
+  persist();
+  enterWorld(true);
+}
+
+function showTalk() {
+  setPhase('talk');
+  ui.talk(dialogue.name, dialogue.lines[dialogue.cursor], dialogue.cursor + 1 < dialogue.lines.length);
+}
+
+function nextTalk() {
+  if (ui.finishTalkReveal()) return;
+  if (++dialogue.cursor < dialogue.lines.length) showTalk();
+  else enterWorld();
+}
+
+function transition() {
+  ui.curtain.classList.remove('transition');
+  void ui.curtain.offsetWidth;
+  ui.curtain.classList.add('transition');
+  return wait(285);
+}
+
+async function startBattle(foe) {
+  if (phase !== 'world' || foe.hidden) return;
+  battle = { foe, hp: foe.hp, won: false, enemyTurns: 0, memory: {}, pendingEnemyTurn: null };
+  setPhase('transition');
+  ui.message(foe.name, foe.duel ? '対戦スタート！' : 'バトルスタート！');
+  await transition();
+  await scenes.open(foe);
+  ui.enterArea(foe.duel ? '対戦' : 'バトル');
+  showBattle();
+}
+
+function showBattle() {
+  setPhase('battle');
+  ui.battle(state, battle.foe, enemyHint(battle));
+}
+
+function chooseSkill(id) {
+  if (!state.loadout.includes(id) || !SKILL_BY_ID[id]) return;
+  chosenSkill = SKILL_BY_ID[id];
+  quiz = makeQuiz(chosenSkill.subject, chosenSkill.tier);
+  setPhase('attack-quiz');
+  ui.attackQuiz(chosenSkill, quiz);
+}
+
+function lockedBattle(label, message) {
+  setPhase('resolving');
+  ui.message(label, message);
+}
+
+async function submitAttack(index) {
+  const selected = quiz.options[index];
+  if (selected === undefined) return;
+  const activeQuiz = quiz, skill = chosenSkill;
+  quiz = chosenSkill = null;
+  if (selected !== activeQuiz.answer) {
+    lockedBattle('自分のターン', 'まちがい！ 相手の攻撃がくる！');
+    await takeHit(battle.foe.power, battle.foe.element);
+    showBattleNote(activeQuiz, selected);
+    return;
+  }
+
+  bridge.arena.showSkillIcon(skill.id);
+  if (skill.kind === 'heal') {
+    const { amount, critical, gearBonus } = healingFor(skill, state);
+    lockedBattle('自分のターン', `正解！ ${skill.name}！${critical ? ' クリティカル ×1.5！' : ''}${gearBonus ? ' そうびで かいふくアップ！' : ''}`);
+    await bridge.arena.heal(amount, critical, gearBonus);
+    state.hp += amount;
+  } else {
+    const { weak, critical, multiplier, damage, instant, gearBonus, braced } = playerHitFor(skill, battle, state);
+    const bonus = [weak ? 'よわて' : '', critical ? 'クリティカル' : ''].filter(Boolean).join(' ＋ ');
+    lockedBattle('自分のターン', instant ? 'そうびの わざで いちげき！' :
+      `正解！ ${skill.name}！${bonus ? ` ${bonus} ×${multiplier}！` : ''}${gearBonus ? ' そうびで ダメージアップ！' : ''}${braced ? ' あいてが もちこたえた！' : ''}`);
+    await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant });
+    battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
+    bridge.arena.showEnemyHp(battle.hp);
+    if (battle.hp === 0) {
+      await winBattle();
+      return;
+    }
+  }
+  persist();
+
+  const incoming = prepareEnemyTurn(battle);
+  lockedBattle('相手のターン', incoming.message);
+  await wait(215);
+  if (incoming.defenseSubject && rollDefense(state)) {
+    persist();
+    await showDefense(incoming);
+  } else {
+    persist();
+    await runEnemyTurn(incoming);
+    continueBattle();
+  }
+}
+
+async function takeHit(amount, element, move) {
+  const damage = incomingDamageFor(state, amount, element);
+  if (damage < amount) lockedBattle('相手のターン', 'そうびで ダメージを へらした！');
+  await bridge.arena.strike({ fromEnemy: true, amount: damage, gearBonus: amount - damage,
+    enemyStyle: move?.style, projectile: move?.projectile, charged: move?.charged, quake: move?.shake });
+  state.hp = Math.max(0, state.hp - damage);
+  persist();
+}
+
+function runEnemyTurn(turn) {
+  return turn.run({
+    battle, state, hitPlayer: takeHit, arena: bridge.arena,
+    restoreEnemy(amount) {
+      battle.hp = Math.min(battle.foe.hp, battle.hp + amount);
+      bridge.arena.showEnemyHp(battle.hp);
+    },
+  });
+}
+
+async function showDefense(turn) {
+  battle.pendingEnemyTurn = turn;
+  setPhase('defense-intro');
+  ui.message('あいての ターン', 'ゲーム画面で ガード！');
+  ui.defenseIntro();
+  bridge.arena.cueGuard();
+  await wait(TUNING.defenseIntroMs);
+
+  quiz = makeQuiz(turn.defenseSubject);
+  setPhase('defense');
+  const { bar, clock, quizView } = ui.showDefense(quiz);
+  guardDeadline = performance.now() + TUNING.defenseTimeMs;
+  let lastSeconds;
+  const tick = now => {
+    if (phase !== 'defense') return;
+    const remaining = Math.max(0, guardDeadline - now);
+    const fraction = remaining / TUNING.defenseTimeMs;
+    bar.style.transform = `scaleX(${fraction})`;
+    const seconds = Math.ceil(remaining / 1000);
+    if (seconds !== lastSeconds) {
+      clock.textContent = `あと ${seconds} 秒`;
+      bar.parentElement.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
+      const urgent = seconds > 0 && seconds <= 3;
+      quizView.classList.toggle('guard-urgent', urgent);
+      if (urgent) bridge.sound('guard-tick');
+      lastSeconds = seconds;
+    }
+    if (remaining === 0) submitGuard(null);
+    else guardFrame = requestAnimationFrame(tick);
+  };
+  tick(performance.now());
+}
+
+async function submitGuard(index) {
+  if (phase !== 'defense') return;
+  const activeQuiz = quiz;
+  const expired = index === null || performance.now() >= guardDeadline;
+  const selected = expired ? null : activeQuiz.options[index];
+  if (selected === undefined) return;
+  const incoming = battle.pendingEnemyTurn;
+  battle.pendingEnemyTurn = null;
+  quiz = null;
+  cancelAnimationFrame(guardFrame);
+  ui.hideDefense();
+  if (selected === activeQuiz.answer) {
+    lockedBattle('あいての ターン', 'バリアで こうげきを ふせごう！');
+    await bridge.arena.guard(() => lockedBattle('あいての ターン', 'ダメージなし！'), incoming);
+    showBattle();
+    return;
+  }
+  lockedBattle('あいての ターン', expired ? 'じかんぎれ！' : 'こたえが ちがう！');
+  await Promise.all([bridge.arena.guardLabel(false), runEnemyTurn(incoming)]);
+  showBattleNote(activeQuiz, selected);
+}
+
+function showBattleNote(activeQuiz, selected) {
+  const note = recordMiss(state, activeQuiz, selected);
+  persist();
+  setPhase('battle-note');
+  ui.battleNote(note);
+}
+
+function continueBattle() {
+  if (state.hp > 0) showBattle();
+  else {
+    setPhase('result');
+    ui.result(battle.foe.name, null, state);
+  }
+}
+
+async function winBattle() {
+  const { foe } = battle;
+  battle.won = true;
+  foe.hidden = true;
+  foe.alerted = false;
+  state.defeated[foe.id] = state.steps + TUNING.respawnAfterSteps;
+  const reward = rewardFor(state, foe);
+  reward.decor = awardDecor(state.housing);
+  persist();
+  lockedBattle('勝利！', `${foe.name}に勝った！`);
+  await bridge.arena.victory(reward);
+  setPhase('result');
+  ui.result(foe.name, reward, state);
+}
+
+async function returnToTown() {
+  setPhase('transition');
+  ui.message('豊洲一丁目', '探検にもどるよ。');
+  await transition();
+  if (!battle.won) {
+    applyHomeRespawn(state);
+    state.hp = playerMaxHp(state);
+    persist();
+  }
+  scenes.close();
+  battle = null;
+  refreshWorld();
+  enterWorld(true);
+}
+
+const showMenu = () => {
+  setPhase('menu');
+  ui.menu(state, saved);
+};
+const showLoadout = () => {
+  setPhase('loadout');
+  ui.loadout(state);
+};
+const showSkillPage = () => {
+  setPhase('choose-skill');
+  ui.pickSkill(state, slot, page);
+};
+const showReview = () => {
+  setPhase('review');
+  ui.review(state.notes, page);
+};
+
+function setSkill(id) {
+  if (!equipSkill(state, slot, id)) return;
+  persist();
+  showLoadout();
+}
+
+function openShop(role) {
+  if (!Object.hasOwn(SHOP_ROLES, role)) return;
+  shopRole = role;
+  if (SHOP_ROLES[role].type === 'skill') {
+    setPhase('skill-shop');
+    ui.skillShop(state, role);
+  } else {
+    setPhase('gear-shop');
+    ui.gearShop(state, role);
+  }
+}
+
+function buySkill(id) {
+  if (SKILL_BY_ID[id]?.subject !== shopRole || !purchaseSkill(state, id)) return;
+  bridge.sound('coin');
+  persist();
+  ui.skillShop(state, shopRole, id);
+}
+
+function buyGear(id) {
+  if (GEAR_BY_ID[id]?.slot !== shopRole || !purchaseGear(state, id)) return;
+  bridge.sound('coin');
+  persist();
+  ui.gearShop(state, shopRole, id);
+}
+
+function showEquipment() {
+  setPhase('equipment');
+  ui.equipment(state);
+}
+
+function pickEquipment(nextSlot) {
+  if (!Object.hasOwn(GEAR_SLOTS, nextSlot)) return;
+  setPhase('pick-equipment');
+  gearSlot = nextSlot;
+  ui.pickEquipment(state, gearSlot);
+}
+
+function equipGear(id) {
+  if (!setGear(state, gearSlot, id || null)) return;
+  state.hp = Math.min(state.hp, playerMaxHp(state));
+  bridge.world.updateEquipment();
+  persist();
+  showEquipment();
+}
+
+function openDecoration() {
+  const { house } = roomFor(state.map) ?? {};
+  if (!house?.placement || !state.housing.homes.includes(house.id)) return;
+  selectedDecor = null;
+  setPhase('decorate-home');
+  bridge.world.showDecoration(house.placement);
+  ui.decoration(state.housing, selectedDecor);
+}
+
+function selectDecoration(id) {
+  if (id !== 'store' && (!Object.hasOwn(DECOR_BY_ID, id) || DECOR_BY_ID[id].cosmetic || !state.housing.items[id])) return;
+  selectedDecor = id;
+  ui.decoration(state.housing, selectedDecor);
+}
+
+function editDecoration(point) {
+  const { house } = roomFor(state.map);
+  if (!selectedDecor || !point) return;
+  const { x, y } = point;
+  const item = DECOR_BY_ID[selectedDecor];
+  const onPlayer = item && inPlacement({ x, y, width: item.width, height: item.height }, state.x, state.y);
+  const stored = selectedDecor === 'store';
+  const changed = stored
+    ? storeFurniture(state.housing, house.id, x, y)
+    : !onPlayer && placeFurniture(state.housing, house.id, house.placement, selectedDecor, x, y);
+  if (changed) {
+    bridge.world.refreshHousing();
+    bridge.world.showDecoration(house.placement);
+    persist();
+  }
+  if (!stored && !state.housing.items[selectedDecor]) selectedDecor = null;
+  ui.decoration(state.housing, selectedDecor, changed ? (stored ? 'しまったよ！' : 'かざったよ！') :
+    (stored ? 'そこに かぐは ないよ。' : 'そこには おけないよ。'));
+}
+
+function closeDecoration() {
+  bridge.world.showDecoration(null);
+  enterWorld();
+}
+
+function setCosmetic(id) {
+  if (!wearCosmetic(state.housing, id || null)) return;
+  bridge.world.updateCosmetic();
+  persist();
+  ui.cosmetics(state.housing);
+}
+
+const commands = {
+  title: { 'new-character': openCharacterCreator, 'start-adventure': startAdventure },
+  'character-create': { 'title-back': showTitle },
+  world: { move: tapMove, interact: useAction, 'open-menu': showMenu },
+  talk: { 'talk-next': nextTalk },
+  'skill-shop': { 'buy-skill': buySkill, 'close-shop': () => enterWorld() },
+  'gear-shop': { 'buy-gear': buyGear, 'close-shop': () => enterWorld() },
+  menu: {
+    world: () => enterWorld(),
+    'menu-summary': () => ui.toggleMenuSummary(),
+    sound: () => { bridge.muted = state.muted = !state.muted; persist(); showMenu(); },
+    loadout: showLoadout,
+    equipment: showEquipment,
+    cosmetics: () => { setPhase('cosmetics'); ui.cosmetics(state.housing); },
+    review: () => { page = 0; showReview(); },
+  },
+  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, menu: showMenu },
+  equipment: { 'pick-equipment': pickEquipment, menu: showMenu },
+  'pick-equipment': { 'equip-gear': equipGear, equipment: showEquipment },
+  'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
+  cosmetics: { 'wear-cosmetic': setCosmetic, menu: showMenu },
+  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, loadout: showLoadout },
+  review: { 'note-page': arg => { page = Number(arg); showReview(); }, menu: showMenu },
+  battle: { skill: chooseSkill },
+  'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': () => { quiz = chosenSkill = null; showBattle(); } },
+  defense: { 'guard-answer': arg => submitGuard(Number(arg)) },
+  'battle-note': { 'after-note': continueBattle },
+  result: { finish: returnToTown },
+};
+
+ui.game.addEventListener('submit', event => {
+  if (event.target.id !== 'character-form') return;
+  event.preventDefault();
+  if (phase === 'character-create') createCharacter(event.target);
+});
+
+ui.game.addEventListener('click', event => {
+  if (phase === 'decorate-home' && event.target.closest('#canvas-frame')) {
+    editDecoration(bridge.world.tileAtClient(event.clientX, event.clientY));
+    return;
+  }
+  const button = event.target.closest('button[data-cmd]');
+  if (button?.disabled || !button) return;
+  if (button.dataset.cmd === 'move' && event.detail > 0) return;
+  commands[phase]?.[button.dataset.cmd]?.(button.dataset.arg);
+});
+
+const pointerSource = id => 'pointer:' + id;
+ui.game.addEventListener('pointerdown', event => {
+  if (phase !== 'world' || event.button !== 0 || !event.isPrimary) return;
+  const button = event.target.closest('button[data-cmd="move"]');
+  if (!button) return;
+  button.setPointerCapture(event.pointerId);
+  startHold(button.dataset.arg, pointerSource(event.pointerId));
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  window.addEventListener(type, event => stopHold(pointerSource(event.pointerId)));
+}
+ui.game.addEventListener('contextmenu', event => {
+  if (event.target.closest('button[data-cmd="move"]')) event.preventDefault();
+});
+window.addEventListener('blur', () => stopHold());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopHold();
+  if (phase === 'world') ensureWorldLoop();
+});
+
+const keys = {
+  ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down',
+  ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right',
+};
+const keyName = key => key.length === 1 ? key.toLowerCase() : key;
+window.addEventListener('keydown', event => {
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  const key = keyName(event.key);
+  if (event.target.closest?.('.advance-hit') && event.repeat && (key === 'Enter' || key === ' ')) {
+    event.preventDefault();
+    return;
+  }
+  if (phase === 'world' && keys[key]) {
+    event.preventDefault();
+    if (!event.repeat) startHold(keys[key], 'key:' + key);
+  } else if (phase === 'world' && (key === 'Enter' || key === ' ') && !event.target.closest?.('button')) {
+    event.preventDefault();
+    if (!event.repeat) useAction();
+  } else if (/^[1-4]$/.test(key) && !event.repeat) {
+    const index = Number(key) - 1;
+    if (phase === 'battle' && state.loadout[index]) chooseSkill(state.loadout[index]);
+    else if (phase === 'attack-quiz') submitAttack(index);
+    else if (phase === 'defense') submitGuard(index);
+  } else if (key === 'Escape' && !event.repeat) {
+    if (phase === 'character-create') showTitle();
+    else if (phase === 'attack-quiz') commands[phase]['cancel-quiz']();
+    else if (phase === 'talk' || phase === 'menu' || phase === 'skill-shop' || phase === 'gear-shop') enterWorld();
+    else if (phase === 'decorate-home') closeDecoration();
+    else if (phase === 'world' || phase === 'loadout' || phase === 'review' || phase === 'equipment' || phase === 'cosmetics') showMenu();
+    else if (phase === 'pick-equipment') showEquipment();
+    else if (phase === 'choose-skill') showLoadout();
+  }
+});
+window.addEventListener('keyup', event => {
+  const key = keyName(event.key);
+  if (keys[key]) stopHold('key:' + key);
+});
+
+// =====================================================================
+// Phaser scene — planet view + room view + battle mode.
+// REFERENCE RESOLUTION (binding): the game view is authored in a fixed
+// 1280x720 space. Scale Manager FIT is the ONLY output transform; the
+// camera never zooms. Every image is authored at its intended display
+// size in this space and rendered at scale 1 (no setDisplaySize, no
+// non-uniform scaling anywhere). Movement feel: NO acceleration ramp —
+// full speed immediately; deceleration ease-out on release is kept in
+// the controller's velocity decay + the camera ease below.
+// =====================================================================
+const VIEW_W = 1280, VIEW_H = 720;
+const AX = VIEW_W / 2;                 // hero anchor x
+const AY = VIEW_H - 64;                // hero anchor y (feet line)
+const BASE_R = 1024;                   // planet radius = disc texture radius (2048px file at scale 1)
+const PARTS = {
+  body:  { key: 'pbody',  x: 0.0, y: -16.6,  ox: 0.5, oy: 1.0 },
+  handL: { key: 'phandL', x: -50.8, y: -84.2, ox: 0.5, oy: 0.5 },
+  handR: { key: 'phandR', x: 50.2, y: -84.2, ox: 0.5, oy: 0.5 },
+  footL: { key: 'pfootL', x: -20.2, y: -10.5,  ox: 0.5, oy: 0.5 },
+  footR: { key: 'pfootR', x: 27.5, y: -10.1,  ox: 0.5, oy: 0.5 },
+};
+const EPARTS = {
+  body:  { key: 'ebody',  x: 0.0, y: -28.8, ox: 0.5, oy: 1.0 },
+  handL: { key: 'ehandL', x: -56.5, y: -70.1, ox: 0.5, oy: 0.5 },
+  handR: { key: 'ehandR', x: 55.6, y: -70.1, ox: 0.5, oy: 0.5 },
+  footL: { key: 'efootL', x: -18.3, y: -15.5,  ox: 0.5, oy: 0.5 },
+  footR: { key: 'efootR', x: 18.9, y: -15.8,  ox: 0.5, oy: 0.5 },
+};
+const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
+
+function terrainH(th) {
+  return 26 * Math.sin(3 * th + 1.7) + 15 * Math.sin(7 * th + 0.4) + 7 * Math.sin(13 * th + 4.1);
+}
+
+function terrainH(th) {
+  return 26 * Math.sin(3 * th + 1.7) + 15 * Math.sin(7 * th + 0.4) + 7 * Math.sin(13 * th + 4.1);
+}
+function terrainSlope(th, R) {
+  return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
+}
+const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', rival: 'monster', droplet: 'monster', leaf: 'monster', sign: 'signpost' });
+const ACTOR_TINT = Object.freeze({ droplet: 0x9fd0ff, leaf: 0xa9e8a2, rival: 0xffc09a });
+
+class Game extends Phaser.Scene {
+  constructor() { super('game'); }
+
+  preload() {
+    const A = 'assets/';
+    ['paper-bg', 'disc-drawer', 'disc-mint', 'next-drawer', 'next-mint', 'cloud', 'tape',
+     'house', 'shop', 'signpost', 'monster', 'npc-eraser', 'chest', 'chest-open',
+     'fish-feed', 'door', 'icon-alert'].forEach(k => this.load.image(k, A + k + '.png'));
+    Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
+    Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
+    ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
+     'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
+    ['idle', 'door', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'fish-feed']
+      .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
+    for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
+    ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
+      .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
+    for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
+    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '.png');
+  }
+
+  create() {
+    this.W = VIEW_W; this.H = VIEW_H;
+    this.AX = AX; this.AY = AY;
+    // Fixed paper backdrop: one 1280x720 graph-paper image, never moves.
+    this.add.image(0, 0, 'paper-bg').setOrigin(0, 0).setScrollFactor(0).setDepth(-10);
+    this.makeFxTextures();
+    // Trilinear filtering + mipmaps on every texture (anti-shimmer).
+    Object.values(this.textures.list).forEach(tx => tx.setFilterMode(Phaser.Textures.FilterMode.LINEAR));
+    this.makeSky();
+    this.discImg = this.add.image(AX, AY + BASE_R, 'disc-drawer').setDepth(-1);
+    this.streetLayer = this.add.container(0, 0).setDepth(1);
+    this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
+    this.fxC = this.add.container(0, 0).setDepth(40);
+    this.makeParticles();
+    this.makeChar();
+    this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
+    this.makeBattleHud();
+    this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
+    this.rs = null; this.prevRs = 0; this.velRender = 0;
+    this.faceSign = state.facing === 'left' ? -1 : 1;
+    this.walkPhase = 0; this.handBoost = 0; this.charFx = { dx: 0, dy: 0 };
+    this.regionId = null; this.roomId = null; this.decorationArea = null;
+    this.battleMode = null; this.foeCue = null; this.effectEpoch = 0;
+    this.renderCurrent(true);
+    this.rs = state.s; this.prevRs = this.rs;
+    this.phi = this.phiD = this.rs / BASE_R;
+    SCENE = this;
+    bridge.onReady();
+    window.__game = {
+      get map() { return state.map; },
+      get planet() { return state.planet; },
+      get s() { return Math.round(state.s); },
+      get x() { return state.x; }, get y() { return state.y; },
+      get steps() { return state.steps; },
+      get phase() { return phase; },
+      get Z() { return 1; }, get zoom() { return 1; },
+      get save() { return state; },
+      target: () => bridge.target(),
+      targetsHere: () => {
+        // debug/test helper: every field target of the current location with its zone
+        if (state.map === 'street') {
+          const P = PLANET_BY_ID[state.planet];
+          return [...DOOR_TARGETS.filter(d => d.planet === state.planet),
+            ...residents.filter(n => n.planet === state.planet),
+            ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet)]
+            .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
+        }
+        const room = roomFor(state.map);
+        return room ? [room.exit, ...room.interactables].map(t => ({ id: t.id, kind: t.kind, sx: Math.round(t.sx) })) : [];
+      },
+      interact: () => useAction(),
+      move: dir => { startHold(dir, 'debug'); setTimeout(() => stopHold('debug'), 170); },
+    };
+  }
+
+  // Procedural UI-effect textures, each authored at its exact display size.
+  makeFxTextures() {
+    const g = this.add.graphics();
+    const tex = (key, w, h, draw) => {
+      g.clear(); draw(g, w, h);
+      g.generateTexture(key, w, h);
+      const t = this.textures.get(key);
+      if (t) t.setFilterMode(Phaser.Textures.FilterMode.LINEAR);
+    };
+    const ring = (col, lw) => (gg, w, h) => { gg.lineStyle(lw, col, 0.9); gg.strokeEllipse(w / 2, h / 2, w - lw * 2, h - lw * 2); };
+    tex('fx-ring', 76, 56, ring(0xffffff, 5));
+    tex('fx-ripple', 84, 40, ring(0xbfe3ff, 4));
+    tex('fx-spark', 14, 14, (gg, w, h) => {
+      gg.fillStyle(0xffe066, 1); gg.fillTriangle(7, 0, 9, 5, 14, 7); gg.fillTriangle(14, 7, 9, 9, 7, 14);
+      gg.fillTriangle(7, 14, 5, 9, 0, 7); gg.fillTriangle(0, 7, 5, 5, 7, 0);
+    });
+    tex('fx-droplet', 10, 14, (gg) => {
+      gg.fillStyle(0x7ec3ff, 1); gg.fillTriangle(5, 0, 9, 8, 1, 8); gg.fillCircle(5, 9, 4.4);
+    });
+    tex('fx-leaf', 16, 12, (gg) => { gg.fillStyle(0x86d95e, 1); gg.fillEllipse(8, 6, 15, 9); });
+    tex('fx-fire', 30, 38, (gg) => {
+      gg.fillStyle(0xff8b3d, 1); gg.fillTriangle(15, 0, 27, 24, 3, 24); gg.fillCircle(15, 25, 11);
+      gg.fillStyle(0xffd23d, 1); gg.fillTriangle(15, 12, 22, 26, 8, 26); gg.fillCircle(15, 27, 6);
+    });
+    tex('fx-water', 34, 26, (gg) => { gg.fillStyle(0x6fc3ff, 1); gg.fillEllipse(17, 13, 32, 20); });
+    tex('fx-wave', 52, 34, (gg) => {
+      gg.fillStyle(0x6fc3ff, 1); gg.fillEllipse(26, 20, 50, 26);
+      gg.fillStyle(0xbfe6ff, 1); gg.fillCircle(38, 10, 8);
+    });
+    tex('fx-feed', 10, 8, (gg) => { gg.fillStyle(0xd9a066, 1); gg.fillEllipse(5, 4, 9, 7); });
+    tex('fx-hit', 44, 44, (gg, w, h) => {
+      gg.fillStyle(0xfff3b0, 1);
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        gg.fillTriangle(22 + Math.cos(a) * 20, 22 + Math.sin(a) * 20,
+          22 + Math.cos(a + 0.32) * 8, 22 + Math.sin(a + 0.32) * 8,
+          22 + Math.cos(a - 0.32) * 8, 22 + Math.sin(a - 0.32) * 8);
+      }
+      gg.fillCircle(22, 22, 7);
+    });
+    const burst = col => (gg, w, h) => {
+      gg.fillStyle(col, 0.9);
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6;
+        gg.fillTriangle(46 + Math.cos(a) * 42, 46 + Math.sin(a) * 42,
+          46 + Math.cos(a + 0.2) * 14, 46 + Math.sin(a + 0.2) * 14,
+          46 + Math.cos(a - 0.2) * 14, 46 + Math.sin(a - 0.2) * 14);
+      }
+      gg.fillCircle(46, 46, 15);
+    };
+    tex('fx-burst-fire', 92, 92, burst(0xff9a3d));
+    tex('fx-burst-water', 92, 92, burst(0x6fc3ff));
+    tex('fx-burst-leaf', 92, 92, burst(0x86d95e));
+    tex('fx-burst-guard', 92, 92, burst(0xa8fff4));
+    tex('fx-barrier', 120, 120, (gg) => { gg.lineStyle(5, 0xa8fff4, 0.85); gg.strokeCircle(60, 60, 54); });
+    tex('fx-health-track', 52, 18, (gg, w, h) => { gg.fillStyle(0x243640, 1); gg.fillRoundedRect(0, 0, w, h, 5); });
+    tex('fx-health-fill', 46, 8, (gg, w, h) => { gg.fillStyle(0x7ee787, 1); gg.fillRect(0, 0, w, h); });
+    tex('fx-health-lag', 46, 8, (gg, w, h) => { gg.fillStyle(0xfff3b0, 1); gg.fillRect(0, 0, w, h); });
+    tex('fx-health-danger', 46, 8, (gg, w, h) => { gg.fillStyle(0xff7b72, 1); gg.fillRect(0, 0, w, h); });
+    tex('fx-grid-free', 96, 30, (gg, w, h) => { gg.lineStyle(2, 0x5b8c5a, 0.8); gg.strokeRect(1, 1, w - 2, h - 2); });
+    tex('fx-grid-taken', 96, 30, (gg, w, h) => { gg.lineStyle(2, 0xb0563f, 0.8); gg.strokeRect(1, 1, w - 2, h - 2); });
+    tex('scrap', 7, 4, (gg, w, h) => { gg.fillStyle(0xfff6da, 1); gg.fillRect(0, 0, w, h); });
+    tex('dust', 8, 8, (gg) => { gg.fillStyle(0xe9ddc2, 1); gg.fillCircle(4, 4, 4); });
+    g.destroy();
+  }
+
+  // Tidy doodle sky: clouds only, deliberate positions, orderly slow drift.
+  makeSky() {
+    this.skyC = this.add.container(0, 0).setDepth(-5);
+    this.clouds = [];
+    const bases = [[150, 118], [420, 82], [700, 148], [975, 90], [1230, 166]];
+    for (const off of [-760, 0, 760]) {
+      bases.forEach(([x, y], i) => {
+        const c = this.add.image(x + off, y, 'cloud').setOrigin(0.5, 0.5);
+        if (i % 2) c.setFlipX(true);
+        this.skyC.add(c); this.clouds.push(c);
+      });
+    }
+    this.nextDisc = this.add.image(AX + 430, 128, 'next-mint').setDepth(-4).setAlpha(0).setTint(0x93a3b8);
+  }
+  updateSky(t) {
+    if (this.skyC) {
+      const drift = (this.phiD * BASE_R) * 0.045 + t * 0.0016;
+      this.skyC.setX(-Math.round(drift % 760));
+    }
+    const tape = (this.streetObjs || []).find(o => o.kind === 'tape');
+    if (tape && this.nextDisc) {
+      const d = tape.target.s - state.s;
+      const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 1700, 0, 1);
+      const targetA = prox * 0.5;
+      this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
+      this.nextDisc.setPosition(Phaser.Math.Clamp(AX + d * 0.5, 130, VIEW_W - 130), 128 + 8 * Math.sin(t / 900));
+    }
+  }
+
+  makeParticles() {
+    this.scrap = this.add.particles(0, 0, 'scrap', { speed: { min: 14, max: 58 }, angle: { min: 195, max: 345 }, alpha: { start: 0.95, end: 0 }, lifespan: { min: 280, max: 640 }, gravityY: 70, emitting: false }).setDepth(3);
+    this.dust = this.add.particles(0, 0, 'dust', { speed: { min: 8, max: 32 }, angle: { min: 170, max: 370 }, alpha: { start: 0.5, end: 0 }, lifespan: { min: 300, max: 620 }, gravityY: -12, emitting: false }).setDepth(3);
+  }
+
+  // ---------- character rig (parts at authored size, scale 1) ----------
+  makeChar() {
+    if (this.char) this.char.destroy();
+    const defs = state.appearance === 'eraser' ? EPARTS : PARTS;
+    this.char = this.add.container(AX, AY + 2).setDepth(10);
+    this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
+    this.char.add(this.cosmeticSpr);
+    this.parts = {};
+    for (const [name, p] of Object.entries(defs)) {
+      const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy);
+      spr.setFlipX(this.faceSign < 0);
+      this.parts[name] = { spr, bx: p.x, by: p.y };
+      this.char.add(spr);
+    }
+    this.char.bringToTop(this.parts.body.spr);
+    this.w_updateCosmetic();
+  }
+  rebuildChar() { this.makeChar(); }
+  applyFacing() {
+    if (!this.parts) return;
+    for (const p of Object.values(this.parts)) {
+      p.spr.setX(p.bx * this.faceSign);
+      p.spr.setFlipX(this.faceSign < 0);
+    }
+  }
+  rigUpdate(t, moving) {
+    const P = this.parts;
+    if (!P) return;
+    const F = this.faceSign;
+    if (moving) {
+      const ph = this.walkPhase;
+      P.footL.spr.setPosition((P.footL.bx + 3.2 * Math.sin(ph)) * F, P.footL.by - 2.1 * Math.max(0, Math.sin(ph)));
+      P.footR.spr.setPosition((P.footR.bx + 3.2 * Math.sin(ph + Math.PI)) * F, P.footR.by - 2.1 * Math.max(0, Math.sin(ph + Math.PI)));
+      P.body.spr.setPosition(P.body.bx * F, P.body.by - 0.8 * Math.abs(Math.sin(ph)));
+      P.body.spr.setRotation(0.038 * Math.sin(ph) * F);
+      P.handL.spr.setPosition((P.handL.bx - 2.3 * Math.sin(ph)) * F, P.handL.by + 0.5 * Math.sin(2 * ph));
+      P.handL.spr.setRotation(0.12 * Math.sin(ph) * F);
+      P.handR.spr.setPosition((P.handR.bx + 2.3 * Math.sin(ph)) * F, P.handR.by + 0.5 * Math.sin(2 * ph + Math.PI));
+      P.handR.spr.setRotation((-0.12 * Math.sin(ph) + (this.handBoost || 0)) * F);
+    } else {
+      const ph = t / 380;
+      P.footL.spr.setPosition(P.footL.bx * F, P.footL.by);
+      P.footR.spr.setPosition(P.footR.bx * F, P.footR.by);
+      P.body.spr.setPosition(P.body.bx * F, P.body.by + 0.7 * Math.sin(ph));
+      P.body.spr.setRotation(0.01 * Math.sin(ph) * F);
+      P.handL.spr.setPosition(P.handL.bx * F, P.handL.by + 0.6 * Math.sin(ph + 0.8));
+      P.handL.spr.setRotation(0.09 * Math.sin(ph + 0.8) * F);
+      P.handR.spr.setPosition(P.handR.bx * F, P.handR.by + 0.6 * Math.sin(ph + 0.8 + Math.PI));
+      P.handR.spr.setRotation((-0.09 * Math.sin(ph + 0.8) + (this.handBoost || 0)) * F);
+    }
+  }
+
+  // ---------- world building ----------
+  renderCurrent(force = false) {
+    this.effectEpoch++;
+    if (state.map === 'street') {
+      this.roomC.setVisible(false);
+      this.streetLayer.setVisible(true);
+      if (this.discImg) this.discImg.setVisible(true);
+      const planet = PLANET_BY_ID[state.planet] ?? PLANET_ICHICHOME;
+      if (force || planet.id !== this.regionId) this.buildStreet(planet);
+      this.roomId = null;
+    } else {
+      this.streetLayer.setVisible(false);
+      if (this.discImg) this.discImg.setVisible(false);
+      this.roomC.setVisible(true);
+      if (force || state.map !== this.roomId) this.buildRoom();
+      this.regionId = null;
+    }
+  }
+
+  rAt(sPx) { return BASE_R + terrainH(sPx / BASE_R); }
+  // Game-space point on/above the surface at arc position sPx.
+  polar(sPx, rPx) {
+    const dx = sPx / BASE_R - this.phiD;
+    return { x: AX + rPx * Math.sin(dx), y: AY + BASE_R + this.camLift - rPx * Math.cos(dx) };
+  }
+  pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
+
+  buildStreet(planet) {
+    this.regionId = planet.id;
+    this.streetLayer.removeAll(true);
+    this.discImg.setTexture(planet.disc).setVisible(true);
+    if (this.nextDisc) this.nextDisc.setTexture(planet.nextDisc);
+    this.streetObjs = [];
+    const addObj = (spr, s, kind, extra = {}) => {
+      spr.setDepth(1);
+      this.streetLayer.add(spr);
+      const o = { spr, s, kind, ...extra };
+      this.streetObjs.push(o);
+      return o;
+    };
+    planet.houses.forEach(h => {
+      const spr = this.add.image(0, 0, h.id === 'aoi' ? 'shop' : 'house').setOrigin(0.5, 1);
+      addObj(spr, h.s, 'house', { house: h });
+      if (h.signpost) {
+        const sg = this.add.image(0, 0, 'signpost').setOrigin(0.5, 1);
+        addObj(sg, h.s + 235, 'sign-prop');
+      }
+    });
+    planet.props.forEach(p => {
+      const spr = this.add.image(0, 0, 'prop-' + p.type).setOrigin(0.5, 1);
+      addObj(spr, p.s, 'prop');
+    });
+    planet.spots.forEach(t => {
+      const spr = this.add.image(0, 0, 'fish-feed').setOrigin(0.5, 1);
+      addObj(spr, t.s + 48, 'spot', { target: t });
+    });
+    TAPES.filter(t => t.planet === planet.id).forEach(t => {
+      const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
+      addObj(spr, t.s, 'tape', { target: t });
+    });
+    this.residentObjs = new Map();
+    residents.filter(npc => npc.planet === planet.id).forEach(npc => {
+      const spr = this.add.image(0, 0, ACTOR_TEX[npc.actor]).setOrigin(0.5, 1).setDepth(2);
+      const tint = ACTOR_TINT[npc.actor];
+      if (tint) spr.setTint(tint);
+      const alert = this.add.image(0, 0, 'icon-alert').setOrigin(0.5, 1).setDepth(3).setVisible(false);
+      this.residentObjs.set(npc.id, { npc, spr, alert });
+    });
+  }
+
+  floorBaseY() { return AY + 34; }
+  roomTileY(y) { return this.floorBaseY() - (12 - y) * 30; }
+  roomScreenPoint(x, y) { return { x: this.roomC.x + roomCellX(x), y: this.roomTileY(y) }; }
+
+  buildRoom() {
+    const room = roomFor(state.map);
+    if (!room) return;
+    this.roomId = state.map;
+    this.roomC.removeAll(true);
+    this.roomObjs = { chests: new Map(), decorLayer: null, gridLayer: null, targets: new Map() };
+    const fb = this.floorBaseY();
+    const g = this.add.graphics();
+    const left = roomCellX(room.bounds.left - 2), right = roomCellX(room.bounds.right + 1);
+    g.fillStyle(0xf3ead2, 1); g.fillRect(left, fb - 258, right - left, 258 + 4);
+    g.fillStyle(0xd9c69c, 1); g.fillRect(left, fb, right - left, VIEW_H - fb + 200);
+    g.lineStyle(2, 0x5b4632, 0.55); g.strokeRect(left, fb - 258, right - left, 258);
+    g.lineBetween(left, fb, right, fb);
+    this.roomC.add(g);
+    const put = (spr, x, y) => {
+      spr.setOrigin(0.5, 1);
+      spr.setPosition(roomCellX(x), this.roomTileY(y));
+      this.roomC.add(spr);
+      return spr;
+    };
+    room.furniture.forEach(f => {
+      if (f.type === 'shop-merchant') {
+        put(this.add.image(0, 0, 'npc-eraser'), f.x, f.y);
+      } else if (f.type === 'shop-stand') {
+        put(this.add.image(0, 0, 'prop-table'), f.x, f.y);
+        put(this.add.image(0, 0, 'prop-shelf'), f.x, f.y - 2);
+        SHOP_ROLES[f.role].wares.forEach((ware, i) => {
+          const wicon = this.add.image(0, 0, 'wicon-' + ware).setOrigin(0.5, 0.5);
+          wicon.setPosition(roomCellX(f.x - 1 + i), this.roomTileY(f.y - 2) - 10);
+          this.roomC.add(wicon);
+        });
+        const mat = this.add.graphics();
+        mat.fillStyle(SHOP_ROLES[f.role].light, 0.55);
+        mat.fillRoundedRect(roomCellX(f.x) - 130, this.roomTileY(f.y + 1) - 12, 260, 14, 6);
+        this.roomC.add(mat);
+      } else {
+        put(this.add.image(0, 0, 'prop-' + f.type), f.x, f.y);
+      }
+    });
+    room.interactables.forEach(t => {
+      const key = t.id ?? `${t.x},${t.y}`;
+      if (t.kind === 'chest') {
+        const vis = fieldVisual(t, state, Date.now());
+        const spr = this.add.image(0, 0, vis.texture).setOrigin(0.5, vis.originY);
+        spr.setPosition(roomCellX(t.x), this.roomTileY(t.y));
+        this.roomC.add(spr);
+        this.roomObjs.chests.set(t.id, spr);
+        this.roomObjs.targets.set(key, { target: t, spr });
+      } else if (t.asset) {
+        const spr = put(this.add.image(0, 0, 'signpost'), t.x, t.y);
+        this.roomObjs.targets.set(key, { target: t, spr });
+      } else if (t.kind === 'merchant') {
+        const stand = room.furniture.find(f => f.type === 'shop-stand' && f.role === t.role);
+        if (stand) this.roomObjs.targets.set(t.id, { target: t, x: stand.x, y: stand.y });
+      }
+    });
+    const exitSpr = put(this.add.image(0, 0, 'door'), room.exit.x ?? 11, 13);
+    this.roomObjs.targets.set('exit', { target: room.exit, spr: exitSpr });
+    this.buildDecorLayer(room);
+    this.buildGridLayer(room);
+  }
+
+  buildDecorLayer(room) {
+    if (this.roomObjs.decorLayer) this.roomObjs.decorLayer.destroy();
+    const layer = this.add.container(0, 0);
+    placementsFor(state.housing, room.house.id).forEach(p => {
+      const item = DECOR_BY_ID[p.id];
+      const spr = this.add.image(0, 0, 'decor-' + p.id).setOrigin(0, 1);
+      const spanCenter = roomCellX(p.x) + (item.width - 1) * TILEPX / 2;
+      spr.setPosition(spanCenter - spr.width / 2, this.roomTileY(p.y + item.height - 1));
+      layer.add(spr);
+    });
+    this.roomC.add(layer);
+    this.roomObjs.decorLayer = layer;
+  }
+
+  buildGridLayer(room) {
+    if (this.roomObjs.gridLayer) this.roomObjs.gridLayer.destroy();
+    const layer = this.add.container(0, 0).setVisible(false);
+    if (room.house.placement) {
+      const area = room.house.placement;
+      for (let y = area.y; y < area.y + area.height; y++) {
+        for (let x = area.x; x < area.x + area.width; x++) {
+          const taken = !!furnitureAt(state.housing, room.house.id, x, y);
+          const cell = this.add.image(0, 0, taken ? 'fx-grid-taken' : 'fx-grid-free').setOrigin(0.5, 1);
+          cell.setPosition(roomCellX(x), this.roomTileY(y));
+          layer.add(cell);
+        }
+      }
+    }
+    this.roomC.add(layer);
+    this.roomObjs.gridLayer = layer;
+    if (this.decorationArea) layer.setVisible(true);
+  }
+
+  // ---------- per-frame ----------
+  update(t, dtms) {
+    const dt = Math.min(dtms, 50) / 1000;
+    const want = state.facing === 'left' ? -1 : state.facing === 'right' ? 1 : this.faceSign;
+    if (want !== this.faceSign) { this.faceSign = want; this.applyFacing(); }
+    if (state.map === 'street') this.updateStreet(t, dt);
+    else this.updateRoom(t, dt);
+    this.rigUpdate(t, this.movingNow);
+    this.updateSky(t);
+    this.updateMarker(t);
+    if (this.battleMode) this.updateBattleHud();
+  }
+
+  updateStreet(t, dt) {
+    if (this.rs === null) { this.rs = state.s; this.prevRs = this.rs; }
+    this.rs = state.s;
+    this.velRender = dt > 0 ? (this.rs - this.prevRs) / dt : 0;
+    this.prevRs = this.rs;
+    this.movingNow = Math.abs(this.velRender) > 24;
+    if (this.movingNow) {
+      this.walkPhase = this.rs / 34;
+      this.stepAcc = (this.stepAcc || 0) + Math.abs(this.velRender) * dt;
+      while (this.stepAcc > 30) {
+        this.stepAcc -= 30;
+        this.scrap.emitParticle(1, this.char.x + Phaser.Math.Between(-7, 7), this.char.y - 1);
+        if (Math.random() < 0.55) this.dust.emitParticle(1, this.char.x + Phaser.Math.Between(-6, 6), this.char.y - 1);
+      }
+    }
+    // Camera: eased follow with look-ahead, rotation capped (anti-dizziness).
+    const phiT = (this.rs - Phaser.Math.Clamp(this.velRender * 0.42, -165, 165)) / BASE_R;
+    let diff = phiT - this.phiD;
+    let stepA = diff * (1 - Math.exp(-7 * dt));
+    const maxStep = 0.85 * dt;
+    if (Math.abs(stepA) > maxStep) stepA = Math.sign(stepA) * maxStep;
+    this.phiD += stepA;
+    this.phi = this.phiD;
+    const slope = terrainSlope(this.rs / BASE_R, BASE_R);
+    const liftT = Phaser.Math.Clamp(-slope * 80, -8, 9);
+    this.camLift += (liftT - this.camLift) * (1 - Math.exp(-4 * dt));
+    this.camLift = Math.round(this.camLift);
+    // Texel snap: quantize the world rotation to whole game px of arc.
+    this.phiPxQ = Math.round(this.phiD * BASE_R);
+    this.phiD = this.phiPxQ / BASE_R;
+    // Disc: glued under the hero, rotating with the world.
+    this.discImg.setPosition(AX, AY + 2 + BASE_R + this.camLift - terrainH(this.rs / BASE_R));
+    this.discImg.setRotation(-this.phiD);
+    // Surface objects.
+    (this.streetObjs || []).forEach(o => {
+      const p = this.polar(o.s, this.rAt(o.s) - (o.kind === 'tape' ? 4 : 0));
+      o.spr.setPosition(p.x, p.y);
+      o.spr.setRotation(o.s / BASE_R - this.phiD);
+    });
+    // Hero.
+    let hx = AX + Math.round(this.rs - this.phiPxQ);
+    let hy = AY + 2 - terrainH(this.rs / BASE_R) + this.camLift;
+    if (this.travelAnim) {
+      const a = this.travelAnim;
+      a.t += dt / 0.95;
+      const p = Math.min(1, a.t), e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+      hx = Phaser.Math.Linear(a.fx, hx, e);
+      hy = Phaser.Math.Linear(a.fy, hy, e);
+      a.veil.clear(); a.veil.fillStyle(0xf7f3e7, Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.85);
+      a.veil.fillRect(0, 0, VIEW_W, VIEW_H);
+      if (p >= 1) { a.veil.destroy(); this.travelAnim = null; }
+    }
+    this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
+    // Residents.
+    if (this.residentObjs) {
+      this.residentObjs.forEach(o => {
+        const npc = o.npc;
+        const inBattle = this.battleMode && this.battleMode.obj === o;
+        o.spr.setVisible(!npc.hidden || inBattle);
+        o.alert.setVisible(false);
+        if (npc.hidden && !inBattle) return;
+        if (inBattle) {
+          const bm = this.battleMode;
+          const p = this.polar(bm.sPx, this.rAt(bm.sPx));
+          o.spr.setPosition(p.x + bm.fx.dx, p.y + bm.fx.dy).setRotation(0);
+          o.spr.setAlpha(bm.fx.alpha);
+          o.spr.setFlipX(this.faceSign > 0);
+          return;
+        }
+        const bob = npc.moving ? Math.abs(Math.sin(t / 130)) * 2.5 : 0;
+        const p = this.polar(npc.s, this.rAt(npc.s));
+        o.spr.setPosition(p.x, p.y - bob);
+        o.spr.setRotation(npc.s / BASE_R - this.phiD);
+        o.spr.setFlipX(npc.facing === 'left');
+        if (npc.alerted) {
+          o.alert.setVisible(true);
+          o.alert.setPosition(p.x, p.y - o.spr.height - 6 + 3 * Math.sin(t / 300));
+        }
+      });
+    }
+  }
+
+  updateRoom(t, dt) {
+    const targetX = state.roomS;
+    if (this.roomRs === undefined || this.roomRs === null) { this.roomRs = targetX; this.prevRoomRs = targetX; this.camX = targetX; }
+    this.roomRs = targetX;
+    const vel = dt > 0 ? (this.roomRs - this.prevRoomRs) / dt : 0;
+    this.prevRoomRs = this.roomRs;
+    this.movingNow = Math.abs(vel) > 24;
+    if (this.movingNow) this.walkPhase = this.roomRs / 34;
+    const camTarget = this.roomRs - Phaser.Math.Clamp(vel * 0.42, -165, 165);
+    let cd = camTarget - this.camX;
+    let cstep = cd * (1 - Math.exp(-7 * dt));
+    const maxC = 700 * dt;
+    if (Math.abs(cstep) > maxC) cstep = Math.sign(cstep) * maxC;
+    this.camX += cstep;
+    const camXQ = Math.round(this.camX);
+    this.roomC.setPosition(AX - camXQ, 0);
+    this.char.setPosition(AX + Math.round(this.roomRs - camXQ) + this.charFx.dx,
+      this.floorBaseY() + 2 + this.charFx.dy);
+  }
+
+  targetScreenAnchor(target) {
+    if (!target) return null;
+    if (state.map === 'street') {
+      const ts = target.s;
+      if (ts === undefined) return null;
+      const p = this.polar(ts, this.rAt(ts));
+      let h = 150;
+      if (target.kind === 'door') {
+        const ho = (this.streetObjs || []).find(s2 => s2.kind === 'house' && s2.house.id === target.id);
+        if (ho) h = ho.spr.height;
+      } else if (target.kind === 'tape') h = 558;
+      else if (target.kind === 'fishFeed') h = 45;
+      else {
+        const ro = this.residentObjs?.get(target.id);
+        if (ro) h = ro.spr.height;
+      }
+      return { x: p.x, y: p.y - h };
+    }
+    if (!this.roomObjs) return null;
+    const key = target.kind === 'exit' ? 'exit' : (target.id ?? `${target.x},${target.y}`);
+    const rec = this.roomObjs.targets.get(key);
+    if (rec) {
+      if (rec.spr) return { x: this.roomC.x + rec.spr.x, y: rec.spr.y - rec.spr.height };
+      return { x: this.roomC.x + roomCellX(rec.x), y: this.roomTileY(rec.y) - 160 };
+    }
+    return null;
+  }
+
+  updateMarker(t) {
+    if (phase !== 'world') { this.marker.setVisible(false); return; }
+    const target = bridge.target();
+    const anchor = this.targetScreenAnchor(target);
+    if (!anchor) { this.marker.setVisible(false); return; }
+    const { icon, markerHeight } = fieldPresentation(target);
+    const key = 'mk-' + icon;
+    if (this.textures.exists(key) && this.marker.texture.key !== key) this.marker.setTexture(key);
+    this.marker.setVisible(true);
+    this.marker.setPosition(anchor.x, anchor.y - markerHeight * 0.5 - 4 + 3.5 * Math.sin(t / 320));
+  }
+
+  // ---------- bridge.world ----------
+  worldCall(name, ...args) { const m = this['w_' + name]; return m ? m.apply(this, args) : undefined; }
+  w_refresh(animate = false) {
+    this.renderCurrent(false);
+    if (!animate) {
+      this.rs = state.s; this.prevRs = this.rs;
+      this.roomRs = null;
+      if (this.roomObjs) {
+        const room = roomFor(state.map);
+        room?.interactables.forEach(tt => {
+          if (tt.kind === 'chest') {
+            const spr = this.roomObjs.chests.get(tt.id);
+            if (spr) spr.setTexture(fieldVisual(tt, state, Date.now()).texture);
+          }
+        });
+      }
+    }
+  }
+  w_refreshResidents() { /* resident sprites read live npc state every frame */ }
+  w_stopResidentWalks() { /* resident motion is continuous; nothing to stop */ }
+  w_float(target, text, color = '#fff0a0') {
+    const anchor = this.targetScreenAnchor(target);
+    if (!anchor) return;
+    const label = this.add.text(anchor.x, anchor.y - 12, text, {
+      fontFamily: 'sans-serif', color, fontSize: '19px', fontStyle: 'bold', stroke: '#25333c', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(55);
+    this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
+  }
+  w_updateEquipment() { /* gear changes stats only; protagonists wear hat + weapon by design */ }
+  w_updateCosmetic() {
+    if (this.cosmeticSpr) this.cosmeticSpr.setVisible(state.housing.cosmetic === 'magic-circle');
+  }
+  w_refreshHousing() {
+    if (state.map !== 'street') {
+      const room = roomFor(state.map);
+      if (room) { this.buildDecorLayer(room); this.buildGridLayer(room); }
+    }
+  }
+  w_showDecoration(area) {
+    this.decorationArea = area;
+    if (this.roomObjs?.gridLayer) this.roomObjs.gridLayer.setVisible(!!area);
+  }
+  clientToGame(clientX, clientY) {
+    const rect = this.game.canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) * (VIEW_W / rect.width),
+      y: (clientY - rect.top) * (VIEW_H / rect.height),
+      rect,
+    };
+  }
+  w_tileAtClient(clientX, clientY) {
+    if (state.map === 'street') return null;
+    const p = this.clientToGame(clientX, clientY);
+    const wx = p.x - this.roomC.x;
+    const x = Math.floor(wx / TILEPX) + 11;
+    const y = 12 - Math.round((this.floorBaseY() - p.y) / 30);
+    return { x, y };
+  }
+  w_heroClientPoint() {
+    const rect = this.game.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (this.char.x / VIEW_W) * rect.width,
+      y: rect.top + ((this.char.y - 170) / VIEW_H) * rect.height,
+    };
+  }
+  playTravelIn() {
+    const veil = this.add.graphics().setDepth(35);
+    this.travelAnim = { t: 0, fx: AX + 260, fy: 60, veil };
+  }
+  playSound() { /* audio removed with the painted resource purge; toggle state kept harmless */ }
+
+  // ---------- battle mode + bridge.arena ----------
+  makeBattleHud() {
+    this.hud = this.add.container(0, 0).setDepth(25).setVisible(false);
+    this.hudTrack = this.add.image(0, 0, 'fx-health-track').setOrigin(0);
+    this.hudLag = this.add.image(0, 0, 'fx-health-lag').setOrigin(0);
+    this.hudFill = this.add.image(0, 0, 'fx-health-fill').setOrigin(0);
+    this.hudElement = this.add.image(0, 0, 'el-water');
+    this.hudName = this.add.text(0, 0, '', {
+      fontFamily: 'sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#fff1c9', stroke: '#243640', strokeThickness: 2,
+    }).setOrigin(0.5, 1);
+    this.hud.add([this.hudTrack, this.hudLag, this.hudFill, this.hudElement, this.hudName]);
+    this.meter = { fill: 1, lag: 1 };
+  }
+  enterBattle(foe) {
+    const obj = this.residentObjs ? this.residentObjs.get(foe.id) : null;
+    const dirSign = this.faceSign || 1;
+    this.battleMode = {
+      foe, obj, sPx: state.s + dirSign * 330,
+      fx: { dx: 0, dy: 0, alpha: 1 }, acting: false,
+    };
+    this.meter = { fill: foe.hp, lag: foe.hp };
+    this.hud.setVisible(true);
+    this.hudName.setText(`Lv.${foe.level}  ${foe.name}`);
+    this.hudElement.setTexture('el-' + foe.element);
+    this.drawMeter();
+    return Promise.resolve();
+  }
+  exitBattle() {
+    this.clearFoeCue();
+    if (this.battleMode?.obj) this.battleMode.obj.spr.setAlpha(1);
+    this.battleMode = null;
+    this.hud.setVisible(false);
+  }
+  foeScreen() {
+    const bm = this.battleMode;
+    const p = this.polar(bm.sPx, this.rAt(bm.sPx));
+    const foeH = bm.obj ? bm.obj.spr.height : 145;
+    return { x: p.x + bm.fx.dx, y: p.y + bm.fx.dy, top: p.y - foeH };
+  }
+  heroScreen() {
+    const top = this.char.y - (state.appearance === 'eraser' ? 155 : 170);
+    return { x: this.char.x, y: this.char.y, top };
+  }
+  drawMeter() {
+    if (!this.battleMode) return;
+    const foe = this.battleMode.foe;
+    const fp = this.foeScreen();
+    const x = fp.x - 26, y = fp.top - 34;
+    this.hudName.setPosition(fp.x, y - 2);
+    const part = (img, value) => {
+      img.setPosition(x + 3, y + 5);
+      img.setVisible(value > 0);
+      img.setCrop(0, 0, img.width * Phaser.Math.Clamp(value / foe.hp, 0, 1), img.height);
+    };
+    this.hudTrack.setPosition(x, y);
+    this.hudFill.setTexture(this.meter.fill > foe.hp * .3 ? 'fx-health-fill' : 'fx-health-danger');
+    part(this.hudLag, this.meter.lag > this.meter.fill ? this.meter.lag : 0);
+    part(this.hudFill, this.meter.fill);
+    this.hudElement.setPosition(x + 62, y + 9);
+  }
+  updateBattleHud() { this.drawMeter(); if (this.foeCue) this.positionFoeCue(); }
+  arenaCall(name, ...args) { const m = this['a_' + name]; return m ? m.apply(this, args) : Promise.resolve(); }
+  tw(config) { return new Promise(resolve => this.tweens.add({ ...config, onComplete: resolve })); }
+  bFloat(x, y, value, color = '#fff0ac') {
+    const label = this.add.text(x, y, value, {
+      fontFamily: 'sans-serif', color, fontSize: '19px', fontStyle: 'bold', stroke: '#27313e', strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(45);
+    this.tw({ targets: label, y: y - 26, alpha: 0, delay: 340, duration: 490 }).then(() => label.destroy());
+  }
+  burstAt(x, y, style, amount) {
+    const art = { math: 'fx-burst-fire', english: 'fx-burst-water', japanese: 'fx-burst-leaf', guard: 'fx-burst-guard' }[style] || 'fx-hit';
+    const impact = this.add.image(x, y, art).setDepth(42);
+    this.tw({ targets: impact, alpha: 0, duration: 330, ease: 'Quad.easeOut' }).then(() => impact.destroy());
+    const pic = style === 'english' ? 'fx-droplet' : style === 'japanese' ? 'fx-leaf' : 'fx-spark';
+    for (let i = 0; i < amount; i++) {
+      const angle = i * Math.PI * 2 / amount + Math.random() * .25;
+      const distance = 13 + Math.random() * 39;
+      const particle = this.add.image(x, y, pic).setDepth(42).setRotation(angle);
+      this.tw({ targets: particle, x: x + Math.cos(angle) * distance, y: y + Math.sin(angle) * distance,
+        angle: particle.angle + 60, alpha: 0, duration: 250 + (i % 5) * 48, ease: 'Cubic.easeOut' }).then(() => particle.destroy());
+    }
+  }
+  async projectileFx(fromPt, toPt, style, fromEnemy, variant) {
+    const wave = variant === 'wave';
+    const art = wave ? 'fx-wave' : ({ math: 'fx-fire', english: 'fx-water', japanese: 'fx-leaf' }[style] || 'fx-hit');
+    const orb = this.add.image(fromPt.x, fromPt.y, art).setDepth(43).setFlipX(!fromEnemy);
+    await this.tw({ targets: orb, x: toPt.x, y: toPt.y, duration: 250, ease: 'Cubic.easeIn' });
+    orb.destroy();
+  }
+  foePoint() { const f = this.foeScreen(); return { x: f.x, y: f.y - 80 }; }
+  heroPoint() { const h = this.heroScreen(); return { x: h.x, y: h.y - 95 }; }
+
+  async a_strike({ fromEnemy = false, subject = 'math', amount, weak = false, critical = false, gearBonus = 0, instant = false,
+    enemyStyle = 'hit', projectile, charged = false, quake = 0 }) {
+    if (!this.battleMode) return;
+    const bm = this.battleMode;
+    const style = fromEnemy ? enemyStyle : subject;
+    const fromPt = fromEnemy ? this.foePoint() : this.heroPoint();
+    const toPt = fromEnemy ? this.heroPoint() : this.foePoint();
+    if (fromEnemy && charged) this.clearFoeCue();
+    bm.acting = fromEnemy;
+    if (!fromEnemy) {
+      this.handBoost = -1.7;
+      this.tweens.add({ targets: this, handBoost: 0, duration: 420, ease: 'Quad.easeOut' });
+      const ring = this.add.image(fromPt.x, fromPt.y, style === 'english' ? 'fx-ripple' : 'fx-ring').setDepth(41).setAlpha(0.84);
+      await this.tw({ targets: ring, alpha: 0, duration: 255, ease: 'Quad.easeIn' });
+      ring.destroy();
+    } else {
+      this.burstAt(fromPt.x, fromPt.y, style, 8);
+    }
+    await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile);
+    const major = instant || critical || quake > 0;
+    if (fromEnemy && quake && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.cameras.main.shake(155, quake, true);
+    }
+    this.burstAt(toPt.x, toPt.y, style, major ? 35 : weak ? 27 : 18);
+    await wait(major ? 104 : weak ? 78 : 56);
+    const recoil = (major ? 9 : weak ? 7 : 5) * (fromEnemy ? -1 : 1);
+    if (fromEnemy) {
+      await this.tw({ targets: this.charFx, dx: recoil, alpha: 1, duration: 100, yoyo: true });
+      this.charFx.dx = 0;
+    } else {
+      await this.tw({ targets: bm.fx, dx: recoil, duration: 100, yoyo: true });
+      bm.fx.dx = 0;
+    }
+    this.bFloat(toPt.x, toPt.y - 20, instant ? 'いちげき！' : `−${amount}`,
+      critical ? '#ffde91' : weak ? '#a8fff4' : gearBonus ? '#bcf4db' : fromEnemy ? '#ffc1a3' : '#fff0a0');
+    bm.acting = false;
+  }
+  a_showEnemyHp(hp) {
+    if (!this.battleMode) return Promise.resolve();
+    const damaged = hp < this.meter.fill;
+    this.tweens.killTweensOf(this.meter);
+    if (!damaged) this.meter.lag = hp;
+    this.tweens.add({ targets: this.meter, fill: hp, duration: 178, ease: 'Quad.easeOut', onUpdate: () => this.drawMeter() });
+    if (damaged) this.tweens.add({ targets: this.meter, lag: hp, delay: 165, duration: 275, ease: 'Cubic.easeOut', onUpdate: () => this.drawMeter() });
+    return Promise.resolve();
+  }
+  positionFoeCue() {
+    if (!this.foeCue || !this.battleMode) return;
+    const f = this.foePoint();
+    this.foeCue.setPosition(f.x, f.y + 26);
+  }
+  async a_prepareFoe(tint) {
+    if (!this.battleMode) return;
+    this.clearFoeCue();
+    const ring = this.add.image(0, 2, this.battleMode.foe.element === 'water' ? 'fx-ripple' : 'fx-ring');
+    const sparks = Array.from({ length: 8 }, () => this.add.image(0, 0, 'fx-spark'));
+    this.foeCue = this.add.container(0, 0, [ring, ...sparks]).setDepth(24);
+    this.foeCueSparks = sparks; this.foeCueRing = ring;
+    const pulse = { value: 0 };
+    const repaint = () => {
+      const step = pulse.value;
+      ring.setAlpha(.82 - .28 * step);
+      sparks.forEach((spark, index) => {
+        const angle = index * Math.PI / 4 + step * Math.PI / 2;
+        spark.setPosition(Math.cos(angle) * (30 - 13 * step), Math.sin(angle) * (22 - 10 * step) - 16)
+          .setRotation(angle).setAlpha(Math.sin(step * Math.PI) * .76 + .16);
+      });
+    };
+    repaint();
+    this.positionFoeCue();
+    this.foeCueTween = this.tweens.add({ targets: pulse, value: 1, duration: 530, repeat: -1, onUpdate: repaint });
+    if (this.battleMode.obj) this.battleMode.obj.spr.setTint(tint);
+    await wait(360);
+  }
+  clearFoeCue() {
+    if (this.foeCueTween) this.foeCueTween.stop();
+    if (this.foeCue) this.foeCue.destroy();
+    this.foeCue = null; this.foeCueTween = null;
+    if (this.battleMode?.obj) this.battleMode.obj.spr.clearTint();
+  }
+  async a_recoverFoe(amount) {
+    if (!this.battleMode) return;
+    const f = this.foePoint();
+    this.burstAt(f.x, f.y, 'japanese', 24);
+    this.bFloat(f.x, f.y - 24, `＋${amount}`, '#d8ffb2');
+    await wait(220);
+  }
+  a_cueGuard() {
+    const h = this.heroPoint();
+    const shimmer = this.add.image(h.x, h.y, 'fx-barrier').setDepth(41).setAlpha(0.35);
+    this.tw({ targets: shimmer, alpha: 0, duration: 380 }).then(() => shimmer.destroy());
+    return Promise.resolve();
+  }
+  async a_guardLabel(success) {
+    const h = this.heroScreen();
+    const label = this.add.text(h.x, h.top - 6, success ? 'ガードせいこう！' : 'ガードしっぱい！', {
+      fontFamily: 'sans-serif', fontSize: '15px', fontStyle: 'bold', color: success ? '#c7fbff' : '#ffca9f',
+      stroke: success ? '#1d3547' : '#462638', strokeThickness: 3,
+    }).setOrigin(0.5, 1).setDepth(46);
+    await this.tw({ targets: label, y: label.y - 18, alpha: 0, duration: TUNING.defenseResultMs, ease: 'Sine.easeOut' });
+    label.destroy();
+  }
+  async a_guard(onBlock, incoming = {}) {
+    if (!this.battleMode) return;
+    const caption = this.a_guardLabel(true);
+    const hp0 = this.heroPoint();
+    const radius = 34;
+    const barrier = this.add.image(hp0.x, hp0.y, 'fx-barrier').setDepth(43).setAlpha(0.4);
+    await this.tw({ targets: barrier, alpha: 0.86, duration: 145, ease: 'Cubic.easeOut' });
+    if (incoming.charged) this.clearFoeCue();
+    this.battleMode.acting = true;
+    const fp = this.foePoint();
+    this.burstAt(fp.x, fp.y, incoming.style || 'hit', 8);
+    const dx = fp.x - hp0.x, dy = fp.y - hp0.y;
+    const k = radius / Math.max(radius, Math.hypot(dx, dy));
+    const impact = { x: hp0.x + dx * k, y: hp0.y + dy * k };
+    await this.projectileFx(fp, impact, incoming.style || 'hit', true, incoming.projectile);
+    this.burstAt(impact.x, impact.y, 'guard', 28);
+    this.bFloat(hp0.x, hp0.y - 20, '0', '#b7f9eb');
+    onBlock();
+    await Promise.all([
+      this.tw({ targets: barrier, alpha: 0, duration: 460, ease: 'Quad.easeOut' }),
+      caption,
+    ]);
+    barrier.destroy();
+    this.battleMode.acting = false;
+  }
+  async a_heal(amount, critical = false, gearBonus = 0) {
+    const h = this.heroPoint();
+    this.burstAt(h.x, h.y, 'guard', critical ? 34 : 20);
+    this.bFloat(h.x, h.y - 26, `＋${amount}`, '#d7ffab');
+    await this.tw({ targets: this.char, alpha: 0.72, duration: 180, yoyo: true });
+    this.char.setAlpha(1);
+  }
+  a_showSkillIcon(id) {
+    const h = this.heroScreen();
+    const icn = this.add.image(h.x, h.top - 8, `wicon-skill-${id}`).setDepth(46).setAlpha(0.75);
+    this.tw({ targets: icn, y: icn.y - 12, alpha: 1, duration: 200, ease: 'Back.easeOut' })
+      .then(() => this.tw({ targets: icn, alpha: 0, delay: 210, duration: 240, ease: 'Sine.easeIn' }))
+      .then(() => icn.destroy());
+    return Promise.resolve();
+  }
+  async a_victory({ gold, exp }) {
+    if (!this.battleMode) return;
+    this.clearFoeCue();
+    const f = this.foePoint();
+    this.burstAt(f.x, f.y, 'math', 24);
+    this.bFloat(f.x, f.y - 16, `+${gold}G`);
+    if (exp) this.bFloat(f.x - 50, f.y + 4, `+${exp} EXP`, '#bcf4db');
+    await this.tw({ targets: this.battleMode.fx, alpha: 0.03, dy: 8, duration: 380 });
+  }
+}
+
+showTitle();
+
+new Phaser.Game({
+  type: Phaser.WEBGL,
+  parent: 'canvas',
+  resolution: Math.min(window.devicePixelRatio || 1, 2),
+  mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
+  scene: [Game],
+  backgroundColor: '#f8f3e4',
+});
+
