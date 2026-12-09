@@ -99,7 +99,9 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, 'monster').setOrigin(0.5, 1);
       spr.setScale(96 / spr.width);
       this.world.add(spr);
-      return { ...m, spr, home: m.s, dir: 1, hp: m.hp, alive: true };
+      const tag = this.add.text(0, 0, '⚔', { fontSize: '20px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 8, y: 4 } }).setOrigin(0.5, 1).setVisible(false);
+      this.world.add(tag);
+      return { ...m, spr, tag, home: m.s, dir: 1, hp: m.hp, alive: true };
     });
     this.tapeObjs = P.tapes.map(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
@@ -240,6 +242,8 @@ class Game extends Phaser.Scene {
     if (this.state !== 'play') return;
     const npc = this.near(this.npcObjs, 170);
     if (npc) { this.state = 'dialogue'; this.showDialogue(npc.name, npc.line); return; }
+    const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 110);
+    if (mon) { this.startBattle(mon); return; }
     const tape = this.near(this.tapeObjs, 170);
     if (tape) { this.startTravel(tape.to); return; }
     if (Math.abs(130 - this.s) < 120 && this.planetId === 'drawer' || Math.abs(170 - this.s) < 120 && this.planetId === 'mint') {
@@ -372,7 +376,13 @@ class Game extends Phaser.Scene {
       m.spr.setPosition(this.P.R * Math.sin(th), -this.P.R * Math.cos(th));
       m.spr.setRotation(th);
       m.spr.setScale((96 / m.spr.width) * (m.dir > 0 ? 1 : -1), 96 / m.spr.width);
-      if (this.state === 'play' && Math.abs(m.s - this.s) < 62) this.startBattle(m);
+      // old-game method: battle icon bubble over the monster's head when near; interact button starts the battle (no touch-to-battle)
+      const inRange = this.state === 'play' && Math.abs(m.s - this.s) < 110;
+      m.tag.setVisible(inRange);
+      if (inRange) {
+        m.tag.setPosition((this.P.R + m.spr.displayHeight + 26) * Math.sin(th), -(this.P.R + m.spr.displayHeight + 26) * Math.cos(th));
+        m.tag.setRotation(th);
+      }
     });
   }
 }
