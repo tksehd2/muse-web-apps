@@ -4,7 +4,7 @@ const W = 960, H = 540, AX = 480, AY = 428, BUFFER = 150, SPEED = 265;
 
 const PLANETS = {
   drawer: {
-    name: '서랍 속 행성', R: 2600, ground: 0xf2e7c8, band: 0xdcc9a0, rim: 0x5b4632,
+    name: '서랍 속 행성', R: 2600, disc: 'disc-drawer',
     spawn: 0,
     props: [
       { key: 'house', s: -520, w: 250 },
@@ -17,7 +17,7 @@ const PLANETS = {
     sign: '← 내 집 · 문구점 →   숲 입구(공사중) · 테이프 길 → 다음 행성',
   },
   mint: {
-    name: '민트 행성', R: 1450, ground: 0xd9f0dd, band: 0xaed8b8, rim: 0x3f5a46,
+    name: '민트 행성', R: 1450, disc: 'disc-mint',
     spawn: 0,
     props: [{ key: 'signpost', s: 170, w: 74 }],
     npcs: [],
@@ -42,7 +42,7 @@ class Game extends Phaser.Scene {
 
   preload() {
     const A = 'assets/';
-    ['house', 'shop', 'signpost', 'monster', 'npc-eraser'].forEach(k => this.load.image(k, A + k + '.png'));
+    ['house', 'shop', 'signpost', 'monster', 'npc-eraser', 'disc-drawer', 'disc-mint', 'sky', 'tape'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
   }
 
@@ -69,16 +69,7 @@ class Game extends Phaser.Scene {
   }
 
   drawPaper() {
-    const g = this.add.graphics();
-    g.fillStyle(0xf7f3e7, 1); g.fillRect(0, 0, W, H);
-    g.lineStyle(1, 0xc9d6e8, 0.55);
-    for (let x = 0; x <= W; x += 48) g.lineBetween(x, 0, x, H);
-    for (let y = 0; y <= H; y += 48) g.lineBetween(0, y, W, y);
-    g.lineStyle(2, 0x8a97a8, 0.5);
-    [[120, 80], [820, 64], [700, 130]].forEach(([x, y]) => { // doodle stars
-      g.lineBetween(x - 8, y, x + 8, y); g.lineBetween(x, y - 8, x, y + 8);
-      g.lineBetween(x - 6, y - 6, x + 6, y + 6); g.lineBetween(x - 6, y + 6, x + 6, y - 6);
-    });
+    this.add.image(0, 0, 'sky').setOrigin(0, 0).setDisplaySize(W, H);
   }
 
   // ---------- planet ----------
@@ -87,20 +78,8 @@ class Game extends Phaser.Scene {
     this.P = PLANETS[id];
     this.world.removeAll(true);
     const P = this.P, R = P.R;
-    const g = this.add.graphics();
-    g.fillStyle(P.ground, 1); g.fillCircle(0, 0, R);
-    g.lineStyle(30, P.band, 1); g.strokeCircle(0, 0, R - 15);
-    g.lineStyle(7, P.rim, 1); g.strokeCircle(0, 0, R);
-    // grass tufts scattered on the surface band
-    g.lineStyle(3, 0x77a05c, 0.8);
-    for (let i = 0; i < 130; i++) {
-      const th = (i / 130) * Math.PI * 2 + (i % 7) * 0.013;
-      const x = (R - 34) * Math.sin(th), y = -(R - 34) * Math.cos(th);
-      const c = Math.cos(th), s2 = Math.sin(th);
-      g.lineBetween(x, y, x + 7 * s2 - 4 * c, y - 7 * c - 4 * s2);
-      g.lineBetween(x, y, x + 7 * s2 + 4 * c, y - 7 * c + 4 * s2);
-    }
-    this.world.add(g);
+    const disc = this.add.image(0, 0, P.disc).setDisplaySize(2 * R * 1.01, 2 * R * 1.01);
+    this.world.add(disc);
     this.propObjs = [];
     P.props.forEach(p => {
       const spr = this.add.image(0, 0, p.key).setOrigin(0.5, 1);
@@ -123,25 +102,11 @@ class Game extends Phaser.Scene {
       return { ...m, spr, home: m.s, dir: 1, hp: m.hp, alive: true };
     });
     this.tapeObjs = P.tapes.map(t => {
-      const tg = this.add.graphics();
-      const th = t.s / R;
-      const bx = R * Math.sin(th), by = -R * Math.cos(th);
-      const ox = Math.sin(th), oy = -Math.cos(th); // outward normal
-      tg.lineStyle(30, 0xf28bb4, 1);
-      tg.beginPath();
-      tg.moveTo(bx, by);
-      const cx = bx + ox * 260 - Math.cos(th) * 120, cy = by + oy * 260 + Math.sin(th) * 120;
-      const ex = bx + ox * 560, ey = by + oy * 560;
-      tg.lineTo(cx, cy); tg.lineTo(ex, ey); tg.strokePath();
-      tg.fillStyle(0xffffff, 0.95);
-      for (let f = 0.12; f < 1; f += 0.16) {
-        const px = bx + (ex - bx) * f, py = by + (ey - by) * f;
-        tg.fillCircle(px, py, 5);
-      }
-      tg.lineStyle(3, 0x9c5a78, 1);
-      tg.strokeRect(bx - 20, by - 8, 40, 16);
-      this.world.add(tg);
-      return { ...t, g: tg };
+      const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
+      spr.setScale(560 / spr.height);
+      this.placeOnSurface(spr, t.s / R, R - 2);
+      this.world.add(spr);
+      return { ...t, spr };
     });
     this.s = spawnS; this.phi = spawnS / R; this.phiD = this.phi;
     this.planetText.setText(P.name);
