@@ -556,22 +556,9 @@ function closedChestDialogue(remainingMs) {
 const RESIDENT_TEMPLATES = Object.freeze({
   guide: { kind: 'talk', actor: 'guide', name: 'みちこさん', interval: 1750, movement: 'patrol' },
   sign: { kind: 'talk', actor: 'sign' },
-  rival: {
-    kind: 'foe', actor: 'rival', name: 'リク', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['ember-strike', 'strong-hit'] },
-    level: 2, hp: 44, power: 7, gold: 10, exp: 9, backdrop: 'park', duel: true, instantDefeatImmune: true,
-    interval: 1350, movement: 'patrol',
-  },
-  droplet: {
-    kind: 'foe', actor: 'droplet', name: 'しずくん', element: 'water', subject: 'english',
-    battlePlan: { cycle: ['big-wave', 'water-shot'] },
-    level: 1, hp: 34, power: 5, gold: 6, exp: 5, backdrop: 'canal', interval: 760, movement: 'chase', notice: 4,
-  },
-  leaf: {
-    kind: 'foe', actor: 'leaf', name: 'はっぱまる', element: 'grass', subject: 'japanese',
-    battlePlan: { cycle: ['leaf-strike'], onceBelow: { fraction: .5, skill: 'leaf-renew' } },
-    level: 1, hp: 36, power: 5, gold: 7, exp: 6, backdrop: 'park', interval: 930, movement: 'flee', notice: 3,
-  },
+  // Old-game monsters (リク / しずくん / はっぱまる) REMOVED by user order —
+  // they do not fit the 文具世界 stationery concept (§15). The battle system
+  // stays and will serve future stationery-world monsters.
 });
 
 function placeResident(template, placement) {
@@ -647,6 +634,21 @@ const ROOM_LAYOUTS = [
 const TILEPX = 96;
 const arcX = (left, x) => (x - left + 0.5) * TILEPX;
 
+// Planet geometry: every planet is a FULL CIRCLE (user design: walking
+// far enough in one direction returns you to the start). The disc radius
+// is BASE_R world units, so the walkable arc is the whole circumference
+// CIRC and every arc position wraps modulo CIRC — the street has no
+// planet "ends". (BASE_R is defined here, with the world model, because
+// bootResidents() runs during initial script evaluation, long before
+// the scene section; it used to sit there and would TDZ-throw here.)
+const BASE_R = 1024;                   // planet radius = disc texture radius (2048px file at scale 1)
+const FRONT_DY = 26;                   // front disc/ring centre offset below the world centre: only a near rim band (below the hero's feet) crosses the screen bottom
+const CIRC = 2 * Math.PI * BASE_R;     // ≈ 6434 world units — one full lap
+const wrapS = s => ((s % CIRC) + CIRC) % CIRC;
+// Shortest signed delta from b to a on the circle, in (-CIRC/2, CIRC/2].
+const wrapDelta = (a, b) => { const d = wrapS(a - b); return d > CIRC / 2 ? d - CIRC : d; };
+const wrapDist = (a, b) => Math.abs(wrapDelta(a, b));
+
 const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female',
   english: 'male', math: 'female', japanese: 'male' });
 
@@ -710,12 +712,6 @@ const PLANET_ICHICHOME = {
       lines: ['ここは豊洲(とよす)一丁目(いっちょうめ)。北東(ほくとう)の青(あお)い屋根(やね)は ぶきやだよ。', '家(いえ)の中(なか)の宝箱(たからばこ)は、時間(じかん)がたつとまた開(あ)けられるよ。'] }),
     placeResident('sign', { id: 'park-sign', planet: 'ichichome', s: arcX(-6, -3), name: '西(にし)の小(ちい)さな公園(こうえん)',
       lines: ['西(にし)の公園(こうえん)から北(きた)へまわると、運河(うんが)の遊歩道(ゆうほどう)まで歩(ある)けるよ。'] }),
-    placeResident('rival', { id: 'riku', planet: 'ichichome', s: arcX(-6, 13), facing: 'left',
-      patrolS: [arcX(-6, 13), arcX(-6, 14)] }),
-    placeResident('droplet', { id: 'drop', planet: 'ichichome', s: arcX(-6, 17), facing: 'left',
-      patrolS: [arcX(-6, 17), arcX(-6, 19)] }),
-    placeResident('leaf', { id: 'leaf', planet: 'ichichome', s: arcX(-6, 7), facing: 'right',
-      patrolS: [arcX(-6, 6), arcX(-6, 7)] }),
   ],
 };
 
@@ -750,7 +746,14 @@ const HOUSE_BY_ID = new Map(HOUSES.map(house => [house.id, house]));
 const PLANET_BY_ID = Object.fromEntries(PLANETS.map(planet => [planet.id, planet]));
 const EMPTY = Object.freeze([]);
 const DOOR_TARGETS = HOUSES.map(h => ({ id: h.id, kind: 'door', house: h, planet: h.planet, s: h.doorS }));
-const WORLD_SPEED = TILEPX / 0.138; // original pacing: one content unit per 138 ms
+// Pace (user tuning 2026-12-09): the original pacing (one content unit
+// per 138 ms = 695.7 world units/s) was too fast to control, so ALL
+// movement — player and residents — is scaled by SPEED_SCALE ≈ 0.647
+// (the user's 232 -> 150 sampled ratio): player top speed is now
+// ≈ 450 world units/s. No acceleration ramp (full speed instantly);
+// the deceleration ease-out is kept (its stop threshold scales too).
+const SPEED_SCALE = 0.647;
+const WORLD_SPEED = TILEPX / 0.138 * SPEED_SCALE;
 const chasesIntoBattle = npc => npc.kind === 'foe' && npc.movement === 'chase';
 
 const roomCellX = x => (x - 11 + 0.5) * TILEPX;
@@ -775,8 +778,9 @@ function roomFor(id) {
   };
 }
 
-// 1D movement clamp: with all collision removed (user order), this is now
-// just the area-end clamp — planet wrap / room ends are the only constraints.
+// 1D movement clamp: with all collision removed (user order), this is
+// just the room-end clamp now. Street movement does NOT use it: the
+// planet is a full circle and wraps via wrapS (see the world model).
 function clampMove(from, to, intervals, min, max) {
   return Math.min(max, Math.max(min, to));
 }
@@ -795,7 +799,7 @@ function bootResidents(save) {
     const pp = save.y < -5 ? 'north-bank' : 'ichichome';
     const ps = arcFromTiles(PLANET_BY_ID[pp], save.x);
     for (const npc of list) {
-      if (!npc.patrolS && npc.planet === pp && Math.abs(npc.s - ps) < TILEPX * 0.6) {
+      if (!npc.patrolS && npc.planet === pp && wrapDist(npc.s, ps) < TILEPX * 0.6) {
         npc.s = ps + (npc.s >= ps ? TILEPX : -TILEPX);
       }
     }
@@ -819,24 +823,24 @@ function patrolStep(npc, speed, dt) {
 function stepResident(npc, player, dt) {
   npc.moving = false;
   if (npc.hidden || !npc.movement) return null;
-  const speed = TILEPX / (npc.interval / 1000);
+  const speed = TILEPX / (npc.interval / 1000) * SPEED_SCALE;
   const same = player && player.planet === npc.planet;
-  const gap = same ? Math.abs(player.s - npc.s) : Infinity;
+  // All arc distances/directions are wrap-aware: the planet is a circle.
+  const gap = same ? wrapDist(player.s, npc.s) : Infinity;
   if (npc.movement === 'patrol') {
     patrolStep(npc, speed, dt);
   } else if (npc.movement === 'chase') {
     if (!same || gap > npc.notice * TILEPX) { npc.alerted = false; return null; }
     npc.alerted = true;
     if (gap <= TILEPX * 0.55) return 'contact';
-    const dir = Math.sign(player.s - npc.s);
-    npc.s += dir * speed * dt;
+    const dir = Math.sign(wrapDelta(player.s, npc.s)); // shortest way around
+    npc.s = wrapS(npc.s + dir * speed * dt);
     npc.facing = dir < 0 ? 'left' : 'right';
     npc.moving = true;
   } else if (npc.movement === 'flee') {
     if (same && gap <= npc.notice * TILEPX) {
-      const dir = npc.s > player.s ? 1 : -1;
-      const P = PLANET_BY_ID[npc.planet];
-      npc.s = Math.min(P.maxS, Math.max(P.minS, npc.s + dir * speed * dt));
+      const dir = Math.sign(wrapDelta(npc.s, player.s)) || 1; // directly away
+      npc.s = wrapS(npc.s + dir * speed * dt); // no planet ends: fleeing wraps too
       npc.facing = dir < 0 ? 'left' : 'right';
       npc.moving = true;
     } else {
@@ -874,7 +878,7 @@ function pickFieldTarget(cands, pos, facing) {
     if (!t || !typeOf(t, FIELD_TYPES)) continue;
     const tp = t.s ?? t.sx;
     if (tp === undefined) continue;
-    const d = Math.abs(tp - pos);
+    const d = wrapDist(tp, pos); // wrap-aware (room coords << CIRC/2, identical there)
     let range = (TARGET_RANGE[t.kind] ?? 1.2) * TILEPX;
     if (t.kind === 'merchant') range = (((t.frontWidth ?? 3) / 2) + 0.3) * TILEPX;
     if (d > range) continue;
@@ -893,7 +897,7 @@ function pickFieldTarget(cands, pos, facing) {
 function initRuntimePosition() {
   if (state.map === 'street') {
     state.planet = state.y < -5 ? 'north-bank' : 'ichichome';
-    state.s = arcFromTiles(PLANET_BY_ID[state.planet], state.x);
+    state.s = wrapS(arcFromTiles(PLANET_BY_ID[state.planet], state.x));
     state.roomS = 0;
   } else {
     const room = roomFor(state.map);
@@ -906,7 +910,11 @@ function initRuntimePosition() {
 function syncSaveCoords() {
   if (state.map === 'street') {
     const P = PLANET_BY_ID[state.planet] ?? PLANET_BY_ID.ichichome;
-    state.x = P.left + Math.min(P.tiles - 1, Math.max(0, Math.floor(state.s / TILEPX)));
+    // x stays an unbounded tile index (the format only requires an
+    // integer): with wrap-around the arc spans ~67 tiles — more than the
+    // old map's `tiles` count — and clamping here would teleport
+    // positions on the planet's back side back into the segment.
+    state.x = P.left + Math.floor(state.s / TILEPX);
     state.y = P.saveY;
   } else {
     state.x = 11 + Math.round(state.roomS / TILEPX - 0.5);
@@ -922,7 +930,7 @@ function applyHomeRespawn(save) {
   let best = null, bestD = Infinity;
   for (const h of HOUSES) {
     if (!h.placement || !save.housing.homes.includes(h.id)) continue;
-    const d = h.planet === here.planet ? Math.abs(h.s - here.s) : 1e9 + Math.abs(h.s);
+    const d = h.planet === here.planet ? wrapDist(h.s, here.s) : 1e9 + Math.abs(h.s);
     if (d < bestD) { bestD = d; best = h; }
   }
   if (!best) return false;
@@ -1940,23 +1948,22 @@ function updatePlayerMotion(dt) {
   if (sign) moveVel = sign * WORLD_SPEED; // full speed immediately: NO acceleration ramp
   else if (moveVel) { // deceleration ease-out on release (kept, binding)
     moveVel *= Math.exp(-9 * dt);
-    if (Math.abs(moveVel) < 10) moveVel = 0;
+    if (Math.abs(moveVel) < 10 * SPEED_SCALE) moveVel = 0;
   }
   if (!moveVel) return;
   const delta = moveVel * dt;
   if (state.map === 'street') {
-    const P = PLANET_BY_ID[state.planet];
-    // NO body blocking (user order): the player walks through NPCs, houses,
-    // props and signs; only the planet ends constrain movement.
-    const ns = clampMove(state.s, state.s + delta, EMPTY, P.minS, P.maxS);
-    const travelled = Math.abs(ns - state.s);
-    state.s = ns;
+    // NO body blocking and NO planet ends (user orders): the planet is
+    // a full circle, so movement wraps around the whole circumference —
+    // walking far enough in one direction returns you to the start.
+    state.s = wrapS(state.s + delta);
+    const travelled = Math.abs(delta);
     if (travelled) {
       stepTravel += travelled;
       while (stepTravel >= TILEPX) { stepTravel -= TILEPX; state.steps++; persist(); }
     }
     const foe = residents.find(npc => npc.planet === state.planet && !npc.hidden &&
-      chasesIntoBattle(npc) && Math.abs(npc.s - state.s) < TILEPX * 0.55);
+      chasesIntoBattle(npc) && wrapDist(npc.s, state.s) < TILEPX * 0.55);
     if (foe) { foe.alerted = true; startBattle(foe); }
   } else {
     const room = roomFor(state.map);
@@ -1973,7 +1980,7 @@ function updateResidents(dt) {
   for (const npc of residents) {
     if (npc.hidden) {
       if (npc.kind === 'foe' && (state.defeated[npc.id] ?? 0) <= state.steps &&
-          (state.planet !== npc.planet || Math.abs(state.s - npc.homeS) > TILEPX * 0.6)) {
+          (state.planet !== npc.planet || wrapDist(state.s, npc.homeS) > TILEPX * 0.6)) {
         npc.hidden = false; npc.s = npc.homeS; npc.alerted = false;
       }
       continue;
@@ -2475,7 +2482,7 @@ window.addEventListener('keyup', event => {
 // =====================================================================
 // Phaser scene — planet view + room view + battle mode.
 // REFERENCE RESOLUTION (binding): the game view is authored in a fixed
-// 1280x720 space. Manual EXPAND (fitCamera/scale.resize) is the ONLY
+// 1280x720 space. Manual COVER (fitCamera/scale.resize) is the ONLY
 // output transform (user order: the view fills its area — zero letterbox,
 // zero distortion); the camera never zooms, and fitCamera() recenters
 // the world when the visible area grows past 1280x720. Every image is authored at its
@@ -2488,7 +2495,11 @@ window.addEventListener('keyup', event => {
 const VIEW_W = 1280, VIEW_H = 720;
 const AX = VIEW_W / 2;                 // hero anchor x
 const AY = VIEW_H - 64;                // hero anchor y (feet line)
-const BASE_R = 1024;                   // planet radius = disc texture radius (2048px file at scale 1)
+// BASE_R / CIRC / wrap helpers are defined with the world model above
+// (they must exist before bootResidents() runs during script evaluation).
+const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
+const SKY_FAR_F = 0.2;                 // far-cloud angular speed: fraction of world rotation
+const SKY_NEAR_F = 0.5;                // near-cloud angular speed: fraction of world rotation
 const PARTS = {
   body:  { key: 'pbody',  x: 0.0, y: -16.6,  ox: 0.5, oy: 1.0 },
   handL: { key: 'phandL', x: -50.8, y: -84.2, ox: 0.5, oy: 0.5 },
@@ -2515,8 +2526,8 @@ function terrainH(th) {
 function terrainSlope(th, R) {
   return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
 }
-const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', rival: 'monster', droplet: 'foe-droplet', leaf: 'foe-leaf', sign: 'signpost' });
-const ACTOR_TINT = Object.freeze({ rival: 0xffc09a });
+const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', sign: 'signpost' });
+const ACTOR_TINT = Object.freeze({});
 
 class Game extends Phaser.Scene {
   constructor() { super('game'); }
@@ -2528,8 +2539,8 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'tape',
-     'house', 'shop', 'signpost', 'monster', 'foe-droplet', 'foe-leaf', 'npc-eraser', 'chest', 'chest-open',
+    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape', 'decor-ring',
+     'house', 'shop', 'signpost', 'npc-eraser', 'chest', 'chest-open',
      'fish-feed', 'door'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
@@ -2547,17 +2558,47 @@ class Game extends Phaser.Scene {
   create() {
     this.W = VIEW_W; this.H = VIEW_H;
     this.AX = AX; this.AY = AY;
-    // Fixed paper backdrop: one oversized (2048x2048) graph-paper image,
-    // scrollFactor 0, recentered on the camera view by fitCamera() so the
-    // EXPANDed view is covered at any aspect — no void ever shows.
-    this.paper = this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10);
+    // Fixed paper backdrop: 2048x2048 graph-paper tiles, scrollFactor 0,
+    // laid out by fitCamera()/layoutPaper() to cover the EXPANDed view at
+    // any aspect — no void ever shows.
+    this.paperTiles = [this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10)];
     this.makeFxTextures();
     // Trilinear filtering + mipmaps on every texture (anti-shimmer).
     // Phaser 3.60 API is Texture.setFilter (setFilterMode does not exist in 3.60).
     Object.values(this.textures.list).forEach(tx => tx.setFilter(Phaser.Textures.FilterMode.LINEAR));
     this.makeSky();
-    this.discImg = this.add.image(AX, AY + BASE_R, 'disc-earth').setDepth(-1);
-    this.streetLayer = this.add.container(0, 0).setDepth(1);
+    // World container: the disc AND every field entity live in ONE
+    // container that carries the single world transform (position =
+    // disc centre incl. the shared terrain bob, rotation = -phiD).
+    // Entities are placed once in container space by arc/radius, so
+    // they are glued to the rim under the IDENTICAL transform as the
+    // disc — rotation can never desync them. (The old code recomputed
+    // every entity's screen position per frame via polar() with a
+    // per-entity terrainH radius, while the disc is a rigid circle:
+    // measured base-to-rim divergence up to ~±60px while moving.)
+    this.worldC = this.add.container(AX, AY + 2 + BASE_R).setDepth(1);
+    this.discImg = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
+    this.worldC.add(this.discImg);
+    // Surface decorations, back ring (user direction, §20): the SAME
+    // decor-ring texture rides inside worldC just above the disc, but
+    // with its own rotation = +0.1*phiD + phase, so its total angular
+    // rate is 0.9x the world's — crumbs drift past BEHIND the hero.
+    this.decorBack = this.add.image(0, 0, 'decor-ring').setOrigin(0.5, 0.5).setDepth(1);
+    this.worldC.add(this.decorBack);
+    // Front layers (§20): the disc printed a SECOND time in frontC, a
+    // container carrying the identical world transform shifted FRONT_DY
+    // down, so only a near rim band crosses the screen bottom in front
+    // of the hero's feet. The front decor ring rides in frontC with
+    // rotation = -0.1*phiD + phase -> total rate 1.1x the world, so
+    // crumbs also pass IN FRONT of the hero while walking. Both rings
+    // are pure functions of phiD (no time term): they stop when the
+    // world stops, and can never desync from the rim transform family.
+    this.phaseB = 0; this.phaseF = 0;
+    this.frontC = this.add.container(AX, AY + 2 + BASE_R + FRONT_DY).setDepth(15);
+    this.frontDisc = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
+    this.frontC.add(this.frontDisc);
+    this.decorFront = this.add.image(0, 0, 'decor-ring').setOrigin(0.5, 0.5);
+    this.frontC.add(this.decorFront);
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
@@ -2575,8 +2616,14 @@ class Game extends Phaser.Scene {
     this.phi = this.phiD = this.rs / BASE_R;
     this.fitCamera();
     this.scale.on('resize', () => this.fitCamera());
-    if (window.ResizeObserver && this.game.canvas.parentElement) {
-      new ResizeObserver(() => this.fitCamera()).observe(this.game.canvas.parentElement);
+    window.addEventListener('resize', () => this.fitCamera());
+    window.addEventListener('orientationchange', () => this.fitCamera());
+    if (window.ResizeObserver) {
+      const stageEl = document.getElementById('stage');
+      if (stageEl) new ResizeObserver(() => this.fitCamera()).observe(stageEl);
+      if (this.game.canvas.parentElement) {
+        new ResizeObserver(() => this.fitCamera()).observe(this.game.canvas.parentElement);
+      }
     }
     SCENE = this;
     bridge.onReady();
@@ -2673,25 +2720,46 @@ class Game extends Phaser.Scene {
     g.destroy();
   }
 
-  // Tidy doodle sky: clouds only, deliberate positions, orderly slow drift.
+  // Tidy doodle sky: clouds only (user rule — no stars/moon/planet/plane),
+  // in two parallax layers that travel along ARCS in polar space around
+  // the planet centre — the same space the rim/disc live in, never linear
+  // screen-space drift. Each cloud has a fixed radius (far layer larger =
+  // higher & smaller sprite, authored 'cloud-far'; near layer smaller =
+  // lower & full-size 'cloud', clear of the play area) and an angle that
+  // rotates at the layer's fraction of the world rotation phiD. Replica
+  // sets every SKY_PA radians recycle clouds as they leave the view.
   makeSky() {
-    this.skyC = this.add.container(0, 0).setDepth(-5);
-    this.clouds = [];
-    const bases = [[150, 118], [420, 82], [700, 148], [975, 90], [1230, 166]];
-    for (const off of [-760, 0, 760]) {
-      bases.forEach(([x, y], i) => {
-        const c = this.add.image(x + off, y, 'cloud').setOrigin(0.5, 0.5);
-        if (i % 2) c.setFlipX(true);
-        this.skyC.add(c); this.clouds.push(c);
-      });
-    }
+    const build = (tex, bases, depth) => {
+      const out = [];
+      for (const off of [-SKY_PA, 0, SKY_PA, 2 * SKY_PA]) {
+        bases.forEach(([a0, r], i) => {
+          const spr = this.add.image(AX, 0, tex).setOrigin(0.5, 0.5).setDepth(depth);
+          if (i % 2) spr.setFlipX(true);
+          out.push({ spr, a0: a0 + off, r });
+        });
+      }
+      return out;
+    };
+    this.cloudsFar = build('cloud-far', [[0.15, 1640], [0.7, 1675], [1.25, 1610], [1.8, 1655]], -6);
+    this.clouds = build('cloud', [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
     this.nextDisc = this.add.image(AX + 430, 128, 'next-mint').setDepth(-4).setAlpha(0).setTint(0x93a3b8);
   }
   updateSky(t) {
-    if (this.skyC) {
-      const drift = (this.phiD * BASE_R) * 0.045 + t * 0.0016;
-      this.skyC.setX(-Math.round(drift % 760));
-    }
+    // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
+    // object's s/BASE_R - phiD, at the layer's rate f); radius constant.
+    // Positioned around the planet centre exactly like polar(), and the
+    // sprite turns with its angle just as surface objects do.
+    const cy = AY + BASE_R + this.camLift;
+    const place = (list, f) => {
+      if (!list) return;
+      for (const c of list) {
+        const dx = c.a0 - f * this.phiD;
+        c.spr.setPosition(AX + c.r * Math.sin(dx), cy - c.r * Math.cos(dx));
+        c.spr.setRotation(dx);
+      }
+    };
+    place(this.cloudsFar, SKY_FAR_F);
+    place(this.clouds, SKY_NEAR_F);
     // Destination silhouette: travel context only — near the tape on the
     // street. The old 1700px range exceeded the whole planet arc, so it
     // never hid; it also leaked into rooms. Now: street + |d| < 700 only.
@@ -2700,7 +2768,7 @@ class Game extends Phaser.Scene {
         ? (this.streetObjs || []).find(o => o.kind === 'tape') : null;
       let targetA = 0;
       if (tape) {
-        const d = tape.target.s - state.s;
+        const d = wrapDelta(tape.target.s, state.s); // shortest way around the circle
         const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 700, 0, 1);
         targetA = prox * 0.5;
         if (prox > 0) this.nextDisc.setPosition(
@@ -2782,37 +2850,59 @@ class Game extends Phaser.Scene {
       o.spr.setVisible(state.map === 'street' && !o.npc.hidden));
     if (state.map === 'street') {
       this.roomC.setVisible(false);
-      this.streetLayer.setVisible(true);
-      if (this.discImg) this.discImg.setVisible(true);
+      if (this.worldC) this.worldC.setVisible(true);
+      if (this.frontC) this.frontC.setVisible(true);
       const planet = PLANET_BY_ID[state.planet] ?? PLANET_ICHICHOME;
       if (force || planet.id !== this.regionId) this.buildStreet(planet);
       this.roomId = null;
     } else {
-      this.streetLayer.setVisible(false);
-      if (this.discImg) this.discImg.setVisible(false);
+      if (this.worldC) this.worldC.setVisible(false);
+      if (this.frontC) this.frontC.setVisible(false);
       this.roomC.setVisible(true);
       if (force || state.map !== this.roomId) this.buildRoom();
       this.regionId = null;
     }
   }
 
-  rAt(sPx) { return BASE_R + terrainH(sPx / BASE_R); }
-  // Game-space point on/above the surface at arc position sPx.
+  // Surface radius at an arc position: the disc is a rigid circle, so
+  // footing is exactly BASE_R everywhere. Terrain undulation can no
+  // longer be applied per entity (that is what made them float — see
+  // the world-container note in create()); it survives only as the
+  // shared disc bob inside polar()/the container transform, which
+  // moves the rim, the entities and the hero together.
+  rAt(sPx) { return BASE_R; }
+  // Game-space point on the surface at arc position sPx. This is THE
+  // world transform — mathematically identical to the world
+  // container's (same centre incl. terrain bob, same rotation -phiD) —
+  // kept for screen-space consumers: battle foe, anchors, fish splash.
   polar(sPx, rPx) {
     const dx = sPx / BASE_R - this.phiD;
-    return { x: AX + rPx * Math.sin(dx), y: AY + BASE_R + this.camLift - rPx * Math.cos(dx) };
+    const cy = AY + 2 + BASE_R + this.camLift - terrainH((this.rs ?? state.s) / BASE_R);
+    return { x: AX + rPx * Math.sin(dx), y: cy - rPx * Math.cos(dx) };
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
 
   buildStreet(planet) {
     this.regionId = planet.id;
-    this.streetLayer.removeAll(true);
-    this.discImg.setTexture(planet.disc).setVisible(true);
+    // Destroy the previous planet's entity sprites (the disc persists).
+    if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
+    this.discImg.setTexture(planet.disc);
+    if (this.frontDisc) this.frontDisc.setTexture(planet.disc);
+    // Fresh random rotation phase for both decor rings on every planet
+    // build (§20): the front/back decoration patterns never repeat the
+    // same alignment twice.
+    this.phaseB = Math.random() * Math.PI * 2;
+    this.phaseF = Math.random() * Math.PI * 2;
     if (this.nextDisc) this.nextDisc.setTexture(planet.nextDisc);
     this.streetObjs = [];
     const addObj = (spr, s, kind, extra = {}) => {
-      spr.setDepth(1);
-      this.streetLayer.add(spr);
+      // Placed ONCE in world-container space: radius BASE_R on the rim
+      // (tape sits 4px in, as before), angle s/BASE_R, upright against
+      // the surface. The container's rotation does the rest per frame.
+      const th = s / BASE_R, r = BASE_R + (kind === 'tape' ? -4 : 0);
+      spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
+      spr.setRotation(th);
+      this.worldC.add(spr);
       const o = { spr, s, kind, ...extra };
       this.streetObjs.push(o);
       return o;
@@ -2837,14 +2927,16 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
     });
-    // Resident sprites live at scene level (not in streetLayer): destroy
-    // the previous planet's set or they leak as frozen floaters.
+    // Resident sprites live in the world container too (same rigid
+    // transform as the disc): destroy the previous planet's set or
+    // they leak as frozen floaters.
     if (this.residentObjs) this.residentObjs.forEach(o => o.spr.destroy());
     this.residentObjs = new Map();
     residents.filter(npc => npc.planet === planet.id).forEach(npc => {
       const spr = this.add.image(0, 0, ACTOR_TEX[npc.actor]).setOrigin(0.5, 1).setDepth(2);
       const tint = ACTOR_TINT[npc.actor];
       if (tint) spr.setTint(tint);
+      this.worldC.add(spr);
       this.residentObjs.set(npc.id, { npc, spr });
     });
   }
@@ -2863,7 +2955,9 @@ class Game extends Phaser.Scene {
     const g = this.add.graphics();
     const left = roomCellX(room.bounds.left - 2), right = roomCellX(room.bounds.right + 1);
     g.fillStyle(0xf3ead2, 1); g.fillRect(left, fb - 258, right - left, 258 + 4);
-    g.fillStyle(0xd9c69c, 1); g.fillRect(left, fb, right - left, VIEW_H - fb + 200);
+    // Floor extends far past the reference bottom (+2400) so a tall
+    // EXPANDed view (game height up to ~3300) never outgrows it.
+    g.fillStyle(0xd9c69c, 1); g.fillRect(left, fb, right - left, VIEW_H - fb + 2400);
     g.lineStyle(2, 0x5b4632, 0.55); g.strokeRect(left, fb - 258, right - left, 258);
     g.lineBetween(left, fb, right, fb);
     this.roomC.add(g);
@@ -2950,6 +3044,10 @@ class Game extends Phaser.Scene {
 
   // ---------- per-frame ----------
   update(t, dtms) {
+    // Self-heal: if the camera size ever desyncs from the game size (see
+    // fitCamera for why Phaser 3.60 can leave it behind), one frame
+    // restores the full-area render.
+    if (this.cameras.main.width !== this.scale.width || this.cameras.main.height !== this.scale.height) this.fitCamera();
     const dt = Math.min(dtms, 50) / 1000;
     const want = state.facing === 'left' ? -1 : state.facing === 'right' ? 1 : this.faceSign;
     if (want !== this.faceSign) { this.faceSign = want; this.applyFacing(); }
@@ -2963,7 +3061,10 @@ class Game extends Phaser.Scene {
 
   updateStreet(t, dt) {
     if (this.rs === null) { this.rs = state.s; this.prevRs = this.rs; }
-    this.rs = state.s;
+    // Follow state.s by the SHORTEST delta: state.s lives in
+    // [0, CIRC) while rs stays continuous across the wrap seam (it may
+    // drift past CIRC lap by lap), so the camera never spins at the seam.
+    this.rs += wrapDelta(state.s, this.rs);
     this.velRender = dt > 0 ? (this.rs - this.prevRs) / dt : 0;
     this.prevRs = this.rs;
     this.movingNow = Math.abs(this.velRender) > 24;
@@ -2992,14 +3093,20 @@ class Game extends Phaser.Scene {
     this.phiPxQ = Math.round(this.phiD * BASE_R);
     this.phiD = this.phiPxQ / BASE_R;
     // Disc: glued under the hero, rotating with the world.
-    this.discImg.setPosition(AX, AY + 2 + BASE_R + this.camLift - terrainH(this.rs / BASE_R));
-    this.discImg.setRotation(-this.phiD);
-    // Surface objects.
-    (this.streetObjs || []).forEach(o => {
-      const p = this.polar(o.s, this.rAt(o.s) - (o.kind === 'tape' ? 4 : 0));
-      o.spr.setPosition(p.x, p.y);
-      o.spr.setRotation(o.s / BASE_R - this.phiD);
-    });
+    // The world container carries the single world transform: centre =
+    // disc centre (terrain bob at the hero + cam lift), rotation =
+    // -phiD. Disc and entities are children placed in container space,
+    // so nothing here needs per-frame repositioning any more.
+    this.worldC.setPosition(AX, AY + 2 + BASE_R + this.camLift - terrainH(this.rs / BASE_R));
+    this.worldC.setRotation(-this.phiD);
+    // Front layers (§20): identical transform + FRONT_DY, set in the
+    // same place so the front rim band stays glued to the same bob/lift
+    // as the back rim. Ring child rotations make the totals 0.9x (back,
+    // set here on the worldC child) and 1.1x (front) of phiD.
+    this.decorBack.setRotation(this.phaseB + 0.1 * this.phiD);
+    this.frontC.setPosition(AX, AY + 2 + BASE_R + FRONT_DY + this.camLift - terrainH(this.rs / BASE_R));
+    this.frontC.setRotation(-this.phiD);
+    this.decorFront.setRotation(this.phaseF - 0.1 * this.phiD);
     // Hero.
     let hx = AX + Math.round(this.rs - this.phiPxQ);
     let hy = AY + 2 - terrainH(this.rs / BASE_R) + this.camLift;
@@ -3031,9 +3138,11 @@ class Game extends Phaser.Scene {
           return;
         }
         const bob = npc.moving ? Math.abs(Math.sin(t / 130)) * 2.5 : 0;
-        const p = this.polar(npc.s, this.rAt(npc.s));
-        o.spr.setPosition(p.x, p.y - bob);
-        o.spr.setRotation(npc.s / BASE_R - this.phiD);
+        // Container-space placement (same rigid transform as the
+        // disc): radius BASE_R + bob along the surface normal at npc.s.
+        const th = npc.s / BASE_R, rr = BASE_R + bob;
+        o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
+        o.spr.setRotation(th);
         o.spr.setFlipX(npc.facing === 'left');
         // No alert bubble above foe heads (user order): the interaction
         // icon lives above the PLAYER's head only (see updateMarker).
@@ -3147,29 +3256,72 @@ class Game extends Phaser.Scene {
     this.decorationArea = area;
     if (this.roomObjs?.gridLayer) this.roomObjs.gridLayer.setVisible(!!area);
   }
-  // EXPAND, implemented manually (Phaser 3.60 lacks Scale.EXPAND): the
-  // game size grows from the 1280x720 base by the uniform factor
-  // s = min(parentW/1280, parentH/720), so the canvas fills its area with
-  // zero letterbox and zero distortion; the camera never zooms and
-  // authored sizes stay true. Then the world is recentered on the larger
-  // view (hero anchor stays screen-centered) and the fixed paper is
-  // centered on the view. Scroll is rounded to whole world px (texel snap).
+  // COVER, implemented manually (Phaser 3.60 has no built-in COVER
+  // resize): with s = max(stageW/1280, stageH/720) — the LARGER ratio —
+  // the game size becomes exactly (stageW/s, stageH/s): one dimension
+  // stays at the 1280x720 reference and the other shows LESS than the
+  // reference (cropped, never padded), so the canvas fills the stage
+  // rect at ANY aspect and orientation with zero letterbox and zero
+  // distortion; the camera never zooms and authored sizes stay true.
+  // (Supersedes the earlier EXPAND policy: under EXPAND a 390px-wide
+  // portrait stage showed all 1280 reference units across and the hero
+  // shrank to ~58 CSS px; under COVER the portrait visible width is
+  // ~555 units and the hero reads ~133 CSS px.) The stage element is
+  // measured directly (it is the rect the canvas must fill).
+  //
+  // The camera size is forced explicitly below. Phaser 3.60's
+  // CameraManager.onResize only auto-resizes a camera whose size still
+  // EXACTLY equals the previous game size; once that equality breaks
+  // (event interleaving, a resize emitted while listeners were not yet
+  // attached, a same-size resize that emits nothing) the camera stays
+  // at 1280x720 forever and the world renders into just the top
+  // 720/gameHeight of the canvas, leaving an empty band below. Forcing
+  // setViewport here — plus the per-frame check in update() — makes
+  // that state impossible to persist. Scroll is rounded to whole world
+  // px (texel snap); the world recenters on the larger view (hero
+  // anchor stays screen-centered).
   fitCamera() {
+    const stageEl = document.getElementById('stage');
     const parent = this.game.canvas.parentElement;
-    const pw = parent ? parent.clientWidth : 0;
-    const ph = parent ? parent.clientHeight : 0;
-    if (pw > 0 && ph > 0) {
-      const s = Math.min(pw / VIEW_W, ph / VIEW_H);
-      const gw = Math.max(VIEW_W, Math.round(pw / s));
-      const gh = Math.max(VIEW_H, Math.round(ph / s));
+    const sw = stageEl ? stageEl.clientWidth : (parent ? parent.clientWidth : window.innerWidth);
+    const sh = stageEl ? stageEl.clientHeight : (parent ? parent.clientHeight : window.innerHeight);
+    if (sw > 0 && sh > 0) {
+      const s = Math.max(sw / VIEW_W, sh / VIEW_H);
+      const gw = Math.round(sw / s);
+      const gh = Math.round(sh / s);
       if (gw !== this.scale.width || gh !== this.scale.height) this.scale.resize(gw, gh);
       // The canvas element itself always fills its area via CSS.
       this.game.canvas.style.width = '100%';
       this.game.canvas.style.height = '100%';
     }
     const cam = this.cameras.main;
+    const gw = this.scale.width, gh = this.scale.height;
+    if (cam.x !== 0 || cam.y !== 0 || cam.width !== gw || cam.height !== gh) cam.setViewport(0, 0, gw, gh);
     cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
-    if (this.paper) this.paper.setPosition(cam.width / 2, cam.height / 2);
+    if (this.paperTiles) this.layoutPaper();
+  }
+
+  // Cover the visible area with 2048x2048 paper tiles (scrollFactor 0,
+  // centered on the view). Under COVER the game size never exceeds the
+  // 1280x720 reference, so a single tile always covers it; the grid
+  // logic stays as a safety net for any size. Tiles abut at 2048px
+  // multiples and the 32px grid pitch divides 2048, so the graph
+  // paper stays seamless and undistorted across seams.
+  layoutPaper() {
+    const cam = this.cameras.main;
+    const T = 2048;
+    const nx = Math.max(1, Math.ceil(cam.width / T));
+    const ny = Math.max(1, Math.ceil(cam.height / T));
+    const need = nx * ny;
+    while (this.paperTiles.length < need) {
+      this.paperTiles.push(this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10));
+    }
+    const x0 = cam.width / 2 - (nx - 1) * T / 2;
+    const y0 = cam.height / 2 - (ny - 1) * T / 2;
+    this.paperTiles.forEach((img, i) => {
+      if (i >= need) { img.setVisible(false); return; }
+      img.setVisible(true).setPosition(x0 + (i % nx) * T, y0 + Math.floor(i / nx) * T);
+    });
   }
 
   clientToGame(clientX, clientY) {
@@ -3190,10 +3342,14 @@ class Game extends Phaser.Scene {
     return { x, y };
   }
   w_heroClientPoint() {
+    // Camera transform (the inverse of clientToGame), so the point is
+    // correct at any EXPANDed size — the old VIEW_W/VIEW_H fraction
+    // assumed the visible area was exactly 1280x720.
     const rect = this.game.canvas.getBoundingClientRect();
+    const cam = this.cameras.main;
     return {
-      x: rect.left + (this.char.x / VIEW_W) * rect.width,
-      y: rect.top + ((this.char.y - 170) / VIEW_H) * rect.height,
+      x: rect.left + (this.char.x - cam.scrollX) / cam.width * rect.width,
+      y: rect.top + (this.char.y - 170 - cam.scrollY) / cam.height * rect.height,
     };
   }
   playTravelIn() {
@@ -3217,6 +3373,14 @@ class Game extends Phaser.Scene {
   }
   enterBattle(foe) {
     const obj = this.residentObjs ? this.residentObjs.get(foe.id) : null;
+    // The foe sprite normally lives in the rotating world container;
+    // battle positions it in screen space, so lift it to the scene
+    // root for the duration (exitBattle puts it back).
+    if (obj) {
+      this.worldC.remove(obj.spr);
+      this.add.existing(obj.spr);
+      obj.spr.setDepth(2);
+    }
     const dirSign = this.faceSign || 1;
     this.battleMode = {
       foe, obj, sPx: state.s + dirSign * 330,
@@ -3231,7 +3395,11 @@ class Game extends Phaser.Scene {
   }
   exitBattle() {
     this.clearFoeCue();
-    if (this.battleMode?.obj) this.battleMode.obj.spr.setAlpha(1);
+    if (this.battleMode?.obj) {
+      const spr = this.battleMode.obj.spr;
+      spr.setAlpha(1);
+      this.worldC.add(spr); // back into the rotating world (see enterBattle)
+    }
     this.battleMode = null;
     this.hud.setVisible(false);
   }
@@ -3466,7 +3634,7 @@ new Phaser.Game({
   parent: 'canvas',
   resolution: Math.min(window.devicePixelRatio || 1, 2),
   render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
-  // Phaser 3.60 has NO Scale.EXPAND (added in later versions): expansion is
+  // Phaser 3.60 has no built-in COVER resize policy: COVER framing is
   // implemented manually in fitCamera() via scale.resize() — see there.
   scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
   scene: [Game],

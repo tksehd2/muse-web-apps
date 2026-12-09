@@ -162,16 +162,20 @@ p, h1, h2, h3 { margin: 0; }
 .advance-hit:focus-visible { outline-offset: -2px; }
 
 .battle { grid-template-rows: min-content minmax(0, 1fr) min-content; }
-.quiz-body { display: grid; grid-template-rows: minmax(min-content, 1fr) minmax(0, 1.5fr); gap: 6px; min-height: 0; }
+.quiz-body { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-height: 0; }
 .question {
   align-self: center; justify-self: center; text-align: center;
   font-size: clamp(19px, 6vw, 30px); line-height: 1.06; font-weight: 850; letter-spacing: .04em;
   color: var(--gold); font-variant-numeric: tabular-nums;
 }
-/* Choices are a LIST, not a grid (user order): single column, full-width rows. */
-.choices { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 7px; }
+/* Choices are a LIST, not a grid (user order): single column, full-width
+   rows sized to their CONTENT (auto rows, min 44px tap target). The list
+   scrolls internally if it outgrows the panel — rows never compress.
+   (grid-auto-rows: minmax(0, 1fr) from the grid era squashed the rows into
+   thin bars with the text spilling out — removed.) */
+.choices { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; align-content: start; gap: 7px; min-height: 0; overflow-y: auto; padding: 3px; }
 .choice {
-  display: grid; place-items: center; cursor: pointer; min-width: 0; min-height: 0; padding: 3px 5px;
+  display: grid; place-items: center; cursor: pointer; min-width: 0; min-height: 44px; padding: 8px 12px;
   font-size: clamp(15px, 4.4vw, 22px); font-weight: 700; line-height: 1.12; color: var(--text);
   font-variant-numeric: tabular-nums;
   border: 3px solid var(--ink);
@@ -183,7 +187,7 @@ p, h1, h2, h3 { margin: 0; }
 .skills { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .skill {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
-  min-height: 39px; padding: 3px 9px; text-align: left; cursor: pointer; color: var(--text);
+  min-height: 44px; padding: 3px 9px; text-align: left; cursor: pointer; color: var(--text);
   border: 3px solid var(--ink); border-left: 6px solid var(--accent);
   border-radius: 10px 4px 11px 5px / 5px 11px 4px 10px;
   background: var(--panel);
@@ -298,7 +302,7 @@ img.area-dot { width: 17px; height: 17px; flex: 0 0 17px; border: 0; border-radi
 .skill small .element-icon { width: 13px; height: 13px; }
 .skill small em { font-style: normal; color: #c2502e; font-weight: 800; }
 .skill.empty-skill { opacity: .75; }
-.quiz-body { display: grid; grid-template-rows: minmax(min-content, 1fr) minmax(0, 1.5fr); gap: 6px; min-height: 0; }
+.quiz-body { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-height: 0; }
 .direction .direction-icon { width: 20px; height: 20px; pointer-events: none; }
 .direction[data-dir="left"] .direction-icon { transform: rotate(180deg); }
 .direction.interact .interact-icon { width: 30px; height: 30px; pointer-events: none; }
@@ -407,7 +411,7 @@ img.advance-cue {
 .guard-emblem { display: flex; align-items: center; gap: 8px; font-size: clamp(19px, 5.4vmin, 31px); color: var(--guard-light); text-shadow: 0 2px 0 #17394a; letter-spacing: .03em; }
 .guard-emblem .guard-shield { width: clamp(30px, 8vmin, 46px); height: auto; }
 #defense-layer[data-view="intro"] .guard-emblem { animation: guard-arrive 240ms cubic-bezier(.12, .85, .35, 1) both; }
-.defense-quiz { width: min(100%, 448px); min-width: 0; display: grid; gap: clamp(4px, 1.05dvh, 9px); }
+.defense-quiz { width: min(100%, 448px); min-width: 0; max-height: 100%; overflow-y: auto; display: grid; gap: clamp(4px, 1.05dvh, 9px); }
 .guard-time { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .guard-time .timer { height: 12px; border: 2px solid #dcefe9; border-radius: 6px; overflow: hidden; background: #20313a; }
 .guard-time .timer i { display: block; height: 100%; background: linear-gradient(90deg, #69d7c5, #d9f99d); transform-origin: left; }
@@ -421,7 +425,7 @@ img.advance-cue {
 .defense-quiz .question { color: #ffe9a8; font-size: clamp(22px, 6.4vmin, 36px); text-align: center; }
 .guard-answers { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(4px, .85dvh, 8px); }
 .guard-answers .guard-choice {
-  display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 6px 12px; cursor: pointer;
+  display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 12px; cursor: pointer;
   border: 2px solid #9fd8e8; border-radius: 10px 4px 11px 5px / 5px 11px 4px 10px;
   background: #276783d9; color: #fff; font-size: clamp(14px, 4vmin, 19px); font-weight: 700; text-align: left;
 }
