@@ -2520,6 +2520,11 @@ class Game extends Phaser.Scene {
   constructor() { super('game'); }
 
   preload() {
+    // Surface asset failures in the loading label instead of spinning forever.
+    this.load.on('loaderror', file => {
+      const label = document.getElementById('loading-label');
+      if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
+    });
     const A = 'assets/';
     ['paper-bg', 'disc-drawer', 'disc-mint', 'next-drawer', 'next-mint', 'cloud', 'tape',
      'house', 'shop', 'signpost', 'monster', 'npc-eraser', 'chest', 'chest-open',
@@ -2544,7 +2549,8 @@ class Game extends Phaser.Scene {
     this.add.image(0, 0, 'paper-bg').setOrigin(0, 0).setScrollFactor(0).setDepth(-10);
     this.makeFxTextures();
     // Trilinear filtering + mipmaps on every texture (anti-shimmer).
-    Object.values(this.textures.list).forEach(tx => tx.setFilterMode(Phaser.Textures.FilterMode.LINEAR));
+    // Phaser 3.60 API is Texture.setFilter (setFilterMode does not exist in 3.60).
+    Object.values(this.textures.list).forEach(tx => tx.setFilter(Phaser.Textures.FilterMode.LINEAR));
     this.makeSky();
     this.discImg = this.add.image(AX, AY + BASE_R, 'disc-drawer').setDepth(-1);
     this.streetLayer = this.add.container(0, 0).setDepth(1);
@@ -2599,7 +2605,7 @@ class Game extends Phaser.Scene {
       g.clear(); draw(g, w, h);
       g.generateTexture(key, w, h);
       const t = this.textures.get(key);
-      if (t) t.setFilterMode(Phaser.Textures.FilterMode.LINEAR);
+      if (t) t.setFilter(Phaser.Textures.FilterMode.LINEAR);
     };
     const ring = (col, lw) => (gg, w, h) => { gg.lineStyle(lw, col, 0.9); gg.strokeEllipse(w / 2, h / 2, w - lw * 2, h - lw * 2); };
     tex('fx-ring', 76, 56, ring(0xffffff, 5));
@@ -3386,11 +3392,17 @@ class Game extends Phaser.Scene {
 
 showTitle();
 
+// If world construction fails, say so in the loading label (never spin forever).
+window.addEventListener('error', event => {
+  const label = document.getElementById('loading-label');
+  if (label) label.textContent = `エラー: ${event.message}`;
+});
+
 new Phaser.Game({
   type: Phaser.WEBGL,
   parent: 'canvas',
   resolution: Math.min(window.devicePixelRatio || 1, 2),
-  mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
+  render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
   scene: [Game],
   backgroundColor: '#f8f3e4',
