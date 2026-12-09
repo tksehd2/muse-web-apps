@@ -2,17 +2,101 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#f7f3e7">
 <title>서랍 속 행성 — study-rpg</title>
-<style>
-  html, body { margin: 0; padding: 0; background: #efe9da; height: 100%; overflow: hidden; }
-  #game { width: 100%; height: 100%; }
-  canvas { display: block; }
-</style>
+<link rel="stylesheet" href="style.css">
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
 </head>
 <body>
-<div id="game"></div>
-<script src="game.js?v=20"></script>
+<main id="game" data-phase="world" aria-label="문구세계 탐험">
+  <section id="stage" aria-label="게임 화면">
+    <div id="canvas-frame"><div id="canvas"></div></div>
+    <div id="stage-hud">
+      <div class="area-tag quiet" id="area-tag"><span class="area-dot" aria-hidden="true"></span><span id="area-name"></span></div>
+    </div>
+  </section>
+  <section id="panel" aria-label="조작">
+    <header id="panel-toolbar" aria-label="상태와 메뉴">
+      <div class="hp-tag" role="group" aria-label="체력">
+        <span class="hp-heart" aria-hidden="true">♥</span><span id="hp-now">3</span>
+      </div>
+      <div id="exp-meter" class="exp-meter" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="12" aria-valuenow="0">
+        <i id="exp-fill" aria-hidden="true"></i><span id="exp-now" aria-hidden="true">0 / 12</span>
+      </div>
+      <div class="toolbar-gold" role="group" aria-label="소지금"><span class="gold-dot" aria-hidden="true"></span><span id="gold-now">0</span></div>
+      <button id="open-menu" type="button" class="toolbar-button" aria-label="메뉴">☰</button>
+    </header>
+    <div id="panel-content">
+      <div class="walk-ui">
+        <div class="dpad">
+          <button type="button" class="direction" data-dir="up" disabled aria-label="위 (사용 안 함)">▲</button>
+          <button type="button" class="direction" data-dir="left" aria-label="왼쪽">◀</button>
+          <button type="button" class="direction interact" id="btn-interact" aria-label="상호작용">A</button>
+          <button type="button" class="direction" data-dir="right" aria-label="오른쪽">▶</button>
+          <button type="button" class="direction" data-dir="down" disabled aria-label="아래 (사용 안 함)">▼</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+  // Shared bridges between the DOM shell and the Phaser scene.
+  // __input: the scene reads .dir every frame; the scene registers .onInteract.
+  window.__input = { dir: 0, onInteract: null };
+  // __area: old-game area tag — show the name on entry, fade out after ~2.1s.
+  // __hud: toolbar values (display-only in stage 1).
+  (function () {
+    var held = { left: false, right: false };
+    function syncDir() { window.__input.dir = held.right ? 1 : (held.left ? -1 : 0); }
+    function bindDir(name, key) {
+      var el = document.querySelector('.direction[data-dir="' + name + '"]');
+      if (!el) return;
+      el.addEventListener('pointerdown', function (e) { e.preventDefault(); held[key] = true; syncDir(); });
+      var off = function () { held[key] = false; syncDir(); };
+      el.addEventListener('pointerup', off);
+      el.addEventListener('pointerout', off);
+      el.addEventListener('pointercancel', off);
+      el.addEventListener('lostpointercapture', off);
+    }
+    bindDir('left', 'left');
+    bindDir('right', 'right');
+    var inter = document.getElementById('btn-interact');
+    if (inter) inter.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (window.__input.onInteract) window.__input.onInteract();
+    });
+
+    var areaTimer = null;
+    window.__area = {
+      show: function (name) {
+        var tag = document.getElementById('area-tag');
+        var label = document.getElementById('area-name');
+        if (!tag || !label) return;
+        label.textContent = name;
+        tag.classList.remove('quiet');
+        if (areaTimer) clearTimeout(areaTimer);
+        areaTimer = setTimeout(function () { tag.classList.add('quiet'); }, 2100);
+      }
+    };
+
+    window.__hud = {
+      state: { hp: 3, exp: 0, expMax: 12, gold: 0 },
+      set: function (patch) {
+        for (var k in patch) this.state[k] = patch[k];
+        var s = this.state;
+        document.getElementById('hp-now').textContent = s.hp;
+        document.getElementById('gold-now').textContent = s.gold;
+        document.getElementById('exp-now').textContent = s.exp + ' / ' + s.expMax;
+        document.getElementById('exp-fill').style.width = (s.expMax > 0 ? Math.min(100, (s.exp / s.expMax) * 100) : 0) + '%';
+        var meter = document.getElementById('exp-meter');
+        meter.setAttribute('aria-valuenow', s.exp);
+        meter.setAttribute('aria-valuemax', s.expMax);
+      }
+    };
+    window.__hud.set({});
+  })();
+</script>
+<script src="game.js?v=21"></script>
 </body>
 </html>

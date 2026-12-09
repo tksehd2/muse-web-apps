@@ -1,6 +1,6 @@
 // study-rpg reboot: doodle circular-planet side view (Phaser WEBGL)
 // One planet loaded at a time. Travel = load destination, then travel animation.
-const W = 960, H = 540, AX = 480, AY = 428, BUFFER = 150, SPEED = 265;
+const SPEED = 265;
 
 const PLANETS = {
   drawer: {
@@ -55,18 +55,26 @@ class Game extends Phaser.Scene {
   }
 
   create() {
+    this.W = this.scale.width; this.H = this.scale.height;
+    this.AX = this.W / 2; this.AY = this.H - 110;
+    this.scale.on('resize', gameSize => {
+      this.W = gameSize.width; this.H = gameSize.height;
+      this.AX = this.W / 2; this.AY = this.H - 110;
+      this.layoutDynamic();
+    });
+    if (window.__input) window.__input.onInteract = () => this.onInteract();
     this.drawPaper();
     this.makeSkyFx();
     this.world = this.add.container(0, 0);
     this.makeChar();
     this.makeParticles();
-    this.makeHud();
     this.makeDialogue();
-    this.makeButtons();
     this.state = 'play';
     this.vel = 0; this.stepAcc = 0; this.skidCd = 0; this.camLift = 0; this.lean = 0;
     this.inputState = { dir: 0 };
     this.bindKeys();
+    this.hudState = { hp: 3, exp: 0, expMax: 12, gold: 0 };
+    if (window.__hud) window.__hud.set(this.hudState);
     this.loadPlanet('drawer', PLANETS.drawer.spawn);
     window.__game = {
       get s() { return Math.round(this_s.s); },
@@ -79,15 +87,15 @@ class Game extends Phaser.Scene {
   }
 
   drawPaper() {
-    this.add.image(0, 0, 'sky').setOrigin(0, 0).setDisplaySize(W, H).setDepth(-3);
+    this.skyImg = this.add.image(0, 0, 'sky').setOrigin(0, 0).setDisplaySize(this.W, this.H).setDepth(-3);
   }
 
   // parallax sky layer + next-planet silhouette (presentation only)
   makeSkyFx() {
     this.farA = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
     this.farB = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
-    this.farW = this.farA.width;
-    this.nextDisc = this.add.image(AX, 92, 'disc-mint').setDepth(-1).setAlpha(0).setScale(0.1).setTint(0x93a3b8);
+    this.farW = this.farA.displayWidth;
+    this.nextDisc = this.add.image(this.AX, 92, 'disc-mint').setDepth(-1).setAlpha(0).setScale(0.1).setTint(0x93a3b8);
   }
 
   updateSkyFx(t) {
@@ -103,7 +111,7 @@ class Game extends Phaser.Scene {
       const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 1700, 0, 1);
       const targetA = prox * 0.5;
       this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
-      this.nextDisc.setPosition(Phaser.Math.Clamp(AX + d * 0.5, 100, W - 100), 92 + 8 * Math.sin(t / 900));
+      this.nextDisc.setPosition(Phaser.Math.Clamp(this.AX + d * 0.5, 100, this.W - 100), 92 + 8 * Math.sin(t / 900));
       this.nextDisc.setScale(0.07 + prox * 0.07);
     }
   }
@@ -158,11 +166,8 @@ class Game extends Phaser.Scene {
       return { ...t, spr };
     });
     this.s = spawnS; this.phi = spawnS / R; this.phiD = this.phi;
-    this.planetText.setText(P.name);
-    // old-game area tag: appears on entry, then fades out (not permanently displayed)
-    this.planetText.setAlpha(1);
-    if (this.planetTween) this.planetTween.stop();
-    this.planetTween = this.tweens.add({ targets: this.planetText, alpha: 0, delay: 2100, duration: 450 });
+    // area tag lives in the DOM shell: show the planet name, it fades out there (old-game behavior)
+    if (window.__area) window.__area.show(P.name);
     const dest = P.tapes && P.tapes[0];
     if (dest && this.nextDisc) this.nextDisc.setTexture(PLANETS[dest.to].disc);
     this.updateWorldTransform();
@@ -175,13 +180,25 @@ class Game extends Phaser.Scene {
   }
 
   updateWorldTransform() {
-    this.world.setPosition(AX, AY + this.P.R + (this.camLift || 0));
+    this.world.setPosition(this.AX, this.AY + this.P.R + (this.camLift || 0));
     this.world.setRotation(-this.phiD);
+  }
+
+  // re-layout everything that depends on the stage size
+  layoutDynamic() {
+    if (this.skyImg) this.skyImg.setDisplaySize(this.W, this.H);
+    if (this.farA && this.W > this.farW) {
+      this.farA.setDisplaySize(this.W, this.farA.displayHeight);
+      this.farB.setDisplaySize(this.W, this.farB.displayHeight);
+      this.farW = this.W;
+    }
+    if (this.P) this.updateWorldTransform();
+    if (this.dlg) this.layoutDialogue();
   }
 
   // ---------- character rig ----------
   makeChar() {
-    this.char = this.add.container(AX, AY + 2);
+    this.char = this.add.container(this.AX, this.AY + 2);
     this.char.setScale(CK);
     this.parts = {};
     for (const [name, p] of Object.entries(PARTS)) {
@@ -219,64 +236,47 @@ class Game extends Phaser.Scene {
   }
 
   // ---------- HUD / dialogue / buttons ----------
-  makeHud() {
-    this.planetText = this.add.text(18, 12, '', { fontSize: '22px', color: '#4a3b28', fontStyle: 'bold', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
-  }
-
   makeDialogue() {
-    const y = H - 206; // dialogue zone sits fully above the control buttons (no overlap)
     this.dlg = this.add.container(0, 0).setVisible(false).setDepth(20);
-    const bg = this.add.graphics();
-    bg.fillStyle(0xfffdf4, 0.97); bg.fillRoundedRect(16, y, W - 32, 90, 12);
-    bg.lineStyle(3, 0x5b4632, 1); bg.strokeRoundedRect(16, y, W - 32, 90, 12);
-    this.dlgName = this.add.text(36, y + 10, '', { fontSize: '17px', color: '#9c5a78', fontStyle: 'bold', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
-    this.dlgText = this.add.text(36, y + 36, '', { fontSize: '20px', color: '#33302a', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif", wordWrap: { width: W - 90 } });
-    this.dlg.add([bg, this.dlgName, this.dlgText]);
+    this.dlgBg = this.add.graphics();
+    this.dlgName = this.add.text(0, 0, '', { fontSize: '17px', color: '#9c5a78', fontStyle: 'bold', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
+    this.dlgText = this.add.text(0, 0, '', { fontSize: '20px', color: '#33302a', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
+    this.dlg.add([this.dlgBg, this.dlgName, this.dlgText]);
     this.numpad = this.add.container(0, 0).setVisible(false).setDepth(21);
+    this.padKeys = [];
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'];
-    keys.forEach((k, i) => {
-      const kx = W - 268 + (i % 3) * 62, ky = y + 6 + Math.floor(i / 3) * 21;
-      const kb = this.add.text(kx, ky, k, { fontSize: '17px', color: '#33302a', backgroundColor: '#f0e6cd', padding: { x: 10, y: 1 }, fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" })
+    keys.forEach(k => {
+      const kb = this.add.text(0, 0, k, { fontSize: '17px', color: '#33302a', backgroundColor: '#f0e6cd', padding: { x: 10, y: 1 }, fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" })
         .setInteractive({ useHandCursor: true });
       kb.on('pointerdown', () => this.padInput(k));
       this.numpad.add(kb);
+      this.padKeys.push(kb);
+    });
+    this.layoutDialogue();
+  }
+
+  layoutDialogue() {
+    if (!this.dlg) return;
+    const y = this.H - 206; // dialogue zone relative to the stage height
+    this.dlgBg.clear();
+    this.dlgBg.fillStyle(0xfffdf4, 0.97); this.dlgBg.fillRoundedRect(16, y, this.W - 32, 90, 12);
+    this.dlgBg.lineStyle(3, 0x5b4632, 1); this.dlgBg.strokeRoundedRect(16, y, this.W - 32, 90, 12);
+    this.dlgName.setPosition(36, y + 10);
+    this.dlgText.setPosition(36, y + 36);
+    this.dlgText.setWordWrapWidth(this.W - 90);
+    this.padKeys.forEach((kb, i) => {
+      kb.setPosition(this.W - 268 + (i % 3) * 62, y + 6 + Math.floor(i / 3) * 21);
     });
   }
 
   showDialogue(name, text, battle) {
     this.dlgName.setText(name || '');
     this.dlgText.setText(text);
-    this.dlgText.setWordWrapWidth(battle ? W - 330 : W - 90);
+    this.dlgText.setWordWrapWidth(battle ? this.W - 330 : this.W - 90);
     this.dlg.setVisible(true);
     this.numpad.setVisible(!!battle);
   }
   hideDialogue() { this.dlg.setVisible(false); this.numpad.setVisible(false); }
-
-  makeButtons() {
-    const mk = (x, label, cb) => {
-      const c = this.add.container(x, H - 44).setDepth(25);
-      const g = this.add.graphics();
-      g.fillStyle(0xfffdf4, 0.85); g.fillCircle(0, 0, 27);
-      g.lineStyle(3, 0x5b4632, 0.9); g.strokeCircle(0, 0, 27);
-      const t = this.add.text(0, 0, label, { fontSize: '22px', color: '#4a3b28' }).setOrigin(0.5);
-      c.add([g, t]);
-      g.setInteractive(new Phaser.Geom.Circle(0, 0, 27), Phaser.Geom.Circle.Contains);
-      cb(g);
-      return c;
-    };
-    mk(52, '◀', g => {
-      g.on('pointerdown', () => this.btnDir = -1);
-      g.on('pointerup', () => { if (this.btnDir === -1) this.btnDir = 0; });
-      g.on('pointerout', () => { if (this.btnDir === -1) this.btnDir = 0; });
-    });
-    mk(122, '▶', g => {
-      g.on('pointerdown', () => this.btnDir = 1);
-      g.on('pointerup', () => { if (this.btnDir === 1) this.btnDir = 0; });
-      g.on('pointerout', () => { if (this.btnDir === 1) this.btnDir = 0; });
-    });
-    mk(W - 52, 'A', g => g.on('pointerdown', () => this.onInteract()));
-    this.btnDir = 0;
-  }
 
   bindKeys() {
     this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,A,D,UP,SPACE,ENTER');
@@ -357,17 +357,17 @@ class Game extends Phaser.Scene {
     this.state = 'travel';
     const veil = this.add.graphics().setDepth(30);
     veil.fillStyle(0xf7f3e7, 0);
-    const lt = this.add.text(AX, H / 2, '다음 행성 로딩 중···', { fontSize: '24px', color: '#4a3b28', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" }).setOrigin(0.5).setDepth(31).setAlpha(0);
+    const lt = this.add.text(this.AX, this.H / 2, '다음 행성 로딩 중···', { fontSize: '24px', color: '#4a3b28', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" }).setOrigin(0.5).setDepth(31).setAlpha(0);
     this.tweens.add({
       targets: lt, alpha: 1, duration: 250,
-      onUpdate: tw => { veil.clear(); veil.fillStyle(0xf7f3e7, tw.getValue()); veil.fillRect(0, 0, W, H); },
+      onUpdate: tw => { veil.clear(); veil.fillStyle(0xf7f3e7, tw.getValue()); veil.fillRect(0, 0, this.W, this.H); },
       onComplete: () => {
         // load the destination planet (only one planet exists at a time)
         this.loadPlanet(toId, PLANETS[toId].spawn);
         // travel animation: hero rides the tape in from the sky
-        this.char.setPosition(AX + 260, 60);
+        this.char.setPosition(this.AX + 260, 60);
         this.tweens.add({
-          targets: this.char, x: AX, y: AY + 2 - terrainH(PLANETS[toId].spawn / PLANETS[toId].R), duration: 950, ease: 'Quad.easeInOut',
+          targets: this.char, x: this.AX, y: this.AY + 2 - terrainH(PLANETS[toId].spawn / PLANETS[toId].R), duration: 950, ease: 'Quad.easeInOut',
           onComplete: () => {
             veil.clear(); lt.destroy();
             this.state = 'play';
@@ -381,7 +381,7 @@ class Game extends Phaser.Scene {
   // ---------- main loop ----------
   update(t, dtms) {
     const dt = Math.min(dtms, 50) / 1000;
-    let dir = this.btnDir || 0;
+    let dir = (window.__input && window.__input.dir) || 0;
     if (this.keys && (this.keys.LEFT.isDown || this.keys.A.isDown)) dir = -1;
     if (this.keys && (this.keys.RIGHT.isDown || this.keys.D.isDown)) dir = 1;
     if (this.keys && Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) this.onInteract();
@@ -423,7 +423,7 @@ class Game extends Phaser.Scene {
     const liftT = this.state === 'play' ? Phaser.Math.Clamp(-slope * 80, -8, 9) : 0;
     this.camLift += (liftT - this.camLift) * (1 - Math.exp(-4 * dt));
     this.updateWorldTransform();
-    if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(AX + (this.s - this.phiD * R), AY + 2 - terrainH(this.s / R) + this.camLift);
+    if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(this.AX + (this.s - this.phiD * R), this.AY + 2 - terrainH(this.s / R) + this.camLift);
     this.rigUpdate(t, moving, dir);
     this.updateSkyFx(t);
 
@@ -437,7 +437,7 @@ class Game extends Phaser.Scene {
       n.tag.setVisible(inRange);
       if (inRange) {
         const d = n.s - this.phiD * this.P.R;
-        n.tag.setPosition(AX + d, AY + 2 - terrainH(th) - n.spr.displayHeight - 8 + this.camLift);
+        n.tag.setPosition(this.AX + d, this.AY + 2 - terrainH(th) - n.spr.displayHeight - 8 + this.camLift);
         n.tag.setRotation(d / this.P.R);
       }
     });
@@ -458,7 +458,7 @@ class Game extends Phaser.Scene {
       m.tag.setVisible(inRange);
       if (inRange) {
         const d = m.s - this.phiD * this.P.R;
-        m.tag.setPosition(AX + d, AY + 2 - terrainH(th) - m.spr.displayHeight - 8 + this.camLift);
+        m.tag.setPosition(this.AX + d, this.AY + 2 - terrainH(th) - m.spr.displayHeight - 8 + this.camLift);
         m.tag.setRotation(d / this.P.R);
       }
     });
@@ -467,9 +467,8 @@ class Game extends Phaser.Scene {
 
 new Phaser.Game({
   type: Phaser.WEBGL,
-  width: W, height: H,
-  parent: 'game',
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  parent: 'canvas',
+  scale: { mode: Phaser.Scale.RESIZE, parent: 'canvas', width: '100%', height: '100%' },
   scene: [Game],
   backgroundColor: '#f7f3e7',
 });

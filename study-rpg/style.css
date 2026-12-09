@@ -1,0 +1,138 @@
+/* study-rpg UI port stage 1 — old-game DOM shell layout, doodle skin.
+   Layout values follow old-source/src/style.css; colors are the doodle palette. */
+:root {
+  font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color: #4a3b28;
+  background: #f7f3e7;
+  font-weight: 600;
+  --paper: #f7f3e7;
+  --panel: #fffdf4;
+  --cream: #f0e6cd;
+  --ink: #5b4632;
+  --text: #4a3b28;
+  --accent: #9c5a78;
+  --gold: #b8860b;
+}
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; touch-action: manipulation; }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+[hidden] { display: none !important; }
+p, h1, h2, h3 { margin: 0; }
+
+#game {
+  position: relative;
+  display: grid; grid-template-rows: 60% 40%;
+  width: 100%; height: 100dvh; overflow: hidden;
+  background: var(--paper);
+}
+
+#stage {
+  isolation: isolate; position: relative; min-width: 0; min-height: 0; overflow: hidden;
+  background: var(--paper);
+}
+#canvas-frame, #canvas { position: absolute; inset: 0; }
+#canvas canvas { display: block; width: 100% !important; height: 100% !important; }
+
+#stage-hud {
+  position: absolute; z-index: 2; top: max(9px, env(safe-area-inset-top)); left: 0; right: 0;
+  display: flex; align-items: flex-start;
+  padding-inline: max(12px, env(safe-area-inset-left), env(safe-area-inset-right)); pointer-events: none;
+}
+.area-tag {
+  display: flex; align-items: center; gap: 7px; min-height: 28px;
+  padding: 3px 10px; border: 3px solid var(--ink);
+  border-radius: 14px 5px 15px 6px / 6px 15px 5px 14px;
+  background: var(--panel); color: var(--text); font-size: 12px; letter-spacing: .025em;
+  transition: opacity 170ms;
+}
+.area-tag.quiet { opacity: 0; }
+.area-dot { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--accent); border: 2px solid var(--ink); }
+
+#panel {
+  position: relative; z-index: 1; min-width: 0; min-height: 0; overflow: hidden;
+  display: grid; grid-template-rows: min-content minmax(0, 1fr); gap: 8px; container-type: inline-size;
+  border-top: 3px solid var(--ink);
+  background: var(--panel);
+  padding: 10px max(12px, env(safe-area-inset-left), env(safe-area-inset-right)) max(9px, env(safe-area-inset-bottom));
+}
+#panel-toolbar {
+  width: min(100%, 750px); margin-inline: auto; min-width: 0;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content auto; column-gap: 8px; align-items: center;
+  padding: 0 0 6px 2px; border-bottom: 2px solid var(--ink);
+}
+.hp-tag { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; color: var(--text); }
+.hp-heart { font-size: 16px; line-height: 1; color: #d94f6a; }
+#hp-now, #exp-now, #gold-now { font-variant-numeric: tabular-nums; }
+.exp-meter {
+  position: relative; min-width: 0; min-height: 20px; display: grid; place-items: center;
+  border: 2px solid var(--ink); border-radius: 9px 4px 10px 5px / 5px 10px 4px 9px;
+  background: var(--cream); overflow: hidden;
+}
+#exp-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); transition: width 170ms; }
+#exp-now { position: relative; color: var(--text); font-size: 11px; line-height: 1; white-space: nowrap; }
+.toolbar-gold { display: flex; align-items: center; gap: 4px; color: var(--gold); font-size: 13px; white-space: nowrap; }
+.gold-dot { width: 11px; height: 11px; flex: 0 0 11px; border-radius: 50%; background: #f2c14e; border: 2px solid var(--gold); }
+.toolbar-button {
+  display: grid; place-items: center; width: 44px; height: 40px; padding: 0;
+  cursor: pointer; color: var(--text); font-size: 19px; line-height: 1;
+  border: 3px solid var(--ink); border-radius: 10px 4px 11px 5px / 5px 11px 4px 10px;
+  background: var(--panel);
+}
+.toolbar-button:active { translate: 0 1px; }
+@container (max-width: 224px) {
+  /* 좁은 패널에서는 툴바 높이를 유지하고 왼쪽만 2단으로 (구 CSS와 동일) */
+  #panel-toolbar {
+    grid-template: 20px 20px / minmax(0, 1fr) max-content auto;
+    grid-template-areas: "hp hp menu" "exp gold menu";
+    column-gap: 5px;
+  }
+  .hp-tag { grid-area: hp; }
+  .exp-meter { grid-area: exp; min-height: 17px; }
+  #exp-now { font-size: 10px; }
+  .toolbar-gold { grid-area: gold; font-size: 11px; }
+  #open-menu { grid-area: menu; }
+}
+#panel-content { width: min(100%, 750px); height: 100%; margin-inline: auto; }
+#game[data-phase="world"] #panel-content { width: 100%; }
+
+.walk-ui {
+  height: 100%; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center; container-type: size;
+}
+.dpad {
+  /* 패널의 짧은 변에 맞춘 정사각 (구 CSS와 동일) */
+  --pad-side: min(100cqw, 100cqh);
+  width: var(--pad-side); height: var(--pad-side);
+  display: grid; grid: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 6px;
+}
+.direction {
+  display: grid; place-items: center; font-size: clamp(18px, 5.2vw, 28px);
+  min-width: 0; min-height: 0; padding: 0; cursor: pointer; user-select: none;
+  color: var(--text);
+  border: 3px solid var(--ink);
+  border-radius: 14px 5px 15px 6px / 6px 15px 5px 14px;
+  background: var(--panel);
+}
+.direction:active { translate: 0 1px; background: var(--cream); }
+.direction:disabled { opacity: .35; cursor: default; }
+.direction:disabled:active { translate: none; background: var(--panel); }
+.direction[data-dir] { touch-action: none; -webkit-touch-callout: none; }
+.direction[data-dir="up"] { grid-area: 1 / 2; }
+.direction[data-dir="left"] { grid-area: 2 / 1; }
+.direction[data-dir="right"] { grid-area: 2 / 3; }
+.direction[data-dir="down"] { grid-area: 3 / 2; }
+.direction.interact { grid-area: 2 / 2; background: #f6e3ae; font-size: clamp(15px, 4vw, 20px); font-weight: 700; }
+.direction.interact:active { background: #f0d48a; }
+
+@media (orientation: landscape) {
+  #game { grid-template: minmax(0, 1fr) / minmax(0, 7fr) minmax(0, 3fr); }
+  #panel {
+    border-top: 0; border-left: 3px solid var(--ink);
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(9px, env(safe-area-inset-bottom)) 10px;
+  }
+  /* 가로에서는 우하단 엄지 위치에 조작을 모음 (구 CSS와 동일) */
+  .walk-ui { place-items: end; }
+}
