@@ -54,7 +54,6 @@ class Game extends Phaser.Scene {
     this.makeDialogue();
     this.makeButtons();
     this.state = 'play';
-    this.score = 0;
     this.inputState = { dir: 0 };
     this.bindKeys();
     this.loadPlanet('drawer', PLANETS.drawer.spawn);
@@ -167,7 +166,6 @@ class Game extends Phaser.Scene {
   // ---------- HUD / dialogue / buttons ----------
   makeHud() {
     this.planetText = this.add.text(18, 12, '', { fontSize: '22px', color: '#4a3b28', fontStyle: 'bold', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
-    this.scoreText = this.add.text(18, 40, '점수 0', { fontSize: '17px', color: '#4a3b28', fontFamily: "'Apple SD Gothic Neo','Malgun Gothic',sans-serif" });
   }
 
   makeDialogue() {
@@ -284,10 +282,9 @@ class Game extends Phaser.Scene {
       this.time.delayedCall(150, () => mon.spr.clearTint());
       if (mon.hp <= 0) {
         mon.alive = false;
-        this.score += 100; this.scoreText.setText('점수 ' + this.score);
         this.tweens.add({ targets: mon.spr, scaleX: 0.05, scaleY: 0.05, alpha: 0, duration: 350 });
         this.hideDialogue(); this.state = 'play';
-        this.showDialogue('', '몬스터를 물리쳤다! +100점'); this.state = 'dialogue';
+        this.showDialogue('', '몬스터를 물리쳤다!'); this.state = 'dialogue';
       } else {
         this.showDialogue('몬스터', `맞혔다! 몬스터 체력 ${mon.hp} 남음. 다음 문제!`, true);
         this.time.delayedCall(700, () => this.nextProblem());
