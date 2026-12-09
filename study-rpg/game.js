@@ -12,7 +12,9 @@ const PLANETS = {
       { key: 'signpost', s: 130, w: 74 },
     ],
     npcs: [{ key: 'npc-eraser', s: -330, w: 92, name: '지우개짱', line: '연필군! 오늘도 공부하러 왔구나? 테이프 길을 따라가면 다른 행성에도 갈 수 있대!' }],
-    monsters: [{ s: 980, range: 150, hp: 2 }],
+    // foe values from old content/residents.js field templates (droplet: level 1, power 5, gold 6, exp 5);
+    // hp keeps the prototype meaning: number of hits to defeat.
+    monsters: [{ s: 980, range: 150, hp: 2, name: '몬스터', level: 1, power: 5, gold: 6, exp: 5, element: 'water' }],
     tapes: [{ s: 1560, to: 'mint', label: '별무늬 테이프' }],
     sign: '← 내 집 · 문구점 →   숲 입구(공사중) · 테이프 길 → 다음 행성',
   },
@@ -45,6 +47,325 @@ function terrainSlope(th, R) { // dh/ds at angle th
   return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
 }
 
+// =====================================================================
+// Ported systems — adapted from old-source/src/{rules,equipment,housing}.js
+// and content/{shops,residents}.js. Values and rules are the old game's;
+// only UI text is localized to Korean (build convention from stages 1-2).
+// =====================================================================
+const STORAGE_KEY = 'toyosu-quiz-rpg-v1'; // old rules.js
+
+const ELEMENTS = Object.freeze({
+  fire: { label: '불', accent: '#ff9267', beats: 'grass' },
+  water: { label: '물', accent: '#70c8fc', beats: 'fire' },
+  grass: { label: '풀', accent: '#a5e487', beats: 'water' },
+});
+const SUBJECTS = Object.freeze({
+  math: { label: '산수', element: 'fire', starter: 'spark' },
+  english: { label: '영어', element: 'water', starter: 'wave' },
+  japanese: { label: '국어', element: 'grass', starter: 'petal' },
+});
+const SKILLS = Object.freeze([
+  { id: 'spark', subject: 'math', name: 'ひのや', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'wave', subject: 'english', name: 'みずのなみ', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'petal', subject: 'japanese', name: 'はなのかぜ', tier: 0, value: 10, price: 8, kind: 'attack' },
+  { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 10, kind: 'heal' },
+  { id: 'sun', subject: 'math', name: 'たいようのひ', tier: 1, value: 16, price: 20, kind: 'attack' },
+  { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 20, kind: 'attack' },
+  { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 20, kind: 'attack' },
+]);
+const SKILL_BY_ID = Object.fromEntries(SKILLS.map(s => [s.id, s]));
+
+// --- equipment.js ---
+const GEAR_SLOTS = Object.freeze({ weapon: '무기', head: '머리', body: '몸' });
+const GEAR_GRADES = ['아주 조금', '조금', '', '크게', '아주 크게'];
+const GEAR_FAMILIES = [
+  { id: 'sword', slot: 'weapon', name: 'きのつるぎ', effect: 'attack', color: 0xca9764 },
+  { id: 'fire-rod', slot: 'weapon', name: 'ひのつえ', effect: 'elementAttack', element: 'fire', color: 0xff8358 },
+  { id: 'water-rod', slot: 'weapon', name: 'みずのつえ', effect: 'elementAttack', element: 'water', color: 0x80d9ff },
+  { id: 'grass-rod', slot: 'weapon', name: 'くさのつえ', effect: 'elementAttack', element: 'grass', color: 0xa7db7d },
+  { id: 'keen-sword', slot: 'weapon', name: 'めいじんのつるぎ', effect: 'critical', color: 0xcadce9 },
+  { id: 'lucky-sword', slot: 'weapon', name: 'ラッキーソード', effect: 'instant', color: 0xffdb82 },
+  { id: 'cap', slot: 'head', name: 'ぼうし', effect: 'hp', color: 0xefbb68 },
+  { id: 'band', slot: 'head', name: 'はちまき', effect: 'heal', color: 0xff94b5 },
+  { id: 'vest', slot: 'body', name: 'ベスト', effect: 'guard', color: 0x8dc483 },
+  { id: 'raincoat', slot: 'body', name: 'レインコート', effect: 'elementGuard', element: 'water', color: 0x75baee },
+];
+const GEAR_PRICES = [8, 15, 24, 34, 45];
+const GEAR = Object.freeze(GEAR_FAMILIES.flatMap(({ id, ...family }) => GEAR_PRICES.map((price, index) =>
+  Object.freeze({ ...family, family: id, id: `${id}-${index + 1}`, price, grade: index + 1 }))));
+const GEAR_BY_ID = Object.freeze(Object.fromEntries(GEAR.map(item => [item.id, item])));
+const emptyGear = () => ({ weapon: null, head: null, body: null });
+const hasGear = (save, id) => save.ownedGear.includes(id);
+function purchaseGear(save, id) {
+  if (!save.starterSubject || !Object.hasOwn(GEAR_BY_ID, id)) return false;
+  const { price } = GEAR_BY_ID[id];
+  if (hasGear(save, id) || save.gold < price) return false;
+  save.gold -= price;
+  save.ownedGear.push(id);
+  return true;
+}
+function setGear(save, slot, id) {
+  if (!Object.hasOwn(GEAR_SLOTS, slot) || (id !== null && (!hasGear(save, id) || GEAR_BY_ID[id]?.slot !== slot))) return false;
+  save.equipped[slot] = id;
+  return true;
+}
+function gearEffects(save, effect, element) {
+  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item &&
+    (item.effect === effect || (item.effect === `element${effect[0].toUpperCase()}${effect.slice(1)}` && item.element === element)));
+}
+function equipmentValue(value, effects, decrease = false) {
+  const base = Math.round(value);
+  if (!effects.length || value <= 0) return base;
+  const rate = effects.reduce((total, item) => total + item.grade, 0) / 100;
+  const minimum = Math.max(...effects.map(item => item.grade));
+  const adjusted = Math.round(value * (decrease ? 1 - rate : 1 + rate));
+  return decrease ? Math.max(1, Math.min(adjusted, base - minimum)) : Math.max(adjusted, base + minimum);
+}
+const GEAR_ELEMENT_NAMES = { fire: '불', water: '물', grass: '풀' };
+function gearDescription(item) { // equipment.js gearDescription, Korean UI text
+  const how = GEAR_GRADES[item.grade - 1];
+  const element = GEAR_ELEMENT_NAMES[item.element];
+  const phrases = {
+    attack: ['공격 데미지가', '늘어난다'],
+    elementAttack: [`${element} 속성 공격 데미지가`, '늘어난다'],
+    critical: ['크리티컬이', '나오기 쉬워진다'],
+    instant: ['한 방에 이길 확률이', '늘어난다'],
+    hp: ['최대 HP가', '늘어난다'],
+    heal: ['회복량이', '늘어난다'],
+    guard: ['받는 데미지가', '줄어든다'],
+    elementGuard: [`${element} 속성 데미지가`, '줄어든다'],
+  };
+  return [phrases[item.effect][0], how, phrases[item.effect][1]].filter(Boolean).join(' ');
+}
+
+// --- housing.js ---
+const STARTER_HOME = 'home-start';
+const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
+const HIGH_FIRST = [...RARITIES].reverse();
+const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] });
+const DECOR = Object.freeze([
+  { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true },
+  { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false },
+  { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true },
+  { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true },
+  { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true },
+  { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true },
+]);
+const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
+const DECOR_GIFT = ['N', 'SR', 'SSSR'];
+const decorZeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
+function newHousing() {
+  return { homes: [STARTER_HOME], items: {}, placed: {}, cosmetic: null, wins: 0, tutorial: 0, due: 5, pity: decorZeros(), found: [] };
+}
+const _count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const _homeKey = key => typeof key === 'string' && /^[a-z][a-z0-9-]*$/.test(key) && !Object.hasOwn(Object.prototype, key);
+const _knownDecor = id => typeof id === 'string' && Object.hasOwn(DECOR_BY_ID, id);
+const _coordinate = value => Number.isSafeInteger(value);
+function housingFrom(value) {
+  const state = newHousing();
+  state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(_homeKey) : [])])];
+  for (const item of DECOR) {
+    const amount = _count(value?.items?.[item.id]);
+    if (amount) state.items[item.id] = item.cosmetic ? 1 : amount;
+  }
+  for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
+    state.placed[home] = value.placed[home].filter(item => _knownDecor(item?.id) && !DECOR_BY_ID[item.id].cosmetic &&
+      _coordinate(item.x) && _coordinate(item.y)).map(({ id, x, y }) => ({ id, x, y }));
+  }
+  if (_knownDecor(value?.cosmetic) && DECOR_BY_ID[value.cosmetic].cosmetic && state.items[value.cosmetic]) state.cosmetic = value.cosmetic;
+  state.wins = _count(value?.wins);
+  state.tutorial = Math.min(DECOR_GIFT.length, _count(value?.tutorial));
+  state.due = _count(value?.due) || 5;
+  state.found = Array.isArray(value?.found) ? RARITIES.filter(rank => value.found.includes(rank)) : [];
+  for (const rank of RARITIES) state.pity[rank] = Math.min(LOOT[rank][1], _count(value?.pity?.[rank]));
+  return state;
+}
+function _randomRank(rng) {
+  let roll = rng();
+  for (const rank of HIGH_FIRST) {
+    if (roll < LOOT[rank][0]) return rank;
+    roll -= LOOT[rank][0];
+  }
+}
+function _giveDecor(housing, item, houseLoot) {
+  if (item.cosmetic && housing.items[item.id]) return false;
+  housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
+  if (!item.cosmetic && !housing.found.includes(item.rarity)) housing.found.push(item.rarity);
+  houseLoot.push(item.id);
+  return true;
+}
+function awardDecor(housing, rng = Math.random) {
+  housing.wins++;
+  const houseLoot = [];
+  const natural = _randomRank(rng);
+  const teaching = housing.tutorial < DECOR_GIFT.length;
+  if (!teaching) for (const rank of RARITIES) housing.pity[rank] = Math.min(LOOT[rank][1], housing.pity[rank] + 1);
+  const highest = HIGH_FIRST.find(rank => rank === natural || housing.pity[rank] >= LOOT[rank][1]);
+  if (highest) {
+    const options = DECOR.filter(item => item.rarity === highest && (!item.cosmetic || !housing.items[item.id]));
+    const picked = options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
+    if (_giveDecor(housing, picked, houseLoot) && !teaching) housing.pity[highest] = 0;
+  }
+  if (teaching) {
+    const rank = DECOR_GIFT[housing.tutorial];
+    const appeared = houseLoot.some(id => DECOR_BY_ID[id].rarity === rank && !DECOR_BY_ID[id].cosmetic);
+    if (housing.wins >= housing.due || (appeared && (housing.tutorial > 0 || housing.wins >= 3))) {
+      if (!housing.found.includes(rank)) _giveDecor(housing, DECOR.find(item => item.rarity === rank && !item.cosmetic), houseLoot);
+      housing.tutorial++;
+      housing.due = housing.wins + 10;
+    }
+  }
+  return houseLoot;
+}
+const placementsFor = (housing, home) => housing?.placed?.[home] ?? [];
+const inPlacement = (area, x, y) => !!area && _coordinate(x) && _coordinate(y) &&
+  x >= area.x && y >= area.y && x < area.x + area.width && y < area.y + area.height;
+function furnitureAt(housing, home, x, y) {
+  return placementsFor(housing, home).find(item => inPlacement({ ...DECOR_BY_ID[item.id], x: item.x, y: item.y }, x, y));
+}
+function placeFurniture(housing, home, area, id, x, y) {
+  if (!housing.homes.includes(home) || !_knownDecor(id) || !housing.items[id] || DECOR_BY_ID[id].cosmetic) return false;
+  const { width, height } = DECOR_BY_ID[id];
+  if (!inPlacement(area, x, y) || !inPlacement(area, x + width - 1, y + height - 1)) return false;
+  for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
+    if (furnitureAt(housing, home, x + dx, y + dy)) return false;
+  }
+  (housing.placed[home] ??= []).push({ id, x, y });
+  if (--housing.items[id] === 0) delete housing.items[id];
+  return true;
+}
+function storeFurniture(housing, home, x, y) {
+  if (!housing.homes.includes(home)) return false;
+  const item = furnitureAt(housing, home, x, y);
+  if (!item) return false;
+  housing.placed[home].splice(housing.placed[home].indexOf(item), 1);
+  housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
+  return true;
+}
+function wearCosmetic(housing, id) {
+  if (id !== null && (!_knownDecor(id) || !DECOR_BY_ID[id].cosmetic || !housing.items[id])) return false;
+  housing.cosmetic = id;
+  return true;
+}
+// home room interior bounds (content/room-layouts.js, theme 'home': left 8, top 5, right 15, bottom 13)
+const HOME_AREA = Object.freeze({ x: 8, y: 5, width: 15 - 8 + 1, height: 13 - 5 + 1 });
+
+// --- content/shops.js roles (stock is derived per role like old main.js openShop) ---
+const SHOP_ROLES = Object.freeze({
+  head: { label: '모자', type: 'gear' },
+  body: { label: '옷', type: 'gear' },
+  weapon: { label: '무기', type: 'gear' },
+  english: { label: '영어 스킬', type: 'skill' },
+  math: { label: '산수 스킬', type: 'skill' },
+  japanese: { label: '국어 스킬', type: 'skill' },
+});
+
+// --- rules.js ---
+const DEFAULT_NAME = 'ぼうけんしゃ';
+const APPEARANCES = ['male', 'female'];
+function cleanHeroName(value) {
+  if (typeof value !== 'string') return '';
+  const name = value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+  return Array.from(name).slice(0, 12).join('');
+}
+const pickInt = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
+const maxHp = level => 32 + (level - 1) * 8;
+const playerMaxHp = player => equipmentValue(maxHp(player.level), gearEffects(player, 'hp'));
+const expForNext = level => 12 + (level - 1) * 8;
+function freshSave(subject = null, identity = {}) {
+  const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
+  const starter = starterSubject ? SUBJECTS[starterSubject].starter : null;
+  return {
+    version: 3, map: 'street', x: 10, y: 8, facing: 'up', hp: maxHp(1), level: 1, exp: 0, gold: 0, steps: 0,
+    name: cleanHeroName(identity.name) || DEFAULT_NAME,
+    appearance: APPEARANCES.includes(identity.appearance) ? identity.appearance : 'male',
+    starterSubject, ownedSkills: starter ? [starter] : [], loadout: [starter, null, null, null],
+    ownedGear: [], equipped: emptyGear(),
+    housing: newHousing(),
+    notes: [], chests: {}, field: {}, defeated: {}, defense: 0,
+  };
+}
+function readSave(storage) {
+  const initial = freshSave();
+  try {
+    const saved = JSON.parse(storage.getItem(STORAGE_KEY));
+    if (saved?.version !== initial.version || !Object.hasOwn(SUBJECTS, saved.starterSubject) ||
+        !Array.isArray(saved.notes) || !Array.isArray(saved.ownedSkills) ||
+        !saved.ownedSkills.every(id => Object.hasOwn(SKILL_BY_ID, id)) ||
+        !saved.ownedSkills.includes(SUBJECTS[saved.starterSubject].starter) ||
+        !Array.isArray(saved.loadout) || saved.loadout.length !== 4 ||
+        !saved.loadout.some(id => SKILL_BY_ID[id]?.kind === 'attack') ||
+        !saved.loadout.every(id => id === null || saved.ownedSkills.includes(id)) ||
+        !Number.isInteger(saved.x) || !Number.isInteger(saved.y) ||
+        !Number.isFinite(saved.hp) || !Number.isInteger(saved.level) || saved.level < 1 ||
+        !Number.isSafeInteger(saved.gold) || saved.gold < 0) return initial;
+    const ownedGear = Array.isArray(saved.ownedGear) ? saved.ownedGear.filter(id => Object.hasOwn(GEAR_BY_ID, id)) : [];
+    const equipped = emptyGear();
+    for (const slot of Object.keys(GEAR_SLOTS)) {
+      const id = saved.equipped?.[slot];
+      if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
+    }
+    const state = { ...initial, ...saved, ownedGear, equipped, housing: housingFrom(saved.housing),
+      name: cleanHeroName(saved.name) || DEFAULT_NAME,
+      appearance: APPEARANCES.includes(saved.appearance) ? saved.appearance : initial.appearance };
+    state.hp = Math.min(state.hp, playerMaxHp(state));
+    return state;
+  } catch {
+    return initial;
+  }
+}
+function writeSave(storage, save) {
+  try { storage.setItem(STORAGE_KEY, JSON.stringify(save)); return true; } catch { return false; }
+}
+const hasSkill = (save, id) => save.ownedSkills.includes(id);
+function purchaseSkill(save, id) {
+  if (!save.starterSubject || !Object.hasOwn(SKILL_BY_ID, id)) return false;
+  const { price } = SKILL_BY_ID[id];
+  if (hasSkill(save, id) || save.gold < price) return false;
+  save.gold -= price;
+  save.ownedSkills.push(id);
+  return true;
+}
+function _nextLoadout(save, slot, id) {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= save.loadout.length || !hasSkill(save, id)) return null;
+  const next = save.loadout.slice();
+  const previous = next.indexOf(id);
+  if (previous !== -1) next[previous] = next[slot];
+  next[slot] = id;
+  return next.some(skill => SKILL_BY_ID[skill]?.kind === 'attack') ? next : null;
+}
+const canEquipSkill = (save, slot, id) => _nextLoadout(save, slot, id) !== null;
+function equipSkill(save, slot, id) {
+  const next = _nextLoadout(save, slot, id);
+  if (!next) return false;
+  save.loadout = next;
+  return true;
+}
+function recordMiss(save, quiz, selected) {
+  const note = { ...quiz, selected, at: Date.now() };
+  delete note.options;
+  save.notes.unshift(note);
+  return note;
+}
+function rewardFor(save, foe) {
+  const gap = Math.max(0, save.level - foe.level);
+  const gold = Math.max(1, Math.floor(foe.gold / (1 + gap)));
+  const exp = Math.max(0, Math.floor(foe.exp / (1 + gap * 2)) - gap);
+  save.gold += gold;
+  save.exp += exp;
+  const oldLevel = save.level;
+  while (save.exp >= expForNext(save.level)) {
+    save.exp -= expForNext(save.level);
+    save.level++;
+  }
+  if (oldLevel !== save.level) save.hp = playerMaxHp(save);
+  return { gold, exp, levelUp: oldLevel !== save.level };
+}
+function incomingDamageFor(player, value, element) {
+  return equipmentValue(value, gearEffects(player, 'guard', element), true);
+}
+const skillDetail = skill => `${skill.kind === 'heal' ? '회복' : '위력'} ${skill.value}`;
+
 class Game extends Phaser.Scene {
   constructor() { super('game'); }
 
@@ -72,8 +393,18 @@ class Game extends Phaser.Scene {
     this.vel = 0; this.stepAcc = 0; this.skidCd = 0; this.camLift = 0; this.lean = 0;
     this.inputState = { dir: 0 };
     this.bindKeys();
-    this.hudState = { hp: 3, exp: 0, expMax: 12, gold: 0 };
-    if (window.__hud) window.__hud.set(this.hudState);
+    // real player state: old rules.js save format in localStorage, auto-loaded.
+    let sv = readSave(window.localStorage);
+    if (!sv.starterSubject) { // no character yet in this build: start as the math hero (battles are math)
+      sv = freshSave('math', { name: '연필군' });
+      writeSave(window.localStorage, sv);
+    }
+    if (sv.hp <= 0) sv.hp = playerMaxHp(sv); // old main.js boot rule: revive with full HP
+    this.save = sv;
+    if (window.__input) window.__input.onMenu = () => this.toggleMenu();
+    const loadingLabel = document.getElementById('loading-label');
+    if (loadingLabel) loadingLabel.remove(); // assets are in: hide the DOM loading label
+    this.syncHud();
     this.loadPlanet('drawer', PLANETS.drawer.spawn);
     window.__game = {
       get s() { return Math.round(this_s.s); },
@@ -83,6 +414,20 @@ class Game extends Phaser.Scene {
       travel: id => this_s.startTravel(id),
     };
     const this_s = this;
+  }
+
+  // old main.js persist(): write the save, then refresh the status toolbar
+  persist() {
+    writeSave(window.localStorage, this.save);
+    this.syncHud();
+  }
+  syncHud() {
+    if (!window.__hud || !this.save) return;
+    window.__hud.set({
+      hp: this.save.hp, hpMax: playerMaxHp(this.save),
+      exp: this.save.exp, expMax: expForNext(this.save.level),
+      gold: this.save.gold,
+    });
   }
 
   drawPaper() {
@@ -139,7 +484,7 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, p.key).setOrigin(0.5, 1);
       spr.setScale(p.w / spr.width);
       this.placeOnSurface(spr, p.s, 6);
-      this.world.add(spr); this.propObjs.push(spr);
+      this.world.add(spr); this.propObjs.push({ ...p, spr });
     });
     this.npcObjs = P.npcs.map(n => {
       const spr = this.add.image(0, 0, n.key).setOrigin(0.5, 1);
@@ -235,9 +580,12 @@ class Game extends Phaser.Scene {
   }
 
   // ---------- dialogue (DOM panel bridge) ----------
-  showDialogue(name, text) {
+  showDialogue(name, text, onDone) {
+    this.showDialogueLines([{ name, text }], onDone);
+  }
+  showDialogueLines(lines, onDone) {
     this.state = 'dialogue';
-    window.__panel.showDialogue([{ name, text }], () => { this.state = 'play'; });
+    window.__panel.showDialogue(lines, onDone || (() => { this.state = 'play'; }));
   }
 
   bindKeys() {
@@ -252,6 +600,9 @@ class Game extends Phaser.Scene {
     if (this.state !== 'play') return;
     const npc = this.near(this.npcObjs, 200);
     if (npc) { this.showDialogue(npc.name, npc.line); return; }
+    // priority: npc -> house/shop props -> monster -> tape -> signpost
+    const prop = this.propObjs.find(p => (p.key === 'house' || p.key === 'shop') && Math.abs(p.s - this.s) < 170);
+    if (prop) { if (prop.key === 'house') this.openHousing(); else this.openShop(); return; }
     const mon = this.monObjs.find(m => m.alive && Math.abs(m.s - this.s) < 150);
     if (mon) { this.startBattle(mon); return; }
     const tape = this.near(this.tapeObjs, 230);
@@ -268,7 +619,7 @@ class Game extends Phaser.Scene {
     this.battleBusy = false;
     this.problem = this.genProblem();
     window.__panel.showBattle({
-      title: '몬스터와의 배틀',
+      title: `${mon.name}와의 배틀`,
       question: this.problem.q,
       choices: this.makeChoices(this.problem.v),
       skills: [],
@@ -310,7 +661,17 @@ class Game extends Phaser.Scene {
       if (mon.hp <= 0) {
         mon.alive = false;
         this.tweens.add({ targets: mon.spr, scaleX: 0.05, scaleY: 0.05, alpha: 0, duration: 350 });
-        this.showDialogue('', '몬스터를 물리쳤다!');
+        // old winBattle(): rewardFor (gold/exp/level-up) + awardDecor (housing loot), then result
+        const reward = rewardFor(this.save, mon);
+        const decor = awardDecor(this.save.housing);
+        this.persist();
+        const lines = [
+          { name: '', text: '몬스터를 물리쳤다!' },
+          { name: '', text: `+${reward.gold} G · +${reward.exp} EXP` },
+        ];
+        if (reward.levelUp) lines.push({ name: '', text: `레벨 ${this.save.level}으로 올랐다! 최대 HP가 ${playerMaxHp(this.save)}이 됐다.` });
+        decor.forEach(id => lines.push({ name: '', text: `가구 「${DECOR_BY_ID[id].name}」을(를) 손에 넣었다!` }));
+        this.showDialogueLines(lines);
       } else {
         this.battleBusy = true;
         window.__panel.battleFeedback(`맞혔다! 몬스터 체력 ${mon.hp} 남음. 다음 문제!`);
@@ -318,8 +679,311 @@ class Game extends Phaser.Scene {
         this.time.delayedCall(700, () => { this.battleBusy = false; this.nextProblem(); });
       }
     } else {
+      // old submitAttack() wrong branch: record the miss, the foe counterattacks
+      // (takeHit with foe.power through guard effects), then the battle note shows.
       window.__panel.battleShake();
+      const note = recordMiss(this.save, { question: this.problem.q, answer: String(this.problem.v), explanation: '' }, String(val));
+      this.battleBusy = true;
+      window.__panel.battleLock(true);
+      const dmg = incomingDamageFor(this.save, mon.power, mon.element);
+      window.__panel.battleFeedback(`틀렸어! 상대의 반격이 온다!`);
+      this.tweens.add({ targets: this.char, x: this.char.x + (mon.s > this.s ? -26 : 26), duration: 120, yoyo: true, delay: 250 });
+      this.time.delayedCall(600, () => {
+        this.save.hp = Math.max(0, this.save.hp - dmg);
+        this.persist();
+        window.__panel.battleNote(
+          { question: note.question, selected: note.selected, answer: note.answer, explanation: note.explanation },
+          () => {
+            this.battleBusy = false;
+            if (this.save.hp <= 0) this.defeatFlow();
+            else this.nextProblem();
+          });
+      });
     }
+  }
+
+  // old continueBattle()/returnToTown() defeat branch: message, then revive at home with full HP
+  defeatFlow() {
+    this.battleMon = null;
+    this.showDialogueLines([
+      { name: '', text: '힘을 다했다…' },
+      { name: '', text: '가까운 내 집으로 돌아가자.' },
+    ], () => {
+      this.save.hp = playerMaxHp(this.save);
+      this.loadPlanet('drawer', -520); // in front of My Home on the drawer planet
+      this.persist();
+      this.state = 'play';
+    });
+  }
+
+  // ---------- menu (old panels.menu + main.js menu commands) ----------
+  toggleMenu() {
+    if (this.state === 'play') this.openMenu();
+    else if (this.state === 'menu' || this.state === 'shop' || this.state === 'housing') this.closePanel();
+  }
+  closePanel() {
+    window.__panel.showWalk();
+    this.state = 'play';
+  }
+  openMenu() {
+    this.state = 'menu';
+    const s = this.save;
+    const eq = slot => GEAR_BY_ID[s.equipped[slot]]?.name ?? '없음';
+    window.__panel.showMenu({
+      values: [`레벨 ${s.level}`, `경험치 ${s.exp}/${expForNext(s.level)}`, `골드 ${s.gold} G`],
+      stats: [
+        `HP ${s.hp}/${playerMaxHp(s)}`,
+        `장비: 무기 ${eq('weapon')} · 머리 ${eq('head')} · 몸 ${eq('body')}`,
+        `보유 스킬 ${s.ownedSkills.length}개 · 오답 노트 ${s.notes.length}개`,
+        `전투 승리 ${s.housing.wins}회 · 가구 ${Object.keys(s.housing.items).length}종류`,
+      ],
+      saveNote: '저장: 이 브라우저에 자동 저장',
+      hasCosmetic: !!s.housing.items['magic-circle'],
+      actions: [
+        { cmd: 'loadout', label: '스킬 교체' },
+        { cmd: 'equipment', label: '장비' },
+        { cmd: 'review', label: '오답 노트' },
+        { cmd: 'sound', label: s.muted ? '소리: 끔' : '소리: 켬' },
+        { cmd: 'close', label: '돌아가기', primary: true },
+      ],
+      onAction: cmd => this.menuAction(cmd),
+    });
+  }
+  menuAction(cmd) {
+    if (cmd === 'summary') return; // the bridge toggles the stats block locally
+    if (cmd === 'close') { this.closePanel(); return; }
+    if (cmd === 'sound') { this.save.muted = !this.save.muted; this.persist(); this.openMenu(); return; }
+    if (cmd === 'cosmetics') { this.openCosmetics(); return; }
+    if (cmd === 'loadout') { this.openLoadout(); return; }
+    if (cmd === 'equipment') { this.openEquipment(); return; }
+    if (cmd === 'review') { this.notePage = 0; this.openReview(); return; }
+  }
+  openLoadout() { // old panels.loadout
+    const s = this.save;
+    window.__panel.showList({
+      title: '스킬 교체',
+      caption: '교체할 슬롯을 고르자',
+      items: s.loadout.map((id, i) => {
+        const sk = SKILL_BY_ID[id];
+        return { label: sk ? sk.name : '빈 슬롯', detail: `${i + 1}번 · ${sk ? SUBJECTS[sk.subject].label : ''}`, tag: i };
+      }),
+      footer: [{ label: '돌아가기', cmd: 'back', primary: true }],
+      onPick: it => { this.skillSlot = it.tag; this.skillPage = 0; this.openSkillPick(); },
+      onFooter: () => this.openMenu(),
+    });
+  }
+  openSkillPick() { // old panels.pickSkill (4 per page)
+    const s = this.save;
+    const owned = SKILLS.filter(sk => hasSkill(s, sk.id));
+    const last = Math.max(0, Math.ceil(owned.length / 4) - 1);
+    this.skillPage = Math.min(this.skillPage ?? 0, last);
+    const list = owned.slice(this.skillPage * 4, this.skillPage * 4 + 4);
+    window.__panel.showList({
+      title: `${this.skillSlot + 1}번 스킬`,
+      caption: `${this.skillPage + 1}/${last + 1}`,
+      items: list.map(sk => {
+        const can = canEquipSkill(s, this.skillSlot, sk.id);
+        return {
+          label: sk.name, tag: sk.id, disabled: !can,
+          detail: !can ? '공격 스킬을 남겨 두자' : s.loadout.includes(sk.id) ? '장착 중' : skillDetail(sk),
+        };
+      }),
+      footer: [
+        { label: '이전', cmd: 'prev', disabled: this.skillPage === 0 },
+        { label: '다음', cmd: 'next', disabled: this.skillPage === last },
+        { label: '돌아가기', cmd: 'back', primary: true },
+      ],
+      onPick: it => { if (equipSkill(s, this.skillSlot, it.tag)) { this.persist(); this.openLoadout(); } },
+      onFooter: cmd => {
+        if (cmd === 'back') this.openLoadout();
+        else { this.skillPage += cmd === 'next' ? 1 : -1; this.openSkillPick(); }
+      },
+    });
+  }
+  openEquipment() { // old panels.equipment
+    const s = this.save;
+    window.__panel.showList({
+      title: '장비',
+      items: Object.entries(GEAR_SLOTS).map(([slot, label]) => {
+        const item = GEAR_BY_ID[s.equipped[slot]];
+        return {
+          label: `${label} · ${item ? item.name : '없음'}`, tag: slot, kind: 'gear',
+          detail: item ? gearDescription(item) : '골라서 장비하자',
+          accent: item ? '#' + item.color.toString(16).padStart(6, '0') : undefined,
+        };
+      }),
+      footer: [{ label: '돌아가기', cmd: 'back', primary: true }],
+      onPick: it => { this.gearSlot = it.tag; this.openPickEquipment(); },
+      onFooter: () => this.openMenu(),
+    });
+  }
+  openPickEquipment() { // old panels.pickEquipment (+ explicit unequip in the footer)
+    const s = this.save, slot = this.gearSlot;
+    window.__panel.showList({
+      title: `${GEAR_SLOTS[slot]} 장비`,
+      emptyText: '착용할 수 있는 장비를 갖고 있지 않아.',
+      items: GEAR.filter(g => g.slot === slot && hasGear(s, g.id)).map(g => ({
+        label: g.name, tag: g.id, kind: 'gear', detail: gearDescription(g),
+        accent: '#' + g.color.toString(16).padStart(6, '0'),
+        disabled: s.equipped[slot] === g.id,
+      })),
+      footer: [
+        ...(s.equipped[slot] ? [{ label: '해제', cmd: 'unequip' }] : []),
+        { label: '돌아가기', cmd: 'back', primary: true },
+      ],
+      onPick: it => {
+        if (setGear(s, slot, it.tag)) { s.hp = Math.min(s.hp, playerMaxHp(s)); this.persist(); this.openEquipment(); }
+      },
+      onFooter: cmd => {
+        if (cmd === 'unequip') { setGear(s, slot, null); s.hp = Math.min(s.hp, playerMaxHp(s)); this.persist(); }
+        this.openEquipment();
+      },
+    });
+  }
+  openReview() { // old panels.review (one note per page)
+    const s = this.save, n = s.notes.length;
+    this.notePage = Math.min(this.notePage ?? 0, Math.max(0, n - 1));
+    const note = s.notes[this.notePage];
+    window.__panel.showList({
+      title: '오답 노트',
+      emptyText: '아직 오답 노트가 비어 있어.',
+      caption: n ? `${this.notePage + 1}/${n}` : '0/0',
+      items: note ? [{ label: note.question, detail: `내 답: ${note.selected ?? '대답 없음'} · 정답: ${note.answer}${note.explanation ? ' · ' + note.explanation : ''}` }] : [],
+      footer: [
+        { label: '이전', cmd: 'prev', disabled: this.notePage === 0 },
+        { label: '다음', cmd: 'next', disabled: this.notePage + 1 >= n },
+        { label: '돌아가기', cmd: 'back', primary: true },
+      ],
+      onFooter: cmd => {
+        if (cmd === 'back') this.openMenu();
+        else { this.notePage += cmd === 'next' ? 1 : -1; this.openReview(); }
+      },
+    });
+  }
+  openCosmetics() { // old panels.cosmetics
+    const s = this.save;
+    window.__panel.showList({
+      title: '모양',
+      emptyText: '모양 아이템을 갖고 있지 않아.',
+      items: DECOR.filter(d => d.cosmetic && s.housing.items[d.id]).map(d => ({
+        label: d.name, tag: d.id, kind: 'decor', rarity: d.rarity,
+        detail: s.housing.cosmetic === d.id ? '착용 중' : '발밑 연출',
+        pressed: s.housing.cosmetic === d.id,
+      })),
+      footer: [
+        ...(s.housing.cosmetic ? [{ label: '해제', cmd: 'off' }] : []),
+        { label: '돌아가기', cmd: 'back', primary: true },
+      ],
+      onPick: it => { if (wearCosmetic(s.housing, it.tag)) { this.persist(); this.openCosmetics(); } },
+      onFooter: cmd => {
+        if (cmd === 'off') { wearCosmetic(s.housing, null); this.persist(); this.openCosmetics(); }
+        else this.openMenu();
+      },
+    });
+  }
+
+  // ---------- shop (old main.js openShop + panels skillShop/gearShop purchase lists) ----------
+  openShop() {
+    this.state = 'shop';
+    window.__panel.showList({
+      title: '문구점',
+      info: `${this.save.gold} G`,
+      caption: '어떤 코너로 갈까?',
+      items: Object.entries(SHOP_ROLES).map(([role, r]) => ({
+        label: r.label, tag: role, detail: r.type === 'skill' ? '스킬을 팔고 있어' : '장비를 팔고 있어',
+      })),
+      footer: [{ label: '나가기', cmd: 'close', primary: true }],
+      onPick: it => { this.shopRole = it.tag; this.openShopList(); },
+      onFooter: () => this.closePanel(),
+    });
+  }
+  openShopList(note) {
+    const s = this.save, role = this.shopRole, r = SHOP_ROLES[role];
+    const items = r.type === 'skill'
+      ? SKILLS.filter(sk => sk.subject === role).map(sk => {
+          const owned = hasSkill(s, sk.id);
+          return { label: sk.name, tag: sk.id, disabled: owned || s.gold < sk.price, detail: `${skillDetail(sk)} · ${owned ? '보유 중' : sk.price + ' G'}` };
+        })
+      : GEAR.filter(g => g.slot === role).map(g => {
+          const owned = hasGear(s, g.id);
+          return {
+            label: `${g.name} · ${owned ? '보유 중' : g.price + ' G'}`, tag: g.id, kind: 'gear',
+            detail: gearDescription(g), disabled: owned || s.gold < g.price,
+            accent: '#' + g.color.toString(16).padStart(6, '0'),
+          };
+        });
+    window.__panel.showList({
+      title: r.label, info: `${s.gold} G`, items, caption: note || '',
+      footer: [{ label: '돌아가기', cmd: 'back', primary: true }],
+      onPick: it => {
+        const ok = r.type === 'skill' ? purchaseSkill(s, it.tag) : purchaseGear(s, it.tag);
+        if (ok) {
+          this.persist();
+          const name = r.type === 'skill' ? SKILL_BY_ID[it.tag].name : GEAR_BY_ID[it.tag].name;
+          this.openShopList(`${name}을(를) 샀다!`);
+        }
+      },
+      onFooter: () => this.openShop(),
+    });
+  }
+
+  // ---------- housing (old panels.decoration + housing.js placement on the room grid) ----------
+  openHousing() {
+    this.state = 'housing';
+    this.decorSelected = null;
+    this.renderHousing();
+  }
+  renderHousing(msg) {
+    const h = this.save.housing, home = STARTER_HOME;
+    const placed = placementsFor(h, home);
+    const cells = [];
+    for (let y = HOME_AREA.y; y < HOME_AREA.y + HOME_AREA.height; y++) {
+      for (let x = HOME_AREA.x; x < HOME_AREA.x + HOME_AREA.width; x++) {
+        const f = furnitureAt(h, home, x, y);
+        const anchor = f && placed.find(p => p.id === f.id && p.x === x && p.y === y);
+        cells.push({
+          x, y, id: f ? f.id : null, rarity: f ? DECOR_BY_ID[f.id].rarity : null,
+          mark: anchor ? DECOR_BY_ID[f.id].name.slice(0, 2) : (f ? '·' : ''),
+          label: f ? DECOR_BY_ID[f.id].name : '',
+        });
+      }
+    }
+    window.__panel.showHousing({
+      info: `승리 ${h.wins}회`,
+      items: DECOR.filter(d => !d.cosmetic && h.items[d.id]).map(d => ({
+        id: d.id, label: d.name, rarity: d.rarity,
+        detail: `${d.width}×${d.height} · ${h.items[d.id]}개`,
+        selected: this.decorSelected === d.id,
+      })),
+      cols: HOME_AREA.width, cells,
+      caption: msg || (this.decorSelected === 'store' ? '치울 가구를 터치해줘'
+        : this.decorSelected ? '놓을 칸을 터치해줘' : '가구를 고르고, 칸을 터치해줘'),
+      footer: [
+        { label: '치우기', cmd: 'store', pressed: this.decorSelected === 'store' },
+        { label: '끝내기', cmd: 'close', primary: true },
+      ],
+      onSelect: id => { this.decorSelected = id; this.renderHousing(); },
+      onCell: (x, y) => this.editHousing(x, y),
+      onFooter: cmd => {
+        if (cmd === 'close') this.closePanel();
+        else { this.decorSelected = 'store'; this.renderHousing(); }
+      },
+    });
+  }
+  editHousing(x, y) { // old main.js editDecoration (minus the player-tile exclusion: no room scene here)
+    const h = this.save.housing, home = STARTER_HOME;
+    if (!this.decorSelected) { this.renderHousing('먼저 가구나 「치우기」를 골라줘.'); return; }
+    let changed, msg;
+    if (this.decorSelected === 'store') {
+      changed = storeFurniture(h, home, x, y);
+      msg = changed ? '치웠다!' : '거기에 가구는 없어.';
+    } else {
+      changed = placeFurniture(h, home, HOME_AREA, this.decorSelected, x, y);
+      msg = changed ? '꾸몄다!' : '거기에는 놓을 수 없어.';
+      if (changed && !h.items[this.decorSelected]) this.decorSelected = null;
+    }
+    if (changed) this.persist();
+    this.renderHousing(msg);
   }
 
   // ---------- travel: load first, then travel animation ----------
@@ -432,6 +1096,15 @@ class Game extends Phaser.Scene {
         m.tag.setPosition(this.AX + d, this.AY + 2 - terrainH(th) - m.spr.displayHeight - 10 + this.camLift + 4 * Math.sin(t / 320 + m.phase));
       }
     });
+    // old panels.updateWorld: the interact button lights up when a target is in range
+    if (window.__input && window.__input.setReady) {
+      const ready = this.state === 'play' && (
+        this.npcObjs.some(n => Math.abs(n.s - this.s) < 200) ||
+        this.propObjs.some(p => (p.key === 'house' || p.key === 'shop') && Math.abs(p.s - this.s) < 170) ||
+        this.monObjs.some(m => m.alive && Math.abs(m.s - this.s) < 150) ||
+        this.tapeObjs.some(tp => Math.abs(tp.s - this.s) < 230));
+      if (ready !== this._interactReady) { this._interactReady = ready; window.__input.setReady(ready); }
+    }
   }
 }
 

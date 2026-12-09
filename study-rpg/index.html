@@ -11,7 +11,7 @@
 <body>
 <main id="game" data-phase="world" aria-label="문구세계 탐험">
   <section id="stage" aria-label="게임 화면">
-    <div id="canvas-frame"><div id="canvas"></div></div>
+    <div id="canvas-frame"><div id="canvas"></div><div id="loading-label" role="status">로딩 중···</div></div>
     <div id="stage-hud">
       <div class="area-tag quiet" id="area-tag"><span class="area-dot" aria-hidden="true"></span><span id="area-name"></span></div>
     </div>
@@ -45,19 +45,54 @@
       </div>
       <div class="ui battle" id="view-battle" hidden>
         <div class="panel-head"><h2 class="section-name" id="bat-title"></h2><span class="head-info" id="bat-feedback" role="status"></span></div>
-        <div class="panel-body quiz-body">
+        <div class="panel-body quiz-body" id="bat-quiz">
           <p class="question" id="bat-question"></p>
           <div class="choices" id="bat-choices"></div>
         </div>
+        <div class="panel-body note-box" id="bat-note" hidden>
+          <p class="prompt" id="bat-note-q"></p>
+          <div class="answer-line"><span class="incorrect" id="bat-note-sel"></span><span class="correct" id="bat-note-ans"></span></div>
+          <p class="explain" id="bat-note-exp"></p>
+          <button type="button" class="action primary" id="bat-note-next">다음으로</button>
+        </div>
         <div class="skills" id="bat-skills" hidden></div>
+      </div>
+      <div class="ui town-menu" id="view-menu" hidden>
+        <div class="panel-head"><h2 class="section-name">탐험 메뉴</h2>
+          <div class="menu-top-actions">
+            <button type="button" class="action cosmetic-menu" id="menu-cosmetic" hidden>모양</button>
+            <button type="button" class="action" id="menu-summary">상태</button>
+          </div>
+        </div>
+        <div class="menu-values" id="menu-values"></div>
+        <div class="menu-stats" id="menu-stats" hidden></div>
+        <p class="caption menu-save" id="menu-save"></p>
+        <div class="menu-actions" id="menu-actions"></div>
+      </div>
+      <div class="ui listview" id="view-list" hidden>
+        <div class="panel-head"><h2 class="section-name" id="list-title"></h2><span class="head-info" id="list-info"></span></div>
+        <div class="panel-body skills list-body" id="list-body"></div>
+        <div class="footer"><span class="caption" id="list-caption" role="status"></span><span class="footer-btns" id="list-btns"></span></div>
+      </div>
+      <div class="ui housing" id="view-housing" hidden>
+        <div class="panel-head"><h2 class="section-name">가구 꾸미기</h2><span class="head-info" id="house-info"></span></div>
+        <div class="housing-main">
+          <div class="panel-body skills list-body" id="house-items"></div>
+          <div class="house-grid" id="house-grid" aria-label="집 안 격자"></div>
+        </div>
+        <div class="footer"><span class="caption" id="house-caption" role="status"></span><span class="footer-btns" id="house-btns"></span></div>
       </div>
     </div>
   </section>
 </main>
 <script>
   // Shared bridges between the DOM shell and the Phaser scene.
-  // __input: the scene reads .dir every frame; the scene registers .onInteract.
-  window.__input = { dir: 0, onInteract: null };
+  // __input: the scene reads .dir every frame; the scene registers .onInteract / .onMenu.
+  window.__input = { dir: 0, onInteract: null, onMenu: null };
+  window.__input.setReady = function (ready) {
+    var b = document.getElementById('btn-interact');
+    if (b) b.classList.toggle('ready', !!ready);
+  };
   // __area: old-game area tag — show the name on entry, fade out after ~2.1s.
   // __hud: toolbar values (display-only in stage 1).
   (function () {
@@ -80,6 +115,10 @@
       e.preventDefault();
       if (window.__input.onInteract) window.__input.onInteract();
     });
+    var menuBtn = document.getElementById('open-menu');
+    if (menuBtn) menuBtn.addEventListener('click', function () {
+      if (window.__input.onMenu) window.__input.onMenu();
+    });
 
     var areaTimer = null;
     window.__area = {
@@ -95,11 +134,11 @@
     };
 
     window.__hud = {
-      state: { hp: 3, exp: 0, expMax: 12, gold: 0 },
+      state: { hp: 3, hpMax: 3, exp: 0, expMax: 12, gold: 0 },
       set: function (patch) {
         for (var k in patch) this.state[k] = patch[k];
         var s = this.state;
-        document.getElementById('hp-now').textContent = s.hp;
+        document.getElementById('hp-now').textContent = s.hp + '/' + s.hpMax;
         document.getElementById('gold-now').textContent = s.gold;
         document.getElementById('exp-now').textContent = s.exp + ' / ' + s.expMax;
         document.getElementById('exp-fill').style.width = (s.expMax > 0 ? Math.min(100, (s.exp / s.expMax) * 100) : 0) + '%';
@@ -118,6 +157,10 @@
     var walk = document.getElementById('view-walk');
     var dlg = document.getElementById('view-dialogue');
     var bat = document.getElementById('view-battle');
+    var menuV = document.getElementById('view-menu');
+    var listV = document.getElementById('view-list');
+    var houseV = document.getElementById('view-housing');
+    var allViews = [walk, dlg, bat, menuV, listV, houseV];
     var dlgHead = dlg.querySelector('.panel-head');
     var speaker = document.getElementById('dlg-speaker');
     var dlgText = document.getElementById('dlg-text');
@@ -130,7 +173,7 @@
     var pickHandler = null, skillHandler = null;
 
     function showOnly(el) {
-      [walk, dlg, bat].forEach(function (v) { v.hidden = v !== el; });
+      allViews.forEach(function (v) { v.hidden = v !== el; });
     }
     function renderLine() {
       var line = dlgLines[dlgIdx] || '';
@@ -196,6 +239,8 @@
       advanceDialogue: advanceDialogue,
       showBattle: function (cfg) {
         cfg = cfg || {};
+        document.getElementById('bat-note').hidden = true;
+        document.getElementById('bat-quiz').hidden = false;
         batTitle.textContent = cfg.title || '';
         pickHandler = cfg.onPick || null;
         skillHandler = cfg.onSkill || null;
@@ -218,10 +263,184 @@
         bat.classList.remove('shake');
         void bat.offsetWidth;
         bat.classList.add('shake');
+      },
+      // ---- stage 3: battle note (old battleNote advance pane, inside the battle view) ----
+      battleNote: function (note, onNext) {
+        var quiz = document.getElementById('bat-quiz');
+        var box = document.getElementById('bat-note');
+        document.getElementById('bat-note-q').textContent = note.question || '';
+        document.getElementById('bat-note-sel').textContent = '내 답: ' + (note.selected ?? '대답 없음');
+        document.getElementById('bat-note-ans').textContent = '정답: ' + (note.answer ?? '');
+        var exp = document.getElementById('bat-note-exp');
+        exp.textContent = note.explanation || '';
+        exp.hidden = !note.explanation;
+        quiz.hidden = true;
+        box.hidden = false;
+        var btn = document.getElementById('bat-note-next');
+        var fresh = btn.cloneNode(true);
+        btn.replaceWith(fresh);
+        fresh.addEventListener('click', function () {
+          box.hidden = true;
+          quiz.hidden = false;
+          if (onNext) onNext();
+        });
+      },
+      // ---- stage 3: town menu (old panels.menu) ----
+      showMenu: function (cfg) {
+        cfg = cfg || {};
+        var values = document.getElementById('menu-values');
+        values.replaceChildren();
+        (cfg.values || []).forEach(function (v) {
+          var s = document.createElement('span');
+          s.textContent = v;
+          values.appendChild(s);
+        });
+        var stats = document.getElementById('menu-stats');
+        stats.replaceChildren();
+        (cfg.stats || []).forEach(function (v) {
+          var s = document.createElement('span');
+          s.textContent = v;
+          stats.appendChild(s);
+        });
+        stats.hidden = true;
+        document.getElementById('menu-save').textContent = cfg.saveNote || '';
+        var cos = document.getElementById('menu-cosmetic');
+        cos.hidden = !cfg.hasCosmetic;
+        var sum = document.getElementById('menu-summary');
+        var freshSum = sum.cloneNode(true);
+        sum.replaceWith(freshSum);
+        freshSum.addEventListener('click', function () {
+          var show = stats.hidden;
+          stats.hidden = !show;
+          values.hidden = show;
+          freshSum.textContent = show ? '조작으로' : '상태';
+          if (cfg.onAction) cfg.onAction('summary');
+        });
+        var freshCos = cos.cloneNode(true);
+        cos.replaceWith(freshCos);
+        freshCos.hidden = !cfg.hasCosmetic;
+        freshCos.addEventListener('click', function () { if (cfg.onAction) cfg.onAction('cosmetics'); });
+        var actions = document.getElementById('menu-actions');
+        actions.replaceChildren();
+        (cfg.actions || []).forEach(function (a) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'action' + (a.primary ? ' primary' : '');
+          b.textContent = a.label;
+          b.addEventListener('click', function () { if (cfg.onAction) cfg.onAction(a.cmd); });
+          actions.appendChild(b);
+        });
+        showOnly(menuV);
+      },
+      // ---- stage 3: generic list view (loadout / equipment / shop / review) ----
+      showList: function (cfg) {
+        cfg = cfg || {};
+        document.getElementById('list-title').textContent = cfg.title || '';
+        document.getElementById('list-info').textContent = cfg.info || '';
+        document.getElementById('list-caption').textContent = cfg.caption || '';
+        var body = document.getElementById('list-body');
+        body.replaceChildren();
+        if (!cfg.items || !cfg.items.length) {
+          var p = document.createElement('p');
+          p.className = 'caption';
+          p.textContent = cfg.emptyText || '';
+          body.appendChild(p);
+        }
+        (cfg.items || []).forEach(function (it, i) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'skill' + (it.kind === 'gear' ? ' gear-card' : '') + (it.kind === 'decor' ? ' decor-entry' : '');
+          if (it.accent) b.style.setProperty('--accent', it.accent);
+          if (it.rarity) b.dataset.rarity = it.rarity;
+          var label = document.createElement('span');
+          label.className = 'label';
+          label.textContent = it.label || '';
+          var small = document.createElement('small');
+          small.textContent = it.detail || '';
+          b.append(label, small);
+          if (it.disabled) b.disabled = true;
+          if (it.pressed) b.setAttribute('aria-pressed', 'true');
+          b.addEventListener('click', function () { if (cfg.onPick) cfg.onPick(it, i); });
+          body.appendChild(b);
+        });
+        var btns = document.getElementById('list-btns');
+        btns.replaceChildren();
+        (cfg.footer || []).forEach(function (f) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'action' + (f.primary ? ' primary' : '');
+          b.textContent = f.label;
+          if (f.disabled) b.disabled = true;
+          b.addEventListener('click', function () { if (cfg.onFooter) cfg.onFooter(f.cmd); });
+          btns.appendChild(b);
+        });
+        showOnly(listV);
+      },
+      listCaption: function (text) {
+        document.getElementById('list-caption').textContent = text || '';
+      },
+      // ---- stage 3: housing (old panels.decoration + room grid in the panel) ----
+      showHousing: function (cfg) {
+        cfg = cfg || {};
+        document.getElementById('house-info').textContent = cfg.info || '';
+        document.getElementById('house-caption').textContent = cfg.caption || '';
+        var items = document.getElementById('house-items');
+        items.replaceChildren();
+        if (!cfg.items || !cfg.items.length) {
+          var p = document.createElement('p');
+          p.className = 'caption';
+          p.textContent = '보관 중인 가구는 없어.';
+          items.appendChild(p);
+        }
+        (cfg.items || []).forEach(function (it) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'skill decor-entry';
+          if (it.rarity) b.dataset.rarity = it.rarity;
+          var label = document.createElement('span');
+          label.className = 'label';
+          label.innerHTML = '';
+          var rank = document.createElement('span');
+          rank.className = 'decor-rank';
+          rank.dataset.rarity = it.rarity || '';
+          rank.textContent = it.rarity || '';
+          label.append(rank, document.createTextNode(' ' + (it.label || '')));
+          var small = document.createElement('small');
+          small.textContent = it.detail || '';
+          b.append(label, small);
+          if (it.selected) b.setAttribute('aria-pressed', 'true');
+          b.addEventListener('click', function () { if (cfg.onSelect) cfg.onSelect(it.id); });
+          items.appendChild(b);
+        });
+        var grid = document.getElementById('house-grid');
+        grid.replaceChildren();
+        grid.style.gridTemplateColumns = 'repeat(' + cfg.cols + ', minmax(0, 1fr))';
+        (cfg.cells || []).forEach(function (cell) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'house-cell' + (cell.id ? ' filled' : '');
+          if (cell.rarity) b.dataset.rarity = cell.rarity;
+          b.textContent = cell.mark || '';
+          b.setAttribute('aria-label', cell.label || (cell.x + ',' + cell.y));
+          b.addEventListener('click', function () { if (cfg.onCell) cfg.onCell(cell.x, cell.y); });
+          grid.appendChild(b);
+        });
+        var btns = document.getElementById('house-btns');
+        btns.replaceChildren();
+        (cfg.footer || []).forEach(function (f) {
+          var b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'action' + (f.primary ? ' primary' : '');
+          b.textContent = f.label;
+          if (f.pressed) b.setAttribute('aria-pressed', 'true');
+          b.addEventListener('click', function () { if (cfg.onFooter) cfg.onFooter(f.cmd); });
+          btns.appendChild(b);
+        });
+        showOnly(houseV);
       }
     };
   })();
 </script>
-<script src="game.js?v=22"></script>
+<script src="game.js?v=23"></script>
 </body>
 </html>
