@@ -99,7 +99,7 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, 'monster').setOrigin(0.5, 1);
       spr.setScale(96 / spr.width);
       this.world.add(spr);
-      const tag = this.add.text(0, 0, '⚔', { fontSize: '20px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 8, y: 4 } }).setOrigin(0.5, 1).setVisible(false);
+      const tag = this.add.text(0, 0, '⚔', { fontSize: '26px', color: '#c0392b', backgroundColor: '#fffdf4', padding: { x: 11, y: 6 } }).setOrigin(0.5, 1).setVisible(false);
       this.world.add(tag);
       return { ...m, spr, tag, home: m.s, dir: 1, hp: m.hp, alive: true };
     });
@@ -213,11 +213,13 @@ class Game extends Phaser.Scene {
     };
     mk(52, '◀', g => {
       g.on('pointerdown', () => this.btnDir = -1);
-      g.on('pointerup pointerout', () => { if (this.btnDir === -1) this.btnDir = 0; });
+      g.on('pointerup', () => { if (this.btnDir === -1) this.btnDir = 0; });
+      g.on('pointerout', () => { if (this.btnDir === -1) this.btnDir = 0; });
     });
     mk(122, '▶', g => {
       g.on('pointerdown', () => this.btnDir = 1);
-      g.on('pointerup pointerout', () => { if (this.btnDir === 1) this.btnDir = 0; });
+      g.on('pointerup', () => { if (this.btnDir === 1) this.btnDir = 0; });
+      g.on('pointerout', () => { if (this.btnDir === 1) this.btnDir = 0; });
     });
     mk(W - 52, 'A', g => g.on('pointerdown', () => this.onInteract()));
     this.btnDir = 0;
