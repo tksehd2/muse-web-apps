@@ -172,9 +172,13 @@ function readSave(storage) {
       const id = saved.equipped?.[slot];
       if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
     }
+    // Legacy saves stored the hero as 'male'/'female'; map them onto the two
+    // protagonists so an old save never silently drops the player to pencil.
+    const legacyAppearance = { male: 'pencil', female: 'eraser' }[saved.appearance];
     const state = { ...initial, ...saved, ownedGear, equipped, housing: housingFrom(saved.housing),
       name: cleanHeroName(saved.name) || DEFAULT_NAME,
-      appearance: APPEARANCES.includes(saved.appearance) ? saved.appearance : initial.appearance };
+      appearance: APPEARANCES.includes(saved.appearance) ? saved.appearance
+        : legacyAppearance ?? initial.appearance };
     state.hp = Math.min(state.hp, playerMaxHp(state));
     return state;
   } catch {
@@ -600,7 +604,7 @@ function makeShop(id, staff) {
     furniture.push({ type: 'shop-merchant', x, y: y - 1, frame: `${role}-${appearance}` });
     furniture.push({ type: 'shop-stand', x, y, width: 3, role });
     targets.push({ id: `${id}-merchant-${role}`, kind: 'merchant', role, x, y,
-      trigger: 'front', requiresFacing: 'up', frontWidth: 3, markerHeight: 14 });
+      trigger: 'front', frontWidth: 3, markerHeight: 14 });
   }
   return { furniture, targets };
 }
@@ -656,7 +660,7 @@ const TAPES = Object.freeze([
 ]);
 
 const PLANET_ICHICHOME = {
-  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-drawer', nextDisc: 'next-mint',
+  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint',
   left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
   houses: [
     { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
@@ -696,7 +700,7 @@ const PLANET_ICHICHOME = {
   ],
   spots: [
     { id: 'canal-fish-feed', kind: 'fishFeed', planet: 'ichichome', s: arcX(-6, 19),
-      requiresFacing: 'right', splashS: arcX(-6, 21) },
+      splashS: arcX(-6, 21) },
   ],
   residents: [
     placeResident('guide', { id: 'guide', planet: 'ichichome', s: arcX(-6, 10), facing: 'down',
@@ -716,7 +720,7 @@ const PLANET_ICHICHOME = {
 };
 
 const PLANET_NORTH_BANK = {
-  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-drawer',
+  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth',
   left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
   houses: [],
   props: [
@@ -771,30 +775,10 @@ function roomFor(id) {
   };
 }
 
-// 1D movement clamp: `to` may not cross any [a,b] blocker interval.
+// 1D movement clamp: with all collision removed (user order), this is now
+// just the area-end clamp — planet wrap / room ends are the only constraints.
 function clampMove(from, to, intervals, min, max) {
-  let r = Math.min(max, Math.max(min, to));
-  for (const [a, b] of intervals) {
-    if (from <= a && r > a) r = a;
-    else if (from >= b && r < b) r = b;
-  }
-  return r;
-}
-
-// content/art.js prop blocking (ported): which furniture types block.
-const PROP_BLOCKS = Object.freeze({ flowers: false, 'fish-feed-spot': false, 'river-fish': false });
-const propBlocks = type => PROP_BLOCKS[type] ?? true;
-
-function roomBlockedIntervals(room, state) {
-  const iv = [];
-  room.furniture.forEach(f => {
-    if (f.type === 'shop-merchant') iv.push([f.sx - 30, f.sx + 30]);
-    else if (propBlocks(f.type)) iv.push([f.sx - f.widthPx / 2, f.sx + f.widthPx / 2]);
-  });
-  room.interactables.forEach(t => {
-    if (fieldBlocks(t, state)) iv.push([t.sx - TILEPX / 2, t.sx + TILEPX / 2]);
-  });
-  return iv;
+  return Math.min(max, Math.max(min, to));
 }
 
 // ---------------------------------------------------------------------
@@ -866,22 +850,39 @@ function stepResident(npc, player, dt) {
 // Field targets: nearest reachable trigger wins. Every zone below was
 // chosen so it is reachable on the arc / in the room (doors included).
 // ---------------------------------------------------------------------
-const TARGET_RANGE = { door: 1.3, talk: 1.3, foe: 1.3, chest: 1.3, merchant: 1.8,
-  decorate: 1.3, exit: 1.3, tape: 1.2, fishFeed: 0.62 };
+const TARGET_RANGE = { door: 1.7, talk: 1.7, foe: 1.7, chest: 1.6, merchant: 1.8,
+  decorate: 1.6, exit: 1.7, tape: 1.7, fishFeed: 1.1 };
+
+// Type priority when several targets are in range (user order): foes first,
+// signs last — nearest wins only within the same priority class. Interactions
+// are proximity-only: no facing gates (there is no up/down input any more).
+const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2,
+  merchant: 3, chest: 4, decorate: 4, fishFeed: 5 };
+function targetPriority(t) {
+  if (t.actor === 'sign') return 6;
+  return TARGET_PRIORITY[t.kind] ?? 6;
+}
 
 function pickFieldTarget(cands, pos, facing) {
-  let best, bestD = Infinity;
+  // Two tiers: a target you are standing on (<= 0.35 tile) always wins —
+  // every trigger stays reachable at its own spot — otherwise type
+  // priority decides, nearest first within the same class.
+  const CLOSE_PX = 0.35 * TILEPX;
+  let best, bestD = Infinity, bestP = Infinity;
+  let close, closeD = Infinity;
   for (const t of cands) {
     if (!t || !typeOf(t, FIELD_TYPES)) continue;
-    if (t.requiresFacing && facing !== t.requiresFacing) continue;
     const tp = t.s ?? t.sx;
     if (tp === undefined) continue;
     const d = Math.abs(tp - pos);
     let range = (TARGET_RANGE[t.kind] ?? 1.2) * TILEPX;
     if (t.kind === 'merchant') range = (((t.frontWidth ?? 3) / 2) + 0.3) * TILEPX;
-    if (d <= range && d < bestD) { best = t; bestD = d; }
+    if (d > range) continue;
+    if (d <= CLOSE_PX && d < closeD) { close = t; closeD = d; }
+    const p = targetPriority(t);
+    if (p < bestP || (p === bestP && d < bestD)) { best = t; bestD = d; bestP = p; }
   }
-  return best;
+  return close ?? best;
 }
 
 // ---------------------------------------------------------------------
@@ -960,15 +961,15 @@ const FIELD_TYPES = Object.freeze({
   },
   merchant: {
     label: target => `${SHOP_ROLES[target.role].label}を みる`,
-    icon: 'merchant', blocks: true, markerHeight: 27,
+    icon: 'merchant', markerHeight: 27,
     run: (target, context) => context.openShop(target.role),
   },
   decorate: {
-    label: 'かぐを かざる', icon: 'decorate', blocks: true,
+    label: 'かぐを かざる', icon: 'decorate',
     run: (target, context) => context.openDecoration(),
   },
   chest: {
-    label: '宝箱を調べる', icon: 'chest', blocks: true, originY: .86,
+    label: '宝箱を調べる', icon: 'chest', originY: .86,
     texture: (target, state, now) => (state.chests[target.id] ?? 0) > now
       ? target.openAsset ?? 'chest-open' : target.asset ?? 'chest',
     refreshAt: (target, state) => state.chests[target.id],
@@ -992,11 +993,6 @@ function fieldPresentation(target, types = FIELD_TYPES) {
   if (!type) return { label: 'アクション', icon: 'idle', markerHeight: 26 };
   const label = typeof type.label === 'function' ? type.label(target) : type.label;
   return { label, icon: type.icon ?? target.kind, markerHeight: target.markerHeight ?? type.markerHeight ?? 26 };
-}
-
-function fieldBlocks(target, state, types = FIELD_TYPES) {
-  const rule = target.blocks ?? typeOf(target, types)?.blocks;
-  return typeof rule === 'function' ? rule(target, state) : rule === true;
 }
 
 function fieldVisual(target, state, now, types = FIELD_TYPES) {
@@ -1486,11 +1482,14 @@ function makePanels() {
       }
     },
     world(mapName, target) {
-      const arrows = [['up', '上'], ['left', '左'], ['right', '右'], ['down', '下']];
+      // Single-row pad (user order): LEFT, ACTION, RIGHT — no up/down keys
+      // in a side-view game.
+      const arrow = ([dir, label]) =>
+        `<button type="button" class="direction" data-dir="${dir}" data-cmd="move" data-arg="${dir}" aria-label="${label}">${uiPicture('advance', 'direction-icon')}</button>`;
       content.innerHTML = panel('豊洲クイズ探検', `<div class="panel-body walk-ui">
-        <div class="dpad" aria-label="十字キー">${arrows.map(([dir, label]) =>
-          `<button type="button" class="direction" data-dir="${dir}" data-cmd="move" data-arg="${dir}" aria-label="${label}">${uiPicture('advance', 'direction-icon')}</button>`).join('')}
+        <div class="dpad" aria-label="移動キー">${arrow(['left', '左'])}
           <button type="button" class="direction interact" data-cmd="interact" data-icon="idle" aria-label="アクション">${uiPicture('idle', 'interact-icon')}</button>
+          ${arrow(['right', '右'])}
         </div>
       </div>`, '', mapName, 'h1');
       this.updateWorld(target);
@@ -1947,10 +1946,9 @@ function updatePlayerMotion(dt) {
   const delta = moveVel * dt;
   if (state.map === 'street') {
     const P = PLANET_BY_ID[state.planet];
-    const iv = residents
-      .filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc))
-      .map(npc => [npc.s - 40, npc.s + 40]);
-    const ns = clampMove(state.s, state.s + delta, iv, P.minS, P.maxS);
+    // NO body blocking (user order): the player walks through NPCs, houses,
+    // props and signs; only the planet ends constrain movement.
+    const ns = clampMove(state.s, state.s + delta, EMPTY, P.minS, P.maxS);
     const travelled = Math.abs(ns - state.s);
     state.s = ns;
     if (travelled) {
@@ -1963,8 +1961,10 @@ function updatePlayerMotion(dt) {
   } else {
     const room = roomFor(state.map);
     if (!room) return;
+    // NO furniture collision (user order): free passage across the room;
+    // only the room ends constrain movement.
     state.roomS = clampMove(state.roomS, state.roomS + delta,
-      roomBlockedIntervals(room, state), room.boundsPx.min + 20, room.boundsPx.max - 20);
+      EMPTY, room.boundsPx.min + 20, room.boundsPx.max - 20);
   }
 }
 
@@ -2436,7 +2436,6 @@ document.addEventListener('visibilitychange', () => {
 });
 
 const keys = {
-  ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down',
   ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right',
 };
 const keyName = key => key.length === 1 ? key.toLowerCase() : key;
@@ -2476,12 +2475,15 @@ window.addEventListener('keyup', event => {
 // =====================================================================
 // Phaser scene — planet view + room view + battle mode.
 // REFERENCE RESOLUTION (binding): the game view is authored in a fixed
-// 1280x720 space. Scale Manager FIT is the ONLY output transform; the
-// camera never zooms. Every image is authored at its intended display
-// size in this space and rendered at scale 1 (no setDisplaySize, no
-// non-uniform scaling anywhere). Movement feel: NO acceleration ramp —
-// full speed immediately; deceleration ease-out on release is kept in
-// the controller's velocity decay + the camera ease below.
+// 1280x720 space. Manual EXPAND (fitCamera/scale.resize) is the ONLY
+// output transform (user order: the view fills its area — zero letterbox,
+// zero distortion); the camera never zooms, and fitCamera() recenters
+// the world when the visible area grows past 1280x720. Every image is authored at its
+// intended display size in this space and rendered at scale 1 (no
+// setDisplaySize, no non-uniform scaling anywhere). Movement feel: NO
+// acceleration ramp — full speed immediately; deceleration ease-out on
+// release is kept in the controller's velocity decay + the camera ease
+// below.
 // =====================================================================
 const VIEW_W = 1280, VIEW_H = 720;
 const AX = VIEW_W / 2;                 // hero anchor x
@@ -2513,8 +2515,8 @@ function terrainH(th) {
 function terrainSlope(th, R) {
   return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
 }
-const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', rival: 'monster', droplet: 'monster', leaf: 'monster', sign: 'signpost' });
-const ACTOR_TINT = Object.freeze({ droplet: 0x9fd0ff, leaf: 0xa9e8a2, rival: 0xffc09a });
+const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', rival: 'monster', droplet: 'foe-droplet', leaf: 'foe-leaf', sign: 'signpost' });
+const ACTOR_TINT = Object.freeze({ rival: 0xffc09a });
 
 class Game extends Phaser.Scene {
   constructor() { super('game'); }
@@ -2526,9 +2528,9 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['paper-bg', 'disc-drawer', 'disc-mint', 'next-drawer', 'next-mint', 'cloud', 'tape',
-     'house', 'shop', 'signpost', 'monster', 'npc-eraser', 'chest', 'chest-open',
-     'fish-feed', 'door', 'icon-alert'].forEach(k => this.load.image(k, A + k + '.png'));
+    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'tape',
+     'house', 'shop', 'signpost', 'monster', 'foe-droplet', 'foe-leaf', 'npc-eraser', 'chest', 'chest-open',
+     'fish-feed', 'door'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
@@ -2545,14 +2547,16 @@ class Game extends Phaser.Scene {
   create() {
     this.W = VIEW_W; this.H = VIEW_H;
     this.AX = AX; this.AY = AY;
-    // Fixed paper backdrop: one 1280x720 graph-paper image, never moves.
-    this.add.image(0, 0, 'paper-bg').setOrigin(0, 0).setScrollFactor(0).setDepth(-10);
+    // Fixed paper backdrop: one oversized (2048x2048) graph-paper image,
+    // scrollFactor 0, recentered on the camera view by fitCamera() so the
+    // EXPANDed view is covered at any aspect — no void ever shows.
+    this.paper = this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10);
     this.makeFxTextures();
     // Trilinear filtering + mipmaps on every texture (anti-shimmer).
     // Phaser 3.60 API is Texture.setFilter (setFilterMode does not exist in 3.60).
     Object.values(this.textures.list).forEach(tx => tx.setFilter(Phaser.Textures.FilterMode.LINEAR));
     this.makeSky();
-    this.discImg = this.add.image(AX, AY + BASE_R, 'disc-drawer').setDepth(-1);
+    this.discImg = this.add.image(AX, AY + BASE_R, 'disc-earth').setDepth(-1);
     this.streetLayer = this.add.container(0, 0).setDepth(1);
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
@@ -2569,6 +2573,11 @@ class Game extends Phaser.Scene {
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
     this.phi = this.phiD = this.rs / BASE_R;
+    this.fitCamera();
+    this.scale.on('resize', () => this.fitCamera());
+    if (window.ResizeObserver && this.game.canvas.parentElement) {
+      new ResizeObserver(() => this.fitCamera()).observe(this.game.canvas.parentElement);
+    }
     SCENE = this;
     bridge.onReady();
     window.__game = {
@@ -2683,13 +2692,22 @@ class Game extends Phaser.Scene {
       const drift = (this.phiD * BASE_R) * 0.045 + t * 0.0016;
       this.skyC.setX(-Math.round(drift % 760));
     }
-    const tape = (this.streetObjs || []).find(o => o.kind === 'tape');
-    if (tape && this.nextDisc) {
-      const d = tape.target.s - state.s;
-      const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 1700, 0, 1);
-      const targetA = prox * 0.5;
+    // Destination silhouette: travel context only — near the tape on the
+    // street. The old 1700px range exceeded the whole planet arc, so it
+    // never hid; it also leaked into rooms. Now: street + |d| < 700 only.
+    if (this.nextDisc) {
+      const tape = state.map === 'street'
+        ? (this.streetObjs || []).find(o => o.kind === 'tape') : null;
+      let targetA = 0;
+      if (tape) {
+        const d = tape.target.s - state.s;
+        const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 700, 0, 1);
+        targetA = prox * 0.5;
+        if (prox > 0) this.nextDisc.setPosition(
+          Phaser.Math.Clamp(AX + d * 0.5, 130, VIEW_W - 130), 128 + 8 * Math.sin(t / 900));
+      }
       this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
-      this.nextDisc.setPosition(Phaser.Math.Clamp(AX + d * 0.5, 130, VIEW_W - 130), 128 + 8 * Math.sin(t / 900));
+      if (this.nextDisc.alpha < 0.01 && targetA === 0) this.nextDisc.setAlpha(0);
     }
   }
 
@@ -2753,6 +2771,15 @@ class Game extends Phaser.Scene {
   // ---------- world building ----------
   renderCurrent(force = false) {
     this.effectEpoch++;
+    // Hero invariant: the in-scene rig always matches the chosen character
+    // (field, rooms, shop, after reload/respawn — everywhere).
+    if (this.parts && typeof this.faceSign === 'number') {
+      const wantEraser = state.appearance === 'eraser';
+      if (wantEraser !== this.parts.body.spr.texture.key.startsWith('e')) this.makeChar();
+    }
+    // Street residents are scene-level sprites: keep them out of rooms.
+    if (this.residentObjs) this.residentObjs.forEach(o =>
+      o.spr.setVisible(state.map === 'street' && !o.npc.hidden));
     if (state.map === 'street') {
       this.roomC.setVisible(false);
       this.streetLayer.setVisible(true);
@@ -2810,13 +2837,15 @@ class Game extends Phaser.Scene {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
     });
+    // Resident sprites live at scene level (not in streetLayer): destroy
+    // the previous planet's set or they leak as frozen floaters.
+    if (this.residentObjs) this.residentObjs.forEach(o => o.spr.destroy());
     this.residentObjs = new Map();
     residents.filter(npc => npc.planet === planet.id).forEach(npc => {
       const spr = this.add.image(0, 0, ACTOR_TEX[npc.actor]).setOrigin(0.5, 1).setDepth(2);
       const tint = ACTOR_TINT[npc.actor];
       if (tint) spr.setTint(tint);
-      const alert = this.add.image(0, 0, 'icon-alert').setOrigin(0.5, 1).setDepth(3).setVisible(false);
-      this.residentObjs.set(npc.id, { npc, spr, alert });
+      this.residentObjs.set(npc.id, { npc, spr });
     });
   }
 
@@ -2981,7 +3010,8 @@ class Game extends Phaser.Scene {
       hx = Phaser.Math.Linear(a.fx, hx, e);
       hy = Phaser.Math.Linear(a.fy, hy, e);
       a.veil.clear(); a.veil.fillStyle(0xf7f3e7, Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.85);
-      a.veil.fillRect(0, 0, VIEW_W, VIEW_H);
+      const cam = this.cameras.main;
+      a.veil.fillRect(cam.scrollX, cam.scrollY, cam.width, cam.height);
       if (p >= 1) { a.veil.destroy(); this.travelAnim = null; }
     }
     this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
@@ -2991,7 +3021,6 @@ class Game extends Phaser.Scene {
         const npc = o.npc;
         const inBattle = this.battleMode && this.battleMode.obj === o;
         o.spr.setVisible(!npc.hidden || inBattle);
-        o.alert.setVisible(false);
         if (npc.hidden && !inBattle) return;
         if (inBattle) {
           const bm = this.battleMode;
@@ -3006,10 +3035,8 @@ class Game extends Phaser.Scene {
         o.spr.setPosition(p.x, p.y - bob);
         o.spr.setRotation(npc.s / BASE_R - this.phiD);
         o.spr.setFlipX(npc.facing === 'left');
-        if (npc.alerted) {
-          o.alert.setVisible(true);
-          o.alert.setPosition(p.x, p.y - o.spr.height - 6 + 3 * Math.sin(t / 300));
-        }
+        // No alert bubble above foe heads (user order): the interaction
+        // icon lives above the PLAYER's head only (see updateMarker).
       });
     }
   }
@@ -3062,16 +3089,20 @@ class Game extends Phaser.Scene {
     return null;
   }
 
+  // Interaction icon (user order): the bubble floats above the PLAYER's
+  // head and shows the nearest target's action — never above NPC/foe/object
+  // heads. No target in range -> no bubble.
   updateMarker(t) {
-    if (phase !== 'world') { this.marker.setVisible(false); return; }
+    if (phase !== 'world' || !this.parts) { this.marker.setVisible(false); return; }
     const target = bridge.target();
-    const anchor = this.targetScreenAnchor(target);
-    if (!anchor) { this.marker.setVisible(false); return; }
-    const { icon, markerHeight } = fieldPresentation(target);
+    if (!target) { this.marker.setVisible(false); return; }
+    const { icon } = fieldPresentation(target);
     const key = 'mk-' + icon;
     if (this.textures.exists(key) && this.marker.texture.key !== key) this.marker.setTexture(key);
+    const b = this.parts.body.spr;
+    const headY = this.char.y + b.y - b.height;
     this.marker.setVisible(true);
-    this.marker.setPosition(anchor.x, anchor.y - markerHeight * 0.5 - 4 + 3.5 * Math.sin(t / 320));
+    this.marker.setPosition(this.char.x, headY - 6 + 3.5 * Math.sin(t / 320));
   }
 
   // ---------- bridge.world ----------
@@ -3116,11 +3147,37 @@ class Game extends Phaser.Scene {
     this.decorationArea = area;
     if (this.roomObjs?.gridLayer) this.roomObjs.gridLayer.setVisible(!!area);
   }
+  // EXPAND, implemented manually (Phaser 3.60 lacks Scale.EXPAND): the
+  // game size grows from the 1280x720 base by the uniform factor
+  // s = min(parentW/1280, parentH/720), so the canvas fills its area with
+  // zero letterbox and zero distortion; the camera never zooms and
+  // authored sizes stay true. Then the world is recentered on the larger
+  // view (hero anchor stays screen-centered) and the fixed paper is
+  // centered on the view. Scroll is rounded to whole world px (texel snap).
+  fitCamera() {
+    const parent = this.game.canvas.parentElement;
+    const pw = parent ? parent.clientWidth : 0;
+    const ph = parent ? parent.clientHeight : 0;
+    if (pw > 0 && ph > 0) {
+      const s = Math.min(pw / VIEW_W, ph / VIEW_H);
+      const gw = Math.max(VIEW_W, Math.round(pw / s));
+      const gh = Math.max(VIEW_H, Math.round(ph / s));
+      if (gw !== this.scale.width || gh !== this.scale.height) this.scale.resize(gw, gh);
+      // The canvas element itself always fills its area via CSS.
+      this.game.canvas.style.width = '100%';
+      this.game.canvas.style.height = '100%';
+    }
+    const cam = this.cameras.main;
+    cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
+    if (this.paper) this.paper.setPosition(cam.width / 2, cam.height / 2);
+  }
+
   clientToGame(clientX, clientY) {
     const rect = this.game.canvas.getBoundingClientRect();
+    const cam = this.cameras.main;
     return {
-      x: (clientX - rect.left) * (VIEW_W / rect.width),
-      y: (clientY - rect.top) * (VIEW_H / rect.height),
+      x: cam.scrollX + (clientX - rect.left) / rect.width * cam.width,
+      y: cam.scrollY + (clientY - rect.top) / rect.height * cam.height,
       rect,
     };
   }
@@ -3315,7 +3372,13 @@ class Game extends Phaser.Scene {
     if (this.foeCueTween) this.foeCueTween.stop();
     if (this.foeCue) this.foeCue.destroy();
     this.foeCue = null; this.foeCueTween = null;
-    if (this.battleMode?.obj) this.battleMode.obj.spr.clearTint();
+    // Restore the foe's BASE tint — clearTint() wiped the actor tint, so a
+    // foe changed color between field and battle after its first charge.
+    if (this.battleMode?.obj) {
+      const base = ACTOR_TINT[this.battleMode.obj.npc.actor];
+      if (base !== undefined) this.battleMode.obj.spr.setTint(base);
+      else this.battleMode.obj.spr.clearTint();
+    }
   }
   async a_recoverFoe(amount) {
     if (!this.battleMode) return;
@@ -3403,7 +3466,9 @@ new Phaser.Game({
   parent: 'canvas',
   resolution: Math.min(window.devicePixelRatio || 1, 2),
   render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
+  // Phaser 3.60 has NO Scale.EXPAND (added in later versions): expansion is
+  // implemented manually in fitCamera() via scale.resize() — see there.
+  scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
   scene: [Game],
   backgroundColor: '#f8f3e4',
 });

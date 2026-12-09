@@ -33,7 +33,9 @@ p, h1, h2, h3 { margin: 0; }
   background: var(--paper);
 }
 #canvas-frame, #canvas { position: absolute; inset: 0; }
-#canvas canvas { display: block; }
+/* The canvas element fills its area exactly (manual EXPAND: the backing
+   store grows uniformly in fitCamera(), so this never distorts). */
+#canvas canvas { display: block; width: 100%; height: 100%; }
 
 #stage-hud {
   position: absolute; z-index: 2; top: max(9px, env(safe-area-inset-top)); left: 0; right: 0;
@@ -102,10 +104,11 @@ p, h1, h2, h3 { margin: 0; }
   place-items: center; container-type: size;
 }
 .dpad {
-  /* 패널의 짧은 변에 맞춘 정사각 (구 CSS와 동일) */
+  /* Single row ◀ A ▶ (user order): same width as the old 3x3 pad, one
+     row tall (the old pad's single row height). */
   --pad-side: min(100cqw, 100cqh);
-  width: var(--pad-side); height: var(--pad-side);
-  display: grid; grid: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 6px;
+  width: var(--pad-side); height: calc(var(--pad-side) / 3);
+  display: grid; grid: minmax(0, 1fr) / repeat(3, minmax(0, 1fr)); gap: 6px;
 }
 .direction {
   display: grid; place-items: center; font-size: clamp(18px, 5.2vw, 28px);
@@ -119,11 +122,9 @@ p, h1, h2, h3 { margin: 0; }
 .direction:disabled { opacity: .35; cursor: default; }
 .direction:disabled:active { translate: none; background: var(--panel); }
 .direction[data-dir] { touch-action: none; -webkit-touch-callout: none; }
-.direction[data-dir="up"] { grid-area: 1 / 2; }
-.direction[data-dir="left"] { grid-area: 2 / 1; }
-.direction[data-dir="right"] { grid-area: 2 / 3; }
-.direction[data-dir="down"] { grid-area: 3 / 2; }
-.direction.interact { grid-area: 2 / 2; background: #f6e3ae; font-size: clamp(15px, 4vw, 20px); font-weight: 700; }
+.direction[data-dir="left"] { grid-area: 1 / 1; }
+.direction[data-dir="right"] { grid-area: 1 / 3; }
+.direction.interact { grid-area: 1 / 2; background: #f6e3ae; font-size: clamp(15px, 4vw, 20px); font-weight: 700; }
 .direction.interact:active { background: #f0d48a; }
 
 /* ---- stage 2: dialogue / battle panel views (old panels.js structure, doodle skin) ---- */
@@ -143,6 +144,11 @@ p, h1, h2, h3 { margin: 0; }
   border-radius: 12px 5px 13px 6px / 6px 13px 5px 12px;
   font-size: clamp(14px, 4.1vw, 20px); line-height: 1.45;
 }
+/* Dialogue text must be a normal horizontal block (original rule, lost in
+   the port): without it the grid .textbox turns every text fragment/ruby
+   into its own grid row — the "vertical column" dialogue bug. */
+.dialogue .dialogue-text { display: block; line-height: 1.65; }
+.dialogue ruby { ruby-position: over; }
 .advance-cue {
   position: absolute; right: 14px; bottom: 10px; pointer-events: none;
   color: var(--accent); font-size: 13px; line-height: 1;
@@ -162,7 +168,8 @@ p, h1, h2, h3 { margin: 0; }
   font-size: clamp(19px, 6vw, 30px); line-height: 1.06; font-weight: 850; letter-spacing: .04em;
   color: var(--gold); font-variant-numeric: tabular-nums;
 }
-.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 7px; }
+/* Choices are a LIST, not a grid (user order): single column, full-width rows. */
+.choices { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 7px; }
 .choice {
   display: grid; place-items: center; cursor: pointer; min-width: 0; min-height: 0; padding: 3px 5px;
   font-size: clamp(15px, 4.4vw, 22px); font-weight: 700; line-height: 1.12; color: var(--text);
@@ -293,9 +300,7 @@ img.area-dot { width: 17px; height: 17px; flex: 0 0 17px; border: 0; border-radi
 .skill.empty-skill { opacity: .75; }
 .quiz-body { display: grid; grid-template-rows: minmax(min-content, 1fr) minmax(0, 1.5fr); gap: 6px; min-height: 0; }
 .direction .direction-icon { width: 20px; height: 20px; pointer-events: none; }
-.direction[data-dir="up"] .direction-icon { transform: rotate(-90deg); }
 .direction[data-dir="left"] .direction-icon { transform: rotate(180deg); }
-.direction[data-dir="down"] .direction-icon { transform: rotate(90deg); }
 .direction.interact .interact-icon { width: 30px; height: 30px; pointer-events: none; }
 .direction.interact { background: #f6e3ae; }
 .direction.interact.ready { background: #ffd968; }
@@ -359,8 +364,9 @@ img.advance-cue {
 .creation-form h1 { text-align: center; font-size: clamp(18px, 5vmin, 34px); }
 .creation-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .creation-form legend, .creation-name { color: var(--accent); font-size: 13px; font-weight: 700; }
-.creation-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.creation-options.subjects { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Creation choices are also a single-column list (user order). */
+.creation-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.creation-options.subjects { grid-template-columns: minmax(0, 1fr); }
 .creation-option { position: relative; min-width: 0; cursor: pointer; }
 .creation-option input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .creation-option > span {
@@ -427,9 +433,11 @@ img.advance-cue {
 @keyframes guard-scrim { from { background-color: #080b0e18; } to { background-color: #10151bd8; } }
 @keyframes guard-timer-alert { 0%, 40% { text-shadow: 0 0 9px #ef704c; } 100% { text-shadow: 0 2px 0 #432931; } }
 
-/* ================= CLEANUP PASS (post-v26): FIT canvas + paper bands =================
-   The Phaser canvas is sized by Scale Manager FIT (1280x720 reference);
-   CSS must not stretch it. Stage area outside the FIT canvas shows the
+/* ================= CLEANUP PASS (post-v26): canvas + paper bands =================
+   (Updated post-v28: manual EXPAND replaced FIT — the canvas backing now
+   grows uniformly from the 1280x720 reference in fitCamera(), and the
+   canvas element fills its area via the #canvas canvas rule above.)
+   Stage area outside the canvas shows the
    paper tone so the whole stage reads as one sheet of graph paper. */
 #canvas-frame { background: #f7f1e2; }
 .creation-option .skill-icon { object-fit: contain; }
