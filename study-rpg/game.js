@@ -157,6 +157,10 @@ class Game extends Phaser.Scene {
     });
     this.s = spawnS; this.phi = spawnS / R; this.phiD = this.phi;
     this.planetText.setText(P.name);
+    // old-game area tag: appears on entry, then fades out (not permanently displayed)
+    this.planetText.setAlpha(1);
+    if (this.planetTween) this.planetTween.stop();
+    this.planetTween = this.tweens.add({ targets: this.planetText, alpha: 0, delay: 2100, duration: 450 });
     const dest = P.tapes && P.tapes[0];
     if (dest && this.nextDisc) this.nextDisc.setTexture(PLANETS[dest.to].disc);
     this.updateWorldTransform();
