@@ -392,7 +392,7 @@ class Game extends Phaser.Scene {
     const moveSign = dir !== 0 ? dir : (Math.sign(this.vel) || 1);
     const slopeFactor = Phaser.Math.Clamp(1 - slope * moveSign * 2.0, 0.78, 1.3);
     const target = this.state === 'play' && dir !== 0 ? dir * SPEED * slopeFactor : 0;
-    const rate = target !== 0 ? 1500 : 2100;
+    const rate = target !== 0 ? 950 : 2100; // start-up acceleration kept gentle (user tuning)
     this.vel += Phaser.Math.Clamp(target - this.vel, -rate * dt, rate * dt);
     if (target === 0 && Math.abs(this.vel) < 2) this.vel = 0;
     const moving = Math.abs(this.vel) > 4;
