@@ -169,7 +169,7 @@ class Game extends Phaser.Scene {
   }
 
   makeDialogue() {
-    const y = H - 104;
+    const y = H - 206; // dialogue zone sits fully above the control buttons (no overlap)
     this.dlg = this.add.container(0, 0).setVisible(false).setDepth(20);
     const bg = this.add.graphics();
     bg.fillStyle(0xfffdf4, 0.97); bg.fillRoundedRect(16, y, W - 32, 90, 12);
@@ -345,7 +345,7 @@ class Game extends Phaser.Scene {
     if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
     this.phiD += step;
     this.updateWorldTransform();
-    if (this.state !== 'travel') this.char.setPosition(AX + (this.s - this.phiD * this.P.R), AY + 2);
+    if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(AX + (this.s - this.phiD * this.P.R), AY + 2);
     this.rigUpdate(t, moving, dir);
 
     // npc idle + prompt
@@ -364,8 +364,10 @@ class Game extends Phaser.Scene {
     // monster patrol + encounter
     this.monObjs.forEach(m => {
       if (!m.alive) return;
-      m.s += m.dir * 42 * dt;
-      if (Math.abs(m.s - m.home) > m.range) m.dir *= -1;
+      if (this.state !== 'battle') {
+        m.s += m.dir * 42 * dt;
+        if (Math.abs(m.s - m.home) > m.range) m.dir *= -1;
+      }
       const th = m.s / this.P.R;
       m.spr.setPosition(this.P.R * Math.sin(th), -this.P.R * Math.cos(th));
       m.spr.setRotation(th);
