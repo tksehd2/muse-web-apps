@@ -679,26 +679,28 @@ const PLANET_ICHICHOME = {
     { id: 'minato', title: '運河のそばの家', planet: 'ichichome', s: arcX(-6, 15) + 260, doorS: arcX(-6, 15) + 260, layout: 0, mirror: true,
       interactables: [{ kind: 'chest', id: 'minato', x: 7, y: 6, gold: 6 }] },
   ],
+  // Planet-native placement (§23, user top priority #2): designed in arc
+  // coordinates over the FULL circumference — the old layout squeezed the
+  // top-view street map's coordinates into s∈[24,2496] (38% of the circle),
+  // crowded and overlapping, with the back side empty. Fixed points the
+  // design respects: spawn/guide s=1584, tape s=1680 (zone kept clear of
+  // props), sign s=1704, fish-feed s=2016, park-sign s=432, lot signposts
+  // at s=1435/2299. Rhythm: plaza cluster near spawn, then alternating
+  // trees (variants alternate), lamps at long intervals, and quiet
+  // negative-space stretches on the back side with only low accents.
+  // Every centre gap ≥ the two sprites' half-width sum (no overlaps).
   props: [
-    { type: 'tree', s: arcX(-6, 7) }, { type: 'tree-gold', s: arcX(-6, 8) },
-    { type: 'tree', s: arcX(-6, 18) }, { type: 'tree', s: arcX(-6, 1) },
-    { type: 'flowers', s: arcX(-6, 7) }, { type: 'flowers', s: arcX(-6, 17) },
-    { type: 'flowers', s: arcX(-6, 4) }, { type: 'flowers', s: arcX(-6, 14) },
-    { type: 'bench', s: arcX(-6, 7) }, { type: 'bench', s: arcX(-6, 9) },
-    { type: 'lamp', s: arcX(-6, 12) }, { type: 'lamp', s: arcX(-6, 19) },
-    { type: 'tree-gold', s: arcX(-6, -5) }, { type: 'tree', s: arcX(-6, -2) },
-    { type: 'tree-gold', s: arcX(-6, -5) }, { type: 'tree', s: arcX(-6, -2) },
-    { type: 'bench', s: arcX(-6, -2) }, { type: 'bench', s: arcX(-6, -3) },
-    { type: 'flowers', s: arcX(-6, -5) }, { type: 'flowers', s: arcX(-6, -4) },
-    { type: 'flowers', s: arcX(-6, 16) },
-    { type: 'tree', s: arcX(-6, 3) }, { type: 'tree-gold', s: arcX(-6, 15) },
-    { type: 'tree', s: arcX(-6, 6) },
-    { type: 'bench', s: arcX(-6, 8) }, { type: 'bench', s: arcX(-6, 17) },
-    { type: 'lamp', s: arcX(-6, 19) }, { type: 'lamp', s: arcX(-6, -4) },
-    { type: 'planter-pink', s: arcX(-6, -72 / 16) }, { type: 'shrub-bed', s: arcX(-6, -82 / 16) },
-    { type: 'shrub-bed', s: arcX(-6, 126 / 16) }, { type: 'planter-pink', s: arcX(-6, 196 / 16) },
-    { type: 'shrub-bed', s: arcX(-6, 289 / 16) }, { type: 'shrub-bed', s: arcX(-6, 202 / 16) },
-    { type: 'planter-pink', s: arcX(-6, 300 / 16) },
+    { type: 'shrub-bed', s: 250 },
+    { type: 'tree', s: 700 }, { type: 'tree-gold', s: 1050 },
+    { type: 'bench', s: 1260 },
+    { type: 'flowers', s: 1880 },
+    { type: 'lamp', s: 2480 },
+    { type: 'tree', s: 2700 }, { type: 'flowers', s: 3050 },
+    { type: 'tree-gold', s: 3450 }, { type: 'shrub-bed', s: 3850 },
+    { type: 'lamp', s: 4350 },
+    { type: 'tree', s: 4800 }, { type: 'flowers', s: 5250 },
+    { type: 'tree-gold', s: 5650 }, { type: 'planter-pink', s: 5950 },
+    { type: 'bench', s: 6200 },
   ],
   spots: [
     { id: 'canal-fish-feed', kind: 'fishFeed', planet: 'ichichome', s: arcX(-6, 19),
@@ -719,12 +721,15 @@ const PLANET_NORTH_BANK = {
   id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth',
   left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
   houses: [],
+  // Planet-native placement (§23): quiet nature/canal mood — sparse
+  // props over the full circumference. Fixed points: tape s=1152 (zone
+  // kept clear), north-sign s=1248, arrival at the tape.
   props: [
-    { type: 'tree-gold', s: arcX(9, 13) }, { type: 'tree', s: arcX(9, 16) },
-    { type: 'bench', s: arcX(9, 15) }, { type: 'lamp', s: arcX(9, 19) },
-    { type: 'flowers', s: arcX(9, 10) }, { type: 'flowers', s: arcX(9, 14) },
-    { type: 'flowers', s: arcX(9, 17) },
-    { type: 'planter-pink', s: arcX(9, 231 / 16) }, { type: 'shrub-bed', s: arcX(9, 271 / 16) },
+    { type: 'tree', s: 500 }, { type: 'flowers', s: 900 },
+    { type: 'bench', s: 1500 }, { type: 'tree-gold', s: 1850 },
+    { type: 'shrub-bed', s: 2400 }, { type: 'lamp', s: 3100 },
+    { type: 'tree', s: 3900 }, { type: 'flowers', s: 4700 },
+    { type: 'tree-gold', s: 5500 }, { type: 'planter-pink', s: 6050 },
   ],
   spots: [],
   residents: [
@@ -1817,7 +1822,7 @@ const runFieldAction = makeFieldRunner();
 function currentTarget() {
   if (state.map === 'street') {
     const cands = [
-      ...DOOR_TARGETS.filter(d => d.planet === state.planet),
+      // No door targets outdoors: interiors are frozen (see buildStreet).
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
       ...TAPES.filter(t => t.planet === state.planet),
@@ -2525,16 +2530,14 @@ const EPARTS = {
 };
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 
-function terrainH(th) {
-  return 26 * Math.sin(3 * th + 1.7) + 15 * Math.sin(7 * th + 0.4) + 7 * Math.sin(13 * th + 4.1);
-}
-
-function terrainH(th) {
-  return 26 * Math.sin(3 * th + 1.7) + 15 * Math.sin(7 * th + 0.4) + 7 * Math.sin(13 * th + 4.1);
-}
-function terrainSlope(th, R) {
-  return (78 * Math.cos(3 * th + 1.7) + 105 * Math.cos(7 * th + 0.4) + 91 * Math.cos(13 * th + 4.1)) / R;
-}
+// TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
+// every situation, only rotates in place — the Earth doesn't wobble
+// because I walk on it." The world transform is PURE ROTATION about a
+// FIXED centre: no bob, no vertical shift, no sinking, no slope lift,
+// ever. (terrainH/terrainSlope used to bob the whole world by the
+// terrain height at the player — while walking, the planet visibly sank
+// into the floor. Both functions are deleted; nothing may reintroduce
+// a position term into the world transform.)
 const ACTOR_TEX = Object.freeze({ guide: 'npc-eraser', sign: 'signpost' });
 const ACTOR_TINT = Object.freeze({});
 
@@ -2578,7 +2581,8 @@ class Game extends Phaser.Scene {
     this.makeSky();
     // World container: the disc AND every field entity live in ONE
     // container that carries the single world transform (position =
-    // disc centre incl. the shared terrain bob, rotation = -phiD).
+    // the FIXED disc centre, rotation = -phiD — pure rotation only,
+    // §23 user law).
     // Entities are placed once in container space by arc/radius, so
     // they are glued to the rim under the IDENTICAL transform as the
     // disc — rotation can never desync them. (The old code recomputed
@@ -2650,8 +2654,7 @@ class Game extends Phaser.Scene {
         // debug/test helper: every field target of the current location with its zone
         if (state.map === 'street') {
           const P = PLANET_BY_ID[state.planet];
-          return [...DOOR_TARGETS.filter(d => d.planet === state.planet),
-            ...residents.filter(n => n.planet === state.planet),
+          return [...residents.filter(n => n.planet === state.planet),
             ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet)]
             .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
         }
@@ -2876,17 +2879,17 @@ class Game extends Phaser.Scene {
   // Surface radius at an arc position: the disc is a rigid circle, so
   // footing is exactly BASE_R everywhere. Terrain undulation can no
   // longer be applied per entity (that is what made them float — see
-  // the world-container note in create()); it survives only as the
-  // shared disc bob inside polar()/the container transform, which
-  // moves the rim, the entities and the hero together.
+  // the world-container note in create()); and the shared bob it later
+  // became was REMOVED in §23 (user law: the planet only rotates in
+  // place — the centre is fixed, nothing bobs).
   rAt(sPx) { return BASE_R; }
   // Game-space point on the surface at arc position sPx. This is THE
   // world transform — mathematically identical to the world
-  // container's (same centre incl. terrain bob, same rotation -phiD) —
+  // container's (same FIXED centre, same rotation -phiD) —
   // kept for screen-space consumers: battle foe, anchors, fish splash.
   polar(sPx, rPx) {
     const dx = sPx / BASE_R - this.phiD;
-    const cy = AY + 2 + BASE_R + this.camLift - terrainH((this.rs ?? state.s) / BASE_R);
+    const cy = AY + 2 + BASE_R;   // FIXED centre (§23): rotation only
     return { x: AX + rPx * Math.sin(dx), y: cy - rPx * Math.cos(dx) };
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
@@ -2916,9 +2919,12 @@ class Game extends Phaser.Scene {
       this.streetObjs.push(o);
       return o;
     };
+    // Interiors frozen (user decision 2026-12-09): buildings are NOT
+    // rendered on the field at all, so nobody can enter them. The
+    // room / shop / housing code stays intact but unreachable. Only
+    // the standalone signpost props that stood by the lots remain,
+    // as ordinary street furniture.
     planet.houses.forEach(h => {
-      const spr = this.add.image(0, 0, h.id === 'aoi' ? 'shop' : 'house').setOrigin(0.5, 1);
-      addObj(spr, h.s, 'house', { house: h });
       if (h.signpost) {
         const sg = this.add.image(0, 0, 'signpost').setOrigin(0.5, 1);
         addObj(sg, h.s + 235, 'sign-prop');
@@ -3094,31 +3100,26 @@ class Game extends Phaser.Scene {
     if (Math.abs(stepA) > maxStep) stepA = Math.sign(stepA) * maxStep;
     this.phiD += stepA;
     this.phi = this.phiD;
-    const slope = terrainSlope(this.rs / BASE_R, BASE_R);
-    const liftT = Phaser.Math.Clamp(-slope * 80, -8, 9);
-    this.camLift += (liftT - this.camLift) * (1 - Math.exp(-4 * dt));
-    this.camLift = Math.round(this.camLift);
     // Texel snap: quantize the world rotation to whole game px of arc.
     this.phiPxQ = Math.round(this.phiD * BASE_R);
     this.phiD = this.phiPxQ / BASE_R;
-    // Disc: glued under the hero, rotating with the world.
-    // The world container carries the single world transform: centre =
-    // disc centre (terrain bob at the hero + cam lift), rotation =
-    // -phiD. Disc and entities are children placed in container space,
-    // so nothing here needs per-frame repositioning any more.
-    this.worldC.setPosition(AX, AY + 2 + BASE_R + this.camLift - terrainH(this.rs / BASE_R));
+    // THE PLANET ONLY ROTATES IN PLACE (§23, user law): the world
+    // transform is pure rotation about the FIXED centre
+    // (AX, AY + 2 + BASE_R). The position is a constant — no bob, no
+    // lift, no sinking, for any reason. Only the angle (-phiD) changes.
+    this.worldC.setPosition(AX, AY + 2 + BASE_R);
     this.worldC.setRotation(-this.phiD);
-    // Front layers (§20): identical transform + FRONT_DY, set in the
-    // same place so the front rim band stays glued to the same bob/lift
-    // as the back rim. Ring child rotations make the totals 0.9x (back,
-    // set here on the worldC child) and 1.1x (front) of phiD.
+    // Front layers (§20): identical fixed-centre transform + FRONT_DY.
+    // Ring child rotations make the totals 0.9x (back, set here on the
+    // worldC child) and 1.1x (front) of phiD.
     this.decorBack.setRotation(this.phaseB + 0.1 * this.phiD);
-    this.frontC.setPosition(AX, AY + 2 + BASE_R + FRONT_DY + this.camLift - terrainH(this.rs / BASE_R));
+    this.frontC.setPosition(AX, AY + 2 + BASE_R + FRONT_DY);
     this.frontC.setRotation(-this.phiD);
     this.decorFront.setRotation(this.phaseF - 0.1 * this.phiD);
-    // Hero.
+    // Hero: feet stay on the fixed feet line (AY + 2) — only the
+    // in-buffer horizontal offset moves.
     let hx = AX + Math.round(this.rs - this.phiPxQ);
-    let hy = AY + 2 - terrainH(this.rs / BASE_R) + this.camLift;
+    let hy = AY + 2;
     if (this.travelAnim) {
       const a = this.travelAnim;
       a.t += dt / 0.95;
