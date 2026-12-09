@@ -37,23 +37,34 @@ const PARTS = {
 };
 const CK = 0.21; // character scale (crop units -> screen via container scale)
 
+// terrain undulation: planet-local surface height, periodic in theta (gentle hills on the rim band)
+function terrainH(th) {
+  return 20 * Math.sin(3 * th + 1.7) + 12 * Math.sin(7 * th + 0.4) + 6 * Math.sin(13 * th + 4.1);
+}
+function terrainSlope(th, R) { // dh/ds at angle th
+  return (60 * Math.cos(3 * th + 1.7) + 84 * Math.cos(7 * th + 0.4) + 78 * Math.cos(13 * th + 4.1)) / R;
+}
+
 class Game extends Phaser.Scene {
   constructor() { super('game'); }
 
   preload() {
     const A = 'assets/';
-    ['house', 'shop', 'signpost', 'monster', 'npc-eraser', 'disc-drawer', 'disc-mint', 'sky', 'tape'].forEach(k => this.load.image(k, A + k + '.png'));
+    ['house', 'shop', 'signpost', 'monster', 'npc-eraser', 'disc-drawer', 'disc-mint', 'sky', 'tape', 'far'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
   }
 
   create() {
     this.drawPaper();
+    this.makeSkyFx();
     this.world = this.add.container(0, 0);
     this.makeChar();
+    this.makeParticles();
     this.makeHud();
     this.makeDialogue();
     this.makeButtons();
     this.state = 'play';
+    this.vel = 0; this.stepAcc = 0; this.skidCd = 0; this.camLift = 0; this.lean = 0;
     this.inputState = { dir: 0 };
     this.bindKeys();
     this.loadPlanet('drawer', PLANETS.drawer.spawn);
@@ -68,7 +79,42 @@ class Game extends Phaser.Scene {
   }
 
   drawPaper() {
-    this.add.image(0, 0, 'sky').setOrigin(0, 0).setDisplaySize(W, H);
+    this.add.image(0, 0, 'sky').setOrigin(0, 0).setDisplaySize(W, H).setDepth(-3);
+  }
+
+  // parallax sky layer + next-planet silhouette (presentation only)
+  makeSkyFx() {
+    this.farA = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
+    this.farB = this.add.image(0, 26, 'far').setOrigin(0, 0).setDepth(-2);
+    this.farW = this.farA.width;
+    this.nextDisc = this.add.image(AX, 92, 'disc-mint').setDepth(-1).setAlpha(0).setScale(0.1).setTint(0x93a3b8);
+  }
+
+  updateSkyFx(t) {
+    const span = this.farW;
+    let off = (-(this.phiD * this.P.R) * 0.045 - t * 0.004) % span;
+    if (off > 0) off -= span;
+    this.farA.setX(off); this.farB.setX(off + span);
+    const tape = this.tapeObjs && this.tapeObjs[0];
+    if (tape && this.nextDisc) {
+      const C = Math.PI * 2 * this.P.R;
+      let d = (tape.s - this.s) % C;
+      if (d > C / 2) d -= C; else if (d < -C / 2) d += C;
+      const prox = Phaser.Math.Clamp(1 - Math.abs(d) / 1700, 0, 1);
+      const targetA = prox * 0.5;
+      this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
+      this.nextDisc.setPosition(Phaser.Math.Clamp(AX + d * 0.5, 100, W - 100), 92 + 8 * Math.sin(t / 900));
+      this.nextDisc.setScale(0.07 + prox * 0.07);
+    }
+  }
+
+  // footstep paper-scrap / dust particles (presentation only)
+  makeParticles() {
+    const pg = this.add.graphics();
+    pg.fillStyle(0xfff6da, 1); pg.fillRect(0, 0, 7, 4); pg.generateTexture('scrap', 7, 4); pg.clear();
+    pg.fillStyle(0xe9ddc2, 1); pg.fillCircle(4, 4, 4); pg.generateTexture('dust', 8, 8); pg.destroy();
+    this.scrap = this.add.particles(0, 0, 'scrap', { speed: { min: 14, max: 58 }, angle: { min: 195, max: 345 }, scale: { start: 1, end: 0.35 }, alpha: { start: 0.95, end: 0 }, lifespan: { min: 280, max: 640 }, gravityY: 70, emitting: false }).setDepth(3);
+    this.dust = this.add.particles(0, 0, 'dust', { speed: { min: 8, max: 32 }, angle: { min: 170, max: 370 }, scale: { start: 1, end: 2 }, alpha: { start: 0.5, end: 0 }, lifespan: { min: 300, max: 620 }, gravityY: -12, emitting: false }).setDepth(3);
   }
 
   // ---------- planet ----------
@@ -83,7 +129,7 @@ class Game extends Phaser.Scene {
     P.props.forEach(p => {
       const spr = this.add.image(0, 0, p.key).setOrigin(0.5, 1);
       spr.setScale(p.w / spr.width);
-      this.placeOnSurface(spr, p.s / R, R);
+      this.placeOnSurface(spr, p.s, 6);
       this.world.add(spr); this.propObjs.push(spr);
     });
     this.npcObjs = P.npcs.map(n => {
@@ -105,22 +151,25 @@ class Game extends Phaser.Scene {
     this.tapeObjs = P.tapes.map(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       spr.setScale(560 / spr.height);
-      this.placeOnSurface(spr, t.s / R, R - 2);
+      this.placeOnSurface(spr, t.s, 4);
       this.world.add(spr);
       return { ...t, spr };
     });
     this.s = spawnS; this.phi = spawnS / R; this.phiD = this.phi;
     this.planetText.setText(P.name);
+    const dest = P.tapes && P.tapes[0];
+    if (dest && this.nextDisc) this.nextDisc.setTexture(PLANETS[dest.to].disc);
     this.updateWorldTransform();
   }
 
-  placeOnSurface(spr, th, R) {
-    spr.setPosition(R * Math.sin(th), -R * Math.cos(th));
+  placeOnSurface(spr, s, sink = 0) {
+    const R = this.P.R, th = s / R, r = R + terrainH(th) - sink;
+    spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
     spr.setRotation(th);
   }
 
   updateWorldTransform() {
-    this.world.setPosition(AX, AY + this.P.R);
+    this.world.setPosition(AX, AY + this.P.R + (this.camLift || 0));
     this.world.setRotation(-this.phiD);
   }
 
@@ -145,7 +194,7 @@ class Game extends Phaser.Scene {
       P.footL.spr.setPosition(P.footL.bx + 15 * Math.sin(ph), P.footL.by - 10 * Math.max(0, Math.sin(ph)));
       P.footR.spr.setPosition(P.footR.bx + 15 * Math.sin(ph + Math.PI), P.footR.by - 10 * Math.max(0, Math.sin(ph + Math.PI)));
       P.body.spr.setPosition(P.body.bx, P.body.by - 4 * Math.abs(Math.sin(ph)));
-      P.body.spr.setRotation(0.038 * Math.sin(ph));
+      P.body.spr.setRotation(0.038 * Math.sin(ph) + (this.lean || 0));
       P.handL.spr.setPosition(P.handL.bx - 11 * Math.sin(ph), P.handL.by + 2.5 * Math.sin(2 * ph));
       P.handL.spr.setRotation(0.12 * Math.sin(ph));
       P.handR.spr.setPosition(P.handR.bx + 11 * Math.sin(ph), P.handR.by + 2.5 * Math.sin(2 * ph + Math.PI));
@@ -155,7 +204,7 @@ class Game extends Phaser.Scene {
       P.footL.spr.setPosition(P.footL.bx, P.footL.by);
       P.footR.spr.setPosition(P.footR.bx, P.footR.by);
       P.body.spr.setPosition(P.body.bx, P.body.by + 3.5 * Math.sin(ph));
-      P.body.spr.setRotation(0.01 * Math.sin(ph));
+      P.body.spr.setRotation(0.01 * Math.sin(ph) + (this.lean || 0) * 0.4);
       P.handL.spr.setPosition(P.handL.bx, P.handL.by + 3 * Math.sin(ph + 0.8));
       P.handL.spr.setRotation(0.09 * Math.sin(ph + 0.8));
       P.handR.spr.setPosition(P.handR.bx, P.handR.by + 3 * Math.sin(ph + 0.8 + Math.PI));
@@ -312,7 +361,7 @@ class Game extends Phaser.Scene {
         // travel animation: hero rides the tape in from the sky
         this.char.setPosition(AX + 260, 60);
         this.tweens.add({
-          targets: this.char, x: AX, y: AY + 2, duration: 950, ease: 'Quad.easeInOut',
+          targets: this.char, x: AX, y: AY + 2 - terrainH(PLANETS[toId].spawn / PLANETS[toId].R), duration: 950, ease: 'Quad.easeInOut',
           onComplete: () => {
             veil.clear(); lt.destroy();
             this.state = 'play';
@@ -332,35 +381,57 @@ class Game extends Phaser.Scene {
     if (this.keys && Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) this.onInteract();
     if (this.keys && Phaser.Input.Keyboard.JustDown(this.keys.UP)) this.onInteract();
 
-    const moving = this.state === 'play' && dir !== 0;
-    if (moving) {
-      const R = this.P.R;
-      this.s += dir * SPEED * dt;
+    const R = this.P.R;
+    const slope = terrainSlope(this.s / R, R);
+    const moveSign = dir !== 0 ? dir : (Math.sign(this.vel) || 1);
+    const slopeFactor = Phaser.Math.Clamp(1 - slope * moveSign * 2.0, 0.78, 1.3);
+    const target = this.state === 'play' && dir !== 0 ? dir * SPEED * slopeFactor : 0;
+    const rate = target !== 0 ? 1500 : 2100;
+    this.vel += Phaser.Math.Clamp(target - this.vel, -rate * dt, rate * dt);
+    if (target === 0 && Math.abs(this.vel) < 2) this.vel = 0;
+    const moving = Math.abs(this.vel) > 4;
+    if (this.state === 'play' && moving) {
+      if (dir !== 0 && Math.sign(dir) !== Math.sign(this.vel) && Math.abs(this.vel) > 95 && this.skidCd <= 0) {
+        this.dust.explode(9, this.char.x, this.char.y - 2);
+        this.scrap.explode(5, this.char.x, this.char.y - 2);
+        this.skidCd = 0.28;
+      }
+      this.s += this.vel * dt;
       this.walkPhase = this.s / 34;
-      const rawO = this.s - this.phi * R;
-      if (rawO > BUFFER) this.phi = (this.s - BUFFER) / R;
-      else if (rawO < -BUFFER) this.phi = (this.s + BUFFER) / R;
+      this.stepAcc += Math.abs(this.vel) * dt;
+      while (this.stepAcc > 30) {
+        this.stepAcc -= 30;
+        this.scrap.emitParticle(1, this.char.x + Phaser.Math.Between(-7, 7), this.char.y - 1);
+        if (Math.random() < 0.55) this.dust.emitParticle(1, this.char.x + Phaser.Math.Between(-6, 6), this.char.y - 1);
+      }
     }
-    // eased world rotation (capped angular speed, anti-dizziness)
+    this.skidCd = Math.max(0, this.skidCd - dt);
+    this.lean = Phaser.Math.Clamp(this.vel / SPEED, -1, 1) * 0.06;
+    // camera: look-ahead offset target (continuous buffer), eased + capped (anti-dizziness)
+    if (this.state === 'play') this.phi = (this.s - Phaser.Math.Clamp(this.vel * 0.42, -165, 165)) / R;
     const diff = this.phi - this.phiD;
     let step = diff * (1 - Math.exp(-7 * dt));
     const maxStep = 0.85 * dt;
     if (Math.abs(step) > maxStep) step = Math.sign(step) * maxStep;
     this.phiD += step;
+    const liftT = this.state === 'play' ? Phaser.Math.Clamp(-slope * 130, -10, 11) : 0;
+    this.camLift += (liftT - this.camLift) * (1 - Math.exp(-4 * dt));
     this.updateWorldTransform();
-    if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(AX + (this.s - this.phiD * this.P.R), AY + 2);
+    if (this.state !== 'travel' && this.state !== 'battle') this.char.setPosition(AX + (this.s - this.phiD * R), AY + 2 - terrainH(this.s / R) + this.camLift);
     this.rigUpdate(t, moving, dir);
+    this.updateSkyFx(t);
 
     // npc idle + prompt
     this.npcObjs.forEach(n => {
-      const rr = this.P.R + 3 * Math.sin(t / 480 + n.phase);
+      const rr = this.P.R + terrainH(n.s / this.P.R) + 3 * Math.sin(t / 480 + n.phase);
       n.spr.setPosition(rr * Math.sin(n.s / this.P.R), -rr * Math.cos(n.s / this.P.R));
       n.spr.setRotation(n.s / this.P.R);
       const inRange = Math.abs(n.s - this.s) < 170 && this.state === 'play';
       n.tag.setVisible(inRange);
       if (inRange) {
         const th = n.s / this.P.R;
-        n.tag.setPosition((this.P.R + n.spr.displayHeight + 26) * Math.sin(th), -(this.P.R + n.spr.displayHeight + 26) * Math.cos(th));
+        const tr = this.P.R + terrainH(th) + n.spr.displayHeight + 26;
+        n.tag.setPosition(tr * Math.sin(th), -tr * Math.cos(th));
         n.tag.setRotation(th);
       }
     });
@@ -372,14 +443,16 @@ class Game extends Phaser.Scene {
         if (Math.abs(m.s - m.home) > m.range) m.dir *= -1;
       }
       const th = m.s / this.P.R;
-      m.spr.setPosition(this.P.R * Math.sin(th), -this.P.R * Math.cos(th));
+      const rr = this.P.R + terrainH(th);
+      m.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
       m.spr.setRotation(th);
       m.spr.setScale((96 / m.spr.width) * (m.dir > 0 ? 1 : -1), 96 / m.spr.width);
       // old-game method: battle icon bubble over the monster's head when near; interact button starts the battle (no touch-to-battle)
       const inRange = this.state === 'play' && Math.abs(m.s - this.s) < 110;
       m.tag.setVisible(inRange);
       if (inRange) {
-        m.tag.setPosition((this.P.R + m.spr.displayHeight + 26) * Math.sin(th), -(this.P.R + m.spr.displayHeight + 26) * Math.cos(th));
+        const tr = this.P.R + terrainH(th) + m.spr.displayHeight + 26;
+        m.tag.setPosition(tr * Math.sin(th), -tr * Math.cos(th));
         m.tag.setRotation(th);
       }
     });
