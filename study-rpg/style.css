@@ -428,8 +428,17 @@ img.advance-cue {
   animation: guard-ripple 320ms ease-out both;
 }
 #defense-layer[data-view="quiz"] { background: #10151bd8; animation: guard-scrim 180ms ease-out both; }
-.guard-emblem { display: flex; align-items: center; gap: 8px; font-size: clamp(19px, 5.4vmin, 31px); color: var(--guard-light); text-shadow: 0 2px 0 #17394a; letter-spacing: .03em; }
-.guard-emblem .guard-shield { width: clamp(30px, 8vmin, 46px); height: auto; }
+/* §52: centred composition — big shield backdrop, title text centred
+   over it, larger type. Both children share one grid cell. */
+.guard-emblem { display: grid; place-items: center; margin: 0; font-size: clamp(31px, 8.8vmin, 50px); font-weight: 900; color: var(--guard-light); text-shadow: 0 2px 0 #17394a, 0 0 16px #0d2733; letter-spacing: .03em; }
+.guard-emblem > * { grid-area: 1 / 1; }
+.guard-emblem .guard-shield-big { width: clamp(220px, 68vmin, 280px); height: auto; display: block; }
+.guard-emblem span { transform: translateY(-4%); white-space: nowrap; }
+/* In the timed quiz the full 280px backdrop would crowd out the
+   choices on short stages, so the same composition runs smaller —
+   still centred, still shield-backed, still unmistakable. */
+#defense-layer[data-view="quiz"] .guard-shield-big { width: clamp(150px, 44vmin, 190px); }
+#defense-layer[data-view="quiz"] .guard-emblem { font-size: clamp(26px, 7.4vmin, 40px); }
 #defense-layer[data-view="intro"] .guard-emblem { animation: guard-arrive 240ms cubic-bezier(.12, .85, .35, 1) both; }
 .defense-quiz { width: min(100%, 448px); min-width: 0; max-height: 100%; overflow-y: auto; display: grid; gap: clamp(4px, 1.05dvh, 9px); }
 .guard-time { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }

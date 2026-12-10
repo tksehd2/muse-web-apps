@@ -1406,8 +1406,12 @@ function choices(quiz, command) {
     `<button type="button" class="choice" data-cmd="${command}" data-arg="${i}">${html(answer)}</button>`).join('')}</div>`;
 }
 
+// §52 (user order): the guard-chance title is a composition — BIG
+// shield backdrop (assets/guard-shield-big.png, model-drawn at 2x of
+// its ~280px display size) with the text centred OVER it, larger.
+// The old 46px icon-shield was far too small to read as a backdrop.
 const guardTitle = (id = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
-  ${uiPicture('shield', 'guard-shield')}<span>ガードチャンス！</span></h2>`;
+  <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span>ガードチャンス！</span></h2>`;
 
 function skillButton(skill, command, arg, detail, weak = false, disabled = false) {
   if (!skill) return command === 'slot'
@@ -1417,7 +1421,7 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
   const element = ELEMENTS[elementId];
   return `<button type="button" class="skill" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
-    <small>${icon('element', elementId, element.label)}${html(detail)}${weak ? ' <em>よわて ×1.5</em>' : ''}</small>
+    <small>${icon('element', elementId, element.label)}${html(detail)}</small>
   </button>`;
 }
 
@@ -2287,14 +2291,17 @@ async function submitAttack(index) {
   bridge.arena.showSkillIcon(skill.id);
   if (skill.kind === 'heal') {
     const { amount, critical, gearBonus } = healingFor(skill, state);
-    lockedBattle('自分のターン', `正解！ ${skill.name}！${critical ? ' クリティカル ×1.5！' : ''}${gearBonus ? ' そうびで かいふくアップ！' : ''}`);
+    // §52: no word callout for the crit — the arena shows it (burst).
+    lockedBattle('自分のターン', `正解！ ${skill.name}！${gearBonus ? ' そうびで かいふくアップ！' : ''}`);
     await bridge.arena.heal(amount, critical, gearBonus);
     state.hp += amount;
   } else {
-    const { weak, critical, multiplier, damage, instant, gearBonus, braced } = playerHitFor(skill, battle, state);
-    const bonus = [weak ? 'よわて' : '', critical ? 'クリティカル' : ''].filter(Boolean).join(' ＋ ');
+    const { weak, critical, damage, instant, gearBonus, braced } = playerHitFor(skill, battle, state);
+    // §52: the よわて/クリティカル word annotation is REMOVED — shake,
+    // glam particles and the floater's colour carry the crit/weak now.
+    // (Result flow and the other notes stay untouched per user order.)
     lockedBattle('自分のターン', instant ? 'そうびの わざで いちげき！' :
-      `正解！ ${skill.name}！${bonus ? ` ${bonus} ×${multiplier}！` : ''}${gearBonus ? ' そうびで ダメージアップ！' : ''}${braced ? ' あいてが もちこたえた！' : ''}`);
+      `正解！ ${skill.name}！${gearBonus ? ' そうびで ダメージアップ！' : ''}${braced ? ' あいてが もちこたえた！' : ''}`);
     await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant });
     battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
     bridge.arena.showEnemyHp(battle.hp);
@@ -3999,6 +4006,21 @@ class Game extends Phaser.Scene {
     if (this.fxTrailSpark) { this.fxTrailSpark.stop(); this.fxTrailSpark.stopFollow(); }
     orb.destroy();
   }
+  // §52: the glam layer over a crit/weak impact — deliberately bigger
+  // than burstAt's capped star count. Crit = gold; weakness = the
+  // striking subject's element colour, as an explosion (stars + ring).
+  glamBurstAt(x, y, style, critical) {
+    if (critical) {
+      if (this.fxStar) { this.fxStar.setParticleTint(0xffd34d); this.fxStar.explode(24, x, y); }
+      if (this.fxRing) { this.fxRing.setParticleTint(0xffd34d); this.fxRing.explode(12, x, y); }
+      if (this.fxSpark) { this.fxSpark.setParticleTint(0xffe066); this.fxSpark.explode(16, x, y); }
+    } else {
+      const tint = { math: 0xff9267, english: 0x70c8fc, japanese: 0xa5e487 }[style] ?? 0xa8fff4;
+      if (this.fxStar) { this.fxStar.setParticleTint(tint); this.fxStar.explode(20, x, y); }
+      if (this.fxRing) { this.fxRing.setParticleTint(tint); this.fxRing.explode(16, x, y); }
+      if (this.fxSpark) { this.fxSpark.setParticleTint(0xffffff); this.fxSpark.explode(10, x, y); }
+    }
+  }
   foePoint() { const f = this.foeScreen(); return { x: f.x, y: f.y - 60 }; }   // §49: aim height scales with the foe (80 × 0.75 at the 180×87 size)
   heroPoint() { const h = this.heroScreen(); return { x: h.x, y: h.y - 95 }; }
 
@@ -4041,7 +4063,16 @@ class Game extends Phaser.Scene {
     if (fromEnemy && quake && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.cameras.main.shake(155, quake, true);
     }
+    // §52 (user order): critical & weakness hits are FELT, not read —
+    // screen shake + a glamorous burst at impact (crit = gold stars,
+    // weakness = element-coloured explosion), on top of the normal
+    // burst. The matching word callouts are removed from the notes.
+    const glam = critical || weak;
+    if (glam && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.cameras.main.shake(critical ? 230 : 180, critical ? 0.012 : 0.008, true);
+    }
     this.burstAt(toPt.x, toPt.y, style, major ? 35 : weak ? 27 : 18);
+    if (glam) this.glamBurstAt(toPt.x, toPt.y, style, critical);
     await wait(major ? 104 : weak ? 78 : 56);
     const recoil = (major ? 9 : weak ? 7 : 5) * (fromEnemy ? -1 : 1);
     if (fromEnemy) {
@@ -4118,10 +4149,21 @@ class Game extends Phaser.Scene {
     await wait(220);
   }
   a_cueGuard() {
+    // §52: particles, not the old fx-barrier sprite shimmer — a small
+    // shield-blue spark puff over the hero as the guard cue.
     const h = this.heroPoint();
-    const shimmer = this.add.image(h.x, h.y, 'fx-barrier').setDepth(41).setAlpha(0.35);
-    this.tw({ targets: shimmer, alpha: 0, duration: 380 }).then(() => shimmer.destroy());
+    if (this.fxSpark) {
+      this.fxSpark.setParticleTint(0x9be8f5);
+      this.fxSpark.explode(10, h.x, h.y);
+    }
     return Promise.resolve();
+  }
+  // §52 guard success = a shield-blue particle RING + burst around
+  // the hero (replaces the fx-barrier sprite pop in a_guard).
+  guardRingFx(x, y) {
+    if (this.fxRing) { this.fxRing.setParticleTint(0x9be8f5); this.fxRing.explode(18, x, y); }
+    if (this.fxStar) { this.fxStar.setParticleTint(0xa8fff4); this.fxStar.explode(14, x, y); }
+    if (this.fxSpark) { this.fxSpark.setParticleTint(0xbdf7ff); this.fxSpark.explode(12, x, y); }
   }
   async a_guardLabel(success) {
     const h = this.heroScreen();
@@ -4137,8 +4179,9 @@ class Game extends Phaser.Scene {
     const caption = this.a_guardLabel(true);
     const hp0 = this.heroPoint();
     const radius = 34;
-    const barrier = this.add.image(hp0.x, hp0.y, 'fx-barrier').setDepth(43).setAlpha(0.4);
-    await this.tw({ targets: barrier, alpha: 0.86, duration: 145, ease: 'Cubic.easeOut' });
+    // §52: the fx-barrier sprite pop is gone — a brief beat, then the
+    // success is celebrated with particles (guardRingFx) instead.
+    await wait(145);
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
     const fp = this.foePoint();
@@ -4149,13 +4192,10 @@ class Game extends Phaser.Scene {
     await this.projectileFx(fp, impact, incoming.style || 'hit', true, incoming.projectile,
       { s0: this.battleMode.sPx, s1: this.battleMode.heroS + 46 });
     this.burstAt(impact.x, impact.y, 'guard', 28);
+    this.guardRingFx(hp0.x, hp0.y);
     this.bFloat(hp0.x, hp0.y - 20, '0', '#b7f9eb');
     onBlock();
-    await Promise.all([
-      this.tw({ targets: barrier, alpha: 0, duration: 460, ease: 'Quad.easeOut' }),
-      caption,
-    ]);
-    barrier.destroy();
+    await caption;
     this.battleMode.acting = false;
   }
   async a_heal(amount, critical = false, gearBonus = 0) {
