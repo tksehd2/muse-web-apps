@@ -3002,6 +3002,18 @@ const EPARTS = {
   footL: { key: 'efootL', x: -18.3, y: -9.5,  ox: 0.5, oy: 0.5 },
   footR: { key: 'efootR', x: 18.9, y: -10.8,  ox: 0.5, oy: 0.5 },
 };
+// ARM LINES (§71, user order): shoulder points in body space —
+// |x| out from the body's bottom-centre origin toward each side,
+// y up from that origin — placed INSIDE the silhouette (the lines
+// render under the body, so the shoulder end is covered) and a few
+// px above the hands' rest line. Colour/weight match the eraser's
+// leg stems (sampled from part-eraser-footL/R: ~2px, near-black
+// ~(24,23,22) core).
+const SHOULDER = {
+  pencil: { x: 20, y: -74 },
+  eraser: { x: 27, y: -47 },
+};
+const ARM_LINE = { width: 2.5, color: 0x181716 };
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 // Equip visuals (§54, user order): family-level art (grades share the
 // family look), generated via the icon pipeline and normalized to
@@ -3124,7 +3136,7 @@ class Game extends Phaser.Scene {
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
     this.faceSign = state.facing === 'left' ? -1 : 1;
-    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.armVariant = false; this.charFx = { dx: 0, dy: 0 };
+    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
@@ -3344,10 +3356,11 @@ class Game extends Phaser.Scene {
     // all the front HAND at the grip — draws over it.
     this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
     this.char.add(this.equipWeaponSpr);
-    // ARM VARIANT (§70, comparison probe — NOT shipped): a Graphics
-    // segment drawn shoulder→front hand during the attack swing,
-    // only when this.armVariant is enabled. Sits under the parts, so
-    // the body covers the shoulder end and the hand covers the wrist.
+    // ARMS (§71, user order): single thin lines shoulder→hand for
+    // BOTH hands, always present like the legs. One Graphics object
+    // added here — before the parts — so the lines render UNDER the
+    // body (bringToTop below) and UNDER the hands; redrawn per frame
+    // at the end of rigUpdate. (The §70 thick-segment probe is gone.)
     this.armGfx = this.add.graphics();
     this.char.add(this.armGfx);
     this.parts = {};
@@ -3416,7 +3429,7 @@ class Game extends Phaser.Scene {
     const P = this.parts;
     if (!P) return;
     const F = this.faceSign;
-    if (this.armGfx) this.armGfx.clear();   // §70: redrawn below only in the arm-variant attack
+    if (this.armGfx) this.armGfx.clear();   // §71: arm lines redrawn at the end of rigUpdate
     if (moving) {
       const ph = this.walkPhase;
       P.footL.spr.setPosition((P.footL.bx + 3.2 * Math.sin(ph)) * F, P.footL.by - 2.1 * Math.max(0, Math.sin(ph)));
@@ -3437,6 +3450,20 @@ class Game extends Phaser.Scene {
       P.handL.spr.setRotation(0.09 * Math.sin(ph + 0.8) * F);
       P.handR.spr.setPosition(P.handR.bx * F, P.handR.by + 0.6 * Math.sin(ph + 0.8 + Math.PI));
       P.handR.spr.setRotation(-0.09 * Math.sin(ph + 0.8) * F);
+    }
+    // FEET DIRECTION (§72, user order): while MOVING, BOTH feet
+    // point in the travel direction — moving right reads "ㄴㄴ"
+    // (stalk at the back, toe forward), moving left mirrored.
+    // Enforced here, per frame, so it holds in every context
+    // (street / room / battle approach) and not only on facing
+    // changes. footL's toe is native-LEFT and footR's native-RIGHT
+    // (front-view pair, §68), so footL flips opposite to footR.
+    // Idle keeps the §68 applyFacing stance (this block is
+    // moving-only). Pencil feet are symmetric ovals — no toe
+    // direction — so they are deliberately not touched.
+    if (moving && state.appearance === 'eraser') {
+      P.footL.spr.setFlipX(F > 0);
+      P.footR.spr.setFlipX(F < 0);
     }
     // §65 ATTACK SWING (user: the old motion was "somehow weird"):
     // the old swing only SPUN the hand sprite around its own centre
@@ -3477,17 +3504,6 @@ class Game extends Phaser.Scene {
         hand.spr.setPosition((ax + r * Math.cos(A)) * F, ay + r * Math.sin(A));
         hand.spr.setRotation(A * F);
         P.body.spr.setRotation(P.body.spr.rotation + lean * F);
-        // §70 ARM VARIANT (flag-gated, ships OFF): a simple doodle
-        // arm segment — crayon stroke ≈ hand width — connecting the
-        // shoulder anchor to the front hand for the whole swing.
-        if (this.armVariant && this.armGfx) {
-          const g = this.armGfx;
-          g.lineStyle(13, 0x3d2b1a, 1);
-          g.beginPath();
-          g.moveTo(ax * F, ay);
-          g.lineTo(hand.spr.x, hand.spr.y);
-          g.strokePath();
-        }
       }
     } else this.armAngle = 0;
     // Worn items (§54) ride the rig every frame: the weapon copies the
@@ -3519,6 +3535,27 @@ class Game extends Phaser.Scene {
       H.setFlipX(F < 0);
       const o = HAT_ORIGIN[this.equipHatFam];
       H.setOrigin(o[0], o[1]);
+    }
+    // ARM LINES (§71, user order — correction of §70): BOTH arms,
+    // ALL states (idle / walk / attack), drawn as one thin stroke
+    // apiece, leg-stem style. Shoulder end: the per-hero SHOULDER
+    // offset rotated with the body sprite around its origin, so it
+    // follows body position and tilt exactly; hand end: each hand's
+    // centre, read AFTER all positioning above (sway, bob, and the
+    // §65 swing orbit) — so the lines stay connected at both ends
+    // in every frame. armGfx sits under body + hands (see makeChar).
+    if (this.armGfx) {
+      const b = P.body.spr, sh = SHOULDER[state.appearance] ?? SHOULDER.pencil;
+      const cos = Math.cos(b.rotation), sin = Math.sin(b.rotation);
+      const g = this.armGfx;
+      g.lineStyle(ARM_LINE.width, ARM_LINE.color, 1);
+      for (const [part, side] of [[P.handL, -1], [P.handR, 1]]) {
+        const ox = sh.x * side * F, oy = sh.y;
+        g.beginPath();
+        g.moveTo(b.x + ox * cos - oy * sin, b.y + ox * sin + oy * cos);
+        g.lineTo(part.spr.x, part.spr.y);
+        g.strokePath();
+      }
     }
   }
 
