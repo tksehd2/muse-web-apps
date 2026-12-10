@@ -1703,7 +1703,8 @@ function makePanels() {
       // §58 (user order): NO status chips row (レベル / 経験値 /
       // ゴールド — the toolbar already shows all three), NO save
       // notice line, and NO もどる button — the toolbar menu button
-      // morphs into the drawn ✕ and closes the menu (syncMenuButton).
+      // morphs into the drawn ✕ (syncMenuButton): ✕ here closes the
+      // menu; inside a submenu it steps back one level (menuBack).
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">探検メニュー</h2><div class="menu-top-actions">
           ${state.housing.items['magic-circle'] ? `<button type="button" class="action cosmetic-menu" data-cmd="cosmetics" aria-label="みため">${decorPicture(DECOR_BY_ID['magic-circle'])}</button>` : ''}
@@ -1715,8 +1716,8 @@ function makePanels() {
       </div>`;
     },
     loadout(state) {
-      // §58: no panel title, no もどる row — the toolbar ✕ closes
-      // the whole menu stack from inside any submenu.
+      // §58: no panel title, no もどる row — the toolbar ✕ steps
+      // back one menu level (menuBack).
       content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map((id, i) =>
         skillButton(SKILL_BY_ID[id], 'slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[id]?.subject]?.label ?? ''}`)).join('')}</div>`,
       `<span class="caption">入れかえる場所をえらぼう</span>`);
@@ -1817,14 +1818,14 @@ function makePanels() {
         return gearButton(item, 'pick-equipment', slot, `${label} ・ ${item?.name ?? 'なし'}`,
           item ? gearDescription(item) : 'えらんで そうびする');
       }).join('');
-      // §58: no panel title, no もどる row (toolbar ✕ closes).
+      // §58: no panel title, no もどる row (toolbar ✕ steps back).
       content.innerHTML = panel(null, `<div class="panel-body skills skill-library">${slots}</div>`);
     },
     pickEquipment(state, slot) {
       const items = GEAR.filter(item => item.slot === slot && hasGear(state, item.id)).map(item =>
         gearButton(item, 'equip-gear', item.id, item.name, gearDescription(item), state.equipped[slot] === item.id)).join('');
       const remove = gearButton(null, 'equip-gear', '', 'はずす', 'なにも つけない', !state.equipped[slot]);
-      // §58: no panel title, no もどる row (toolbar ✕ closes).
+      // §58: no panel title, no もどる row (toolbar ✕ steps back).
       content.innerHTML = panel(null,
         `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`);
     },
@@ -1842,12 +1843,12 @@ function makePanels() {
       const choices = DECOR.filter(item => item.cosmetic && housing.items[item.id]).map(item =>
         `<button type="button" class="skill decor-entry" data-cmd="wear-cosmetic" data-arg="${item.id}" aria-pressed="${housing.cosmetic === item.id}">
           ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${housing.cosmetic === item.id ? 'つけている' : 'あしもとの えんしゅつ'}</small></button>`).join('');
-      // §58: no もどる row (toolbar ✕ closes the menu stack).
+      // §58: no もどる row (toolbar ✕ steps back one level).
       content.innerHTML = panel('みため', `<div class="panel-body skills skill-library">${choices}
         ${button('はずす', 'wear-cosmetic', { disabled: !housing.cosmetic })}</div>`);
     },
     review(notes, page) {
-      // §58: no もどる in the footer — pagination stays, ✕ closes.
+      // §58: no もどる in the footer — pagination stays, ✕ steps back.
       content.innerHTML = panel('まちがいノート', noteBox(notes[page]), `${button('前', 'note-page', { arg: page - 1, disabled: page === 0 })}
         <span class="caption">${notes.length ? page + 1 : 0}/${notes.length}</span>
         ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}`);
@@ -1980,11 +1981,27 @@ const menuButton = document.querySelector('#open-menu');
 // (all shop phases dispatch it to enterWorld); reverts on close.
 // §59: the detail and post-purchase confirm phases are shop phases
 // too, so the ✕ closes the shop cleanly from mid-flow.
-// Menu close morph (§58, user order): the same morph while the MENU
-// or any of its submenus is open — the button shows the drawn ✕
-// with data-cmd 'close-menu', which closes the WHOLE menu stack
-// (every submenu's もどる row is deleted; there is no step-back).
+// Menu close morph (§58, user order; AMENDED 2026-12-10): the same
+// morph while the MENU or any of its submenus is open — the button
+// shows the drawn ✕ with data-cmd 'close-menu'. AMEND (user
+// correction): ✕ is BACK ONE LEVEL — inside a submenu it pops to
+// the previous menu screen; only at the menu top does it close the
+// menu entirely (menuBack, defined by the show* helpers below).
+// Every submenu's もどる row stays deleted.
 const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics'];
+// Stack-pop history of MENU_STACK phases: entering a submenu
+// pushes, revisiting an ancestor truncates (the programmatic
+// returns in equipGear/setSkill ride this), leaving the menu
+// phases clears. The §59 shop skill detour enters 'loadout' from
+// a shop phase, so its stack starts fresh at ['loadout'] and its
+// root ✕ still exits to the world — shop behaviour unchanged.
+let menuStack = [];
+const trackMenuStack = next => {
+  if (!MENU_STACK.includes(next)) { menuStack = []; return; }
+  const at = menuStack.indexOf(next);
+  if (at >= 0) menuStack.length = at + 1;
+  else menuStack.push(next);
+};
 const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
   const shop = phase === 'gear-shop' || phase === 'skill-shop' || phase === 'shop-detail' || phase === 'shop-confirm';
@@ -2001,6 +2018,7 @@ const setPhase = next => {
   }
   if (phase === 'world' && next !== 'world') stopHold();
   phase = next;
+  trackMenuStack(next);
   ui.game.dataset.phase = next;
   syncMenuButton();
 };
@@ -2592,6 +2610,20 @@ const showReview = () => {
   setPhase('review');
   ui.review(state.notes, page);
 };
+// AMEND (2026-12-10, user correction): the toolbar ✕ in the menu
+// stack is BACK ONE LEVEL — pop the navigation stack and render
+// the new top screen; at the root (menu top, or a parentless
+// detour entry) it closes out to the world.
+const menuBack = () => {
+  if (menuStack.length <= 1) { enterWorld(); return; }
+  menuStack.pop();
+  const top = menuStack[menuStack.length - 1];
+  if (top === 'menu') showMenu();
+  else if (top === 'loadout') showLoadout();
+  else if (top === 'equipment') showEquipment();
+  else if (top === 'review') showReview();
+  else if (top === 'cosmetics') { setPhase('cosmetics'); ui.cosmetics(state.housing); }
+};
 
 function setSkill(id) {
   if (!equipSkill(state, slot, id)) return;
@@ -2766,24 +2798,25 @@ const commands = {
   // from every step; the loadout detour keeps its menu ✕ (below).
   'shop-detail': { 'detail-buy': detailBuy, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
   'shop-confirm': { 'confirm-equip': confirmEquip, 'confirm-later': backToShopList, 'close-shop': () => enterWorld() },
-  // §58: no step-back commands in the menu stack anymore (the
-  // もどる buttons are deleted) — 'close-menu' (the morphed toolbar
-  // ✕) closes the whole stack to the world from any depth.
+  // AMEND (2026-12-10): 'close-menu' (the morphed toolbar ✕) is
+  // menuBack in every menu-stack phase — one step back inside the
+  // stack; only the menu top (stack root) closes to the world.
+  // (The もどる buttons stay deleted.)
   menu: {
-    'close-menu': () => enterWorld(),
+    'close-menu': menuBack,
     sound: () => { bridge.muted = state.muted = !state.muted; persist(); showMenu(); },
     loadout: showLoadout,
     equipment: showEquipment,
     cosmetics: () => { setPhase('cosmetics'); ui.cosmetics(state.housing); },
     review: () => { page = 0; showReview(); },
   },
-  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, 'close-menu': () => enterWorld() },
-  equipment: { 'pick-equipment': pickEquipment, 'close-menu': () => enterWorld() },
-  'pick-equipment': { 'equip-gear': equipGear, 'close-menu': () => enterWorld() },
+  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, 'close-menu': menuBack },
+  equipment: { 'pick-equipment': pickEquipment, 'close-menu': menuBack },
+  'pick-equipment': { 'equip-gear': equipGear, 'close-menu': menuBack },
   'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
-  cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': () => enterWorld() },
-  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, 'close-menu': () => enterWorld() },
-  review: { 'note-page': arg => { page = Number(arg); showReview(); }, 'close-menu': () => enterWorld() },
+  cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': menuBack },
+  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, 'close-menu': menuBack },
+  review: { 'note-page': arg => { page = Number(arg); showReview(); }, 'close-menu': menuBack },
   battle: { skill: chooseSkill },
   'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
   defense: { 'guard-answer': arg => submitGuard(Number(arg)), 'quiz-quit': cancelDefenseQuiz },
@@ -2854,9 +2887,10 @@ window.addEventListener('keydown', event => {
     if (phase === 'character-create') showTitle();
     else if (phase === 'attack-quiz') commands[phase]['cancel-quiz']();
     else if (phase === 'defense') cancelDefenseQuiz();
-    // §58: Escape mirrors the toolbar ✕ — anywhere in the menu
-    // stack it closes the whole stack to the world (no step-back).
-    else if (phase === 'talk' || MENU_STACK.includes(phase) || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm') enterWorld();
+    // Escape mirrors the toolbar ✕: talk/shop phases exit to the
+    // world; the menu stack pops one level (root closes).
+    else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm') enterWorld();
+    else if (MENU_STACK.includes(phase)) menuBack();
     else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'world') showMenu();
   }
@@ -3375,6 +3409,18 @@ class Game extends Phaser.Scene {
       // knot sits right = the back of a left-facing head), so hats
       // mirror the opposite way to the weapon: flip when facing RIGHT.
       H.setFlipX(F > 0);
+      // MIRROR FIX (user phone report, 2026-12-10): Phaser's flip
+      // pivots at the frame centre, so the seat point's content
+      // offset does NOT mirror with facing — the cap (origin x
+      // 0.605, content centre ~8.7px left of the seat) sat ~8px
+      // behind the head facing right (correct) but the same ~8px
+      // toward the FACE facing left (misplaced). Mirroring the
+      // origin x in the unflipped (left-facing) case makes the
+      // content offset the exact negative, so placement relative
+      // to the head is the mirror in both facings; the approved
+      // right-facing geometry is untouched.
+      const o = HAT_ORIGIN[this.equipHatFam];
+      H.setOrigin(F > 0 ? o[0] : 1 - o[0], o[1]);
     }
   }
 
@@ -4288,7 +4334,15 @@ class Game extends Phaser.Scene {
     if (fromEnemy && charged) this.clearFoeCue();
     bm.acting = fromEnemy;
     if (!fromEnemy) {
-      this.handBoost = -1.7;
+      // SWING SIGN (bug fix, user report 2026-12-10): Phaser rotation
+      // is clockwise-positive in screen space and the battle hero
+      // always faces RIGHT (faceSign forced to 1 in battle), so a
+      // forward chop toward the foe is POSITIVE — the hand/weapon
+      // sweep clockwise, tip arcing forward-down OUTSIDE the body's
+      // foe-side silhouette. The old -1.7 rotated the arm the other
+      // way, dragging the weapon across the hero's own body (he
+      // looked like he was hitting himself).
+      this.handBoost = 1.7;
       this.tweens.add({ targets: this, handBoost: 0, duration: 420, ease: 'Quad.easeOut' });
       const ring = this.add.image(fromPt.x, fromPt.y, style === 'english' ? 'fx-ripple' : 'fx-ring').setDepth(41).setAlpha(0.84);
       await this.tw({ targets: ring, alpha: 0, duration: 255, ease: 'Quad.easeIn' });
