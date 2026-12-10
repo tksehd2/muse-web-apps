@@ -1739,7 +1739,17 @@ function makePanels() {
           <button type="button" class="action sound-menu" data-cmd="sound" aria-label="${state.muted ? '音：切' : '音：入'}">${uiPicture(state.muted ? 'sound-off' : 'sound-on', 'sound-icon')}</button>
           </div></div>
         <div class="menu-actions">
-          ${button('わざの入れかえ', 'loadout')}${button('そうび', 'equipment')}${button('まちがいノート', 'review')}
+          ${button('わざの入れかえ', 'loadout')}${button('そうび', 'equipment')}${button('まちがいノート', 'review')}${button('デバッグメニューへ', 'debug')}
+        </div>
+      </div>`;
+    },
+    // §79 (user order): debug submenu — same list look as the menu
+    // top; the toolbar ✕ steps back one level (menuBack).
+    debugMenu() {
+      content.innerHTML = `<div class="ui town-menu">
+        <div class="panel-head"><h2 class="section-name">デバッグメニュー</h2></div>
+        <div class="menu-actions">
+          ${button('おかね +1000', 'debug-gold')}
         </div>
       </div>`;
     },
@@ -1761,17 +1771,18 @@ function makePanels() {
         skillButton(SKILL_BY_ID[cur], 'shop-slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[cur]?.subject]?.label ?? ''}`, false, !canEquipSkill(state, i, id))).join('')}</div>`,
       `<span class="caption">${html(skill?.name ?? '')}を セットする場所をえらぼう</span>`);
     },
-    pickSkill(state, slot, page) {
+    pickSkill(state, slot) {
       const owned = SKILLS.filter(skill => hasSkill(state, skill.id));
-      const list = owned.slice(page * 4, page * 4 + 4);
-      const last = Math.ceil(owned.length / 4) - 1;
-      // §58: skill-change flow — no title, no もどる (pagination stays).
-      content.innerHTML = panel(null, `<div class="panel-body skills skill-library">${list.map(skill => {
+      // §79 (user order): ONE scrolling list of every owned skill —
+      // pagination (前/次 + page indicator) is deleted. The list
+      // scrolls inside the panel zone (.panel-body.skills is
+      // overflow-y:auto, align-content:start — rows keep their size).
+      // §58 stands: no title, no もどる (toolbar ✕ steps back).
+      content.innerHTML = panel(null, `<div class="panel-body skills skill-library">${owned.map(skill => {
         const canEquip = canEquipSkill(state, slot, skill.id);
         const detail = !canEquip ? 'こうげきわざを のこそう' : state.loadout.includes(skill.id) ? 'セットずみ' : skillValue(skill);
         return skillButton(skill, 'equip', skill.id, detail, false, !canEquip);
-      }).join('')}</div>`, `${button('前', 'skill-page', { arg: page - 1, disabled: page === 0 })}
-      <span class="caption">${page + 1}/${last + 1}</span>${button('次', 'skill-page', { arg: page + 1, disabled: page === last })}`);
+      }).join('')}</div>`);
     },
     skillShop(state, subject) {
       // §59 (user order): tapping an item opens its DETAIL view —
@@ -2031,7 +2042,7 @@ const menuButton = document.querySelector('#open-menu');
 // the previous menu screen; only at the menu top does it close the
 // menu entirely (menuBack, defined by the show* helpers below).
 // Every submenu's もどる row stays deleted.
-const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics'];
+const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug'];
 // Stack-pop history of MENU_STACK phases: entering a submenu
 // pushes, revisiting an ancestor truncates (the programmatic
 // returns in equipGear/setSkill ride this), leaving the menu
@@ -2646,9 +2657,13 @@ const showLoadout = () => {
   setPhase('loadout');
   ui.loadout(state);
 };
-const showSkillPage = () => {
+const showSkillPicker = () => {
   setPhase('choose-skill');
-  ui.pickSkill(state, slot, page);
+  ui.pickSkill(state, slot);
+};
+const showDebug = () => {
+  setPhase('debug');
+  ui.debugMenu();
 };
 const showReview = () => {
   setPhase('review');
@@ -2666,6 +2681,7 @@ const menuBack = () => {
   else if (top === 'loadout') showLoadout();
   else if (top === 'equipment') showEquipment();
   else if (top === 'review') showReview();
+  else if (top === 'debug') showDebug();
   else if (top === 'cosmetics') { setPhase('cosmetics'); ui.cosmetics(state.housing); }
 };
 
@@ -2873,13 +2889,21 @@ const commands = {
     equipment: showEquipment,
     cosmetics: () => { setPhase('cosmetics'); ui.cosmetics(state.housing); },
     review: () => { page = 0; showReview(); },
+    debug: showDebug,
   },
-  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, 'close-menu': menuBack },
+  // §79 (user order): debug submenu — おかね +1000 adds the gold,
+  // persists (persist() re-runs ui.status, so the toolbar gold
+  // updates immediately), and stays in the submenu for repeats.
+  debug: {
+    'debug-gold': () => { state.gold += 1000; persist(); },
+    'close-menu': menuBack,
+  },
+  loadout: { slot: arg => { slot = Number(arg); showSkillPicker(); }, 'close-menu': menuBack },
   equipment: { 'pick-equipment': pickEquipment, 'close-menu': menuBack },
   'pick-equipment': { 'equip-gear': equipGear, 'close-menu': menuBack },
   'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
   cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': menuBack },
-  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, 'close-menu': menuBack },
+  'choose-skill': { equip: setSkill, 'close-menu': menuBack },
   review: { 'note-page': arg => { page = Number(arg); showReview(); }, 'close-menu': menuBack },
   battle: { skill: chooseSkill },
   'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
