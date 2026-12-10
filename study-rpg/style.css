@@ -221,14 +221,19 @@ p, h1, h2, h3 { margin: 0; }
   0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 9px 1px var(--accent); }
   50% { box-shadow: 0 0 0 2px var(--accent), 0 0 17px 5px var(--accent); }
 }
+/* §56 (user order): the star badge is vertically CENTRED on the
+   button's right side (was top-corner anchored). translateY(-50%)
+   is baked into the base transform AND every twinkle keyframe so
+   the animation never drops the centring. */
 .weak-badge {
-  position: absolute; top: 2px; right: 5px; width: 23px; height: 23px;
+  position: absolute; top: 50%; right: 5px; width: 23px; height: 23px;
+  transform: translateY(-50%);
   pointer-events: none; animation: weak-twinkle 1.15s ease-in-out infinite;
 }
 .weak-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
 @keyframes weak-twinkle {
-  0%, 100% { transform: scale(1) rotate(-8deg); }
-  50% { transform: scale(1.22) rotate(10deg); }
+  0%, 100% { transform: translateY(-50%) scale(1) rotate(-8deg); }
+  50% { transform: translateY(-50%) scale(1.22) rotate(10deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .skill.weak-skill, .weak-badge { animation: none; }
@@ -236,6 +241,11 @@ p, h1, h2, h3 { margin: 0; }
 }
 .skill .label { font-size: clamp(12px, 4vw, 18px); line-height: 1.18; }
 .skill small { color: var(--accent); font-size: 10px; line-height: 1.1; }
+/* §56 (user order): the power line — the いりょく / かいふく label
+   AND its number — renders BOLD wherever a skill button shows it
+   (battle select, equip library, skill shop). Gear cards keep
+   their regular-weight detail text. */
+.skill:not(.gear-card) small { font-weight: 700; }
 .skill:disabled { opacity: .5; cursor: default; }
 @keyframes panel-shake {
   0%, 100% { transform: translateX(0); }

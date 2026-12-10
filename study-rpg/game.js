@@ -1443,6 +1443,23 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
 
 const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${skill.value}`;
 
+// §56 (user order): in the BATTLE select the power number is the
+// REAL effective power against the current foe — computed through
+// the existing damage/heal path with the crit roll EXCLUDED (an rng
+// that never procs: the crit and instant-defeat rolls both come out
+// false), so weakness x1.5, gear bonuses and the foe's braced
+// charge are already inside the number and it equals the actual
+// non-crit hit. (Heal goes through healingFor likewise, so its
+// number is the amount that would really be healed, missing-HP cap
+// included.) Menu / shop lists keep the base skillValue above.
+const NO_PROC_RNG = () => 1;
+const battleSkillValue = (skill, battle, player) => {
+  const value = skill.kind === 'heal'
+    ? healingFor(skill, player, NO_PROC_RNG).amount
+    : playerHitFor(skill, battle, player, ENEMY_PATTERNS, NO_PROC_RNG).damage;
+  return `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${value}`;
+};
+
 function gearButton(item, command, arg, title, detail, disabled = false) {
   const color = item?.color.toString(16).padStart(6, '0') ?? '76978e';
   // §57 (user order): in the SHOP purchase list the WEAPON art leans
@@ -1778,7 +1795,7 @@ function makePanels() {
         ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}
         ${button('もどる', 'menu', { primary: true })}`);
     },
-    battle(state, foe) {
+    battle(state, battle) {
       // §50 (user order): NO header row in battle — the 「○○との
       // バトル」 title and the 「つぎは つよい こうげき」 hint are
       // deleted; the row collapses (panel(null) → .no-head). What the
@@ -1787,7 +1804,9 @@ function makePanels() {
       // converging particle cue (a_prepareFoe).
       content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map(id => {
         const skill = SKILL_BY_ID[id];
-        return skillButton(skill, 'skill', id, skill && skillValue(skill), skill && isWeakHit(skill, foe));
+        // §56: the battle select shows the REAL effective power
+        // (battleSkillValue), not the base value.
+        return skillButton(skill, 'skill', id, skill && battleSkillValue(skill, battle, state), skill && isWeakHit(skill, battle.foe));
       }).join('')}</div>`);
     },
     attackQuiz(skill, quiz) {
@@ -2263,7 +2282,7 @@ async function startBattle(foe) {
 
 function showBattle() {
   setPhase('battle');
-  ui.battle(state, battle.foe);
+  ui.battle(state, battle);
 }
 
 function cancelAttackQuiz() {
