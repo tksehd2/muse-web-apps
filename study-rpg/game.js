@@ -641,12 +641,25 @@ const arcX = (left, x) => (x - left + 0.5) * TILEPX;
 // planet "ends". (BASE_R is defined here, with the world model, because
 // bootResidents() runs during initial script evaluation, long before
 // the scene section; it used to sit there and would TDZ-throw here.)
-const BASE_R = 1024;                   // planet radius = disc texture radius (2048px file at scale 1)
+const BASE_R = 1024;                   // legacy fallback radius only
 // (FRONT_DY deleted in §25: this is an orthographic SIDE view, not
-// perspective — the front disc shares the EXACT centre/radius of the
-// back disc; front/back depth comes only from render order and the
-// front copy's random rotation phase offset.)
-const CIRC = 2 * Math.PI * BASE_R;     // ≈ 6434 world units — one full lap
+// perspective — the front layer shares the EXACT centre/radius of the
+// back layer; front/back depth comes only from render order and the
+// front copy's random phase offset.)
+// §34 (user-designed terrain): planet radius is a per-planet PARAMETER
+// (planet.R). The terrain is a UV-mapped ring MESH built from one
+// hand-drawn band texture — not a fixed-size disc image — so any radius
+// renders the same art at ~1:1 texel density. ACTIVE_R / CIRC track the
+// ACTIVE planet; every arc→angle conversion and wrap reads them, so
+// grounding, rotation rate (speed / R), tape placement and lap length
+// all follow from R automatically.
+let ACTIVE_R = 1012;
+let CIRC = 2 * Math.PI * ACTIVE_R;     // active planet's circumference — one full lap
+function setActivePlanet(planet) {
+  if (!planet) return;
+  ACTIVE_R = planet.R ?? BASE_R;
+  CIRC = 2 * Math.PI * ACTIVE_R;
+}
 const BUFFER_PX = 165;                 // camera deadzone half-width (arc px around the anchor): inside it only the hero moves, the world is still; past it the world rotates 1:1 with the player (§24)
 const wrapS = s => ((s % CIRC) + CIRC) % CIRC;
 // Shortest signed delta from b to a on the circle, in (-CIRC/2, CIRC/2].
@@ -666,7 +679,7 @@ const TAPES = Object.freeze([
 ]);
 
 const PLANET_ICHICHOME = {
-  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint',
+  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint', R: 1012,
   left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
   houses: [
     { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
@@ -716,7 +729,7 @@ const PLANET_ICHICHOME = {
 };
 
 const PLANET_NORTH_BANK = {
-  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth',
+  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth', R: 1500,
   left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
   houses: [],
   // Planet-native placement (§23): quiet nature/canal mood — sparse
@@ -908,6 +921,7 @@ function initRuntimePosition() {
     state.roomS = roomCellX(state.x);
     state.s = room ? room.house.doorS : arcFromTiles(PLANET_BY_ID.ichichome, 10);
   }
+  setActivePlanet(PLANET_BY_ID[state.planet]);
 }
 
 function syncSaveCoords() {
@@ -1721,6 +1735,7 @@ if (state.hp <= 0) {
 } else if (state.map !== 'street' && !roomFor(state.map)) {
   state.map = 'street';
   state.planet = 'ichichome';
+  setActivePlanet(PLANET_ICHICHOME);
   state.s = arcFromTiles(PLANET_BY_ID.ichichome, 10);
   state.hp = playerMaxHp(state);
 }
@@ -1779,6 +1794,7 @@ const fieldContext = {
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
     state.planet = target.toPlanet;
+    setActivePlanet(PLANET_BY_ID[target.toPlanet]);
     state.s = target.toS;
     state.map = 'street';
     state.facing = 'up';
@@ -2449,17 +2465,31 @@ window.addEventListener('keyup', event => {
 const VIEW_W = 1280, VIEW_H = 720;
 const AX = VIEW_W / 2;                 // hero anchor x
 const AY = VIEW_H - 64;                // hero anchor y (feet line)
-// Grounding calibration (§25, PIXEL-measured in headless Chromium):
-// the disc texture's VISIBLE ground line (grass surface + outline) is
-// at radius 1013.5, not BASE_R 1024 — everything placed at 1024 floated
-// ~10 world px above the visible line. SURFACE_R is the radius bases
-// are placed at: the visible line minus a 2px "planted" overlap.
-const SURFACE_R = 1011.5;
+// Grounding (§34): the visible ground line is the ring mesh's OUTER
+// edge — radius ACTIVE_R exactly, a geometric edge rather than a
+// texture calibration (the §25 pixel calibration belonged to the old
+// disc image). Bases plant 2 units inside it (the "planted" overlap).
+const surfR = () => ACTIVE_R - 2;
 // World centre (§25, user order): raised 72 world units (10% of 720)
 // so the rim/feet line sits ~586 in reference space and the visible
-// land band roughly doubles. The centre is a CONSTANT — the planet
-// still only rotates in place (§23 law holds at the new anchor).
-const WORLD_CY = AY + 2 + BASE_R - 72;
+// land band roughly doubles. Derived from ACTIVE_R so the rim lands on
+// the same screen line at any planet radius. For a given planet the
+// centre is a CONSTANT — the planet still only rotates in place
+// (§23 law holds at any radius).
+const worldCY = () => AY + 2 + ACTIVE_R - 72;
+// Band texture (§34): ONE hand-drawn square (1600px, image model — the
+// file is used byte-for-byte, never wrapped/baked/resampled by code).
+// The mesh samples the SEAMLESS sub-range of the art: the raw left and
+// right edges do not continue into each other (edge streaks, stepped
+// boundaries — measured column jump ≈78), while columns 154 and 1404
+// continue almost perfectly (jump ≈11, verified visually). The tile is
+// therefore 1250 art-px wide; repeats = round(circumference / 1250)
+// keeps texel density ≈1:1 at any radius.
+const BAND_TEX = 'band-earth';
+const BAND_U0 = 154 / 1600, BAND_U1 = 1404 / 1600;
+const BAND_TILE_PX = 1250;
+const BAND_DEPTH = 280;                // visible cross-section depth (world units)
+const BAND_FILL = 0x5e2612;            // deepest strata tone, sampled from the art
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -2508,7 +2538,7 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
+    ['paper-bg', 'band-earth', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
@@ -2550,22 +2580,19 @@ class Game extends Phaser.Scene {
     // every entity's screen position per frame via polar() with a
     // per-entity terrainH radius, while the disc is a rigid circle:
     // measured base-to-rim divergence up to ~±60px while moving.)
-    this.worldC = this.add.container(AX, WORLD_CY).setDepth(1);
-    this.discImg = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
-    this.worldC.add(this.discImg);
-    // Front layer (§25, user order — supersedes the §20 ring system,
-    // which is DELETED): the disc printed a SECOND time in frontC.
-    // frontC carries the IDENTICAL transform as worldC (same centre,
-    // same rotation — orthographic side view, no offset). The front
-    // copy differs ONLY by (a) render order (in front of the hero)
-    // and (b) a random rotation PHASE offset (this.phaseF, set in
-    // buildStreet), so its baked-in surface decorations pass in front
-    // of the hero's feet while the back copy's pass behind. Both
-    // copies rotate at exactly the world rate.
+    this.worldC = this.add.container(AX, worldCY()).setDepth(1);
+    // Terrain (§34): ring MESHES built per planet in buildStreet /
+    // buildTerrain — the back ring (with its fill circle) lives in
+    // worldC, the front ring in frontC. No disc sprites remain.
+    // Front layer (§25, user order): frontC carries the IDENTICAL
+    // transform as worldC (same centre, same rotation — orthographic
+    // side view, no offset). The front ring differs ONLY by (a) render
+    // order (in front of the hero) and (b) a random rotation PHASE
+    // offset (this.phaseF, set in buildStreet), so its surface pattern
+    // passes in front of the hero's feet while the back ring's passes
+    // behind. Both rings rotate at exactly the world rate.
     this.phaseF = 0;
-    this.frontC = this.add.container(AX, WORLD_CY).setDepth(15);
-    this.frontDisc = this.add.image(0, 0, 'disc-earth').setOrigin(0.5, 0.5);
-    this.frontC.add(this.frontDisc);
+    this.frontC = this.add.container(AX, worldCY()).setDepth(15);
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
@@ -2581,7 +2608,7 @@ class Game extends Phaser.Scene {
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
     this.phiPx = this.rs;
-    this.phi = this.phiD = this.rs / BASE_R;
+    this.phi = this.phiD = this.rs / ACTIVE_R;
     this.fitCamera();
     this.scale.on('resize', () => this.fitCamera());
     window.addEventListener('resize', () => this.fitCamera());
@@ -2712,15 +2739,18 @@ class Game extends Phaser.Scene {
   }
   updateSky(t) {
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
-    // object's s/BASE_R - phiD, at the layer's rate f); radius constant.
+    // object's s/ACTIVE_R - phiD, at the layer's rate f); radius constant.
     // Positioned around the planet centre exactly like polar(), and the
     // sprite turns with its angle just as surface objects do.
-    const cy = WORLD_CY - 2 + this.camLift;
+    const cy = worldCY() - 2 + this.camLift;
     const place = (list, f) => {
       if (!list) return;
       for (const c of list) {
         const dx = c.a0 - f * this.phiD;
-        c.spr.setPosition(AX + c.r * Math.sin(dx), cy - c.r * Math.cos(dx));
+        // Cloud radii were authored against the old 1024 planet; keep
+        // the same clearance ABOVE THE SURFACE at any radius (§34).
+        const rr = c.r + ACTIVE_R - 1024;
+        c.spr.setPosition(AX + rr * Math.sin(dx), cy - rr * Math.cos(dx));
         c.spr.setRotation(dx);
       }
     };
@@ -2754,7 +2784,7 @@ class Game extends Phaser.Scene {
   makeChar() {
     if (this.char) this.char.destroy();
     const defs = state.appearance === 'eraser' ? EPARTS : PARTS;
-    this.char = this.add.container(AX, WORLD_CY - SURFACE_R).setDepth(10);
+    this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
     this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
     this.char.add(this.cosmeticSpr);
     this.parts = {};
@@ -2845,45 +2875,114 @@ class Game extends Phaser.Scene {
     }
   }
 
-  // Surface radius at an arc position: the disc is a rigid circle.
-  // Footing is SURFACE_R everywhere — the PIXEL-calibrated visible
-  // ground line (§25), NOT the texture's edge radius BASE_R. Terrain
-  // undulation can no longer be applied per entity (that is what made
-  // them float — see the world-container note in create()); and the
-  // shared bob it later became was REMOVED in §23 (user law: the
-  // planet only rotates in place — the centre is fixed, nothing bobs).
-  rAt(sPx) { return SURFACE_R; }
+  // Surface radius at an arc position: the planet is a rigid circle.
+  // Footing is surfR() everywhere — the ring mesh's outer edge (§34).
+  // Terrain undulation can no longer be applied per entity (that is
+  // what made them float — see the world-container note in create());
+  // and the shared bob it later became was REMOVED in §23 (user law:
+  // the planet only rotates in place — the centre is fixed, no bob).
+  rAt(sPx) { return surfR(); }
   // Game-space point on the surface at arc position sPx. This is THE
   // world transform — mathematically identical to the world
   // container's (same FIXED centre, same rotation -phiD) —
   // kept for screen-space consumers: battle foe, anchors, fish splash.
   polar(sPx, rPx) {
-    const dx = sPx / BASE_R - this.phiD;
-    const cy = WORLD_CY;   // FIXED centre (§23/§25): rotation only
+    const dx = sPx / ACTIVE_R - this.phiD;
+    const cy = worldCY();   // FIXED centre (§23/§25): rotation only
     return { x: AX + rPx * Math.sin(dx), y: cy - rPx * Math.cos(dx) };
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
 
+  // §34 terrain builder: one ring (annulus) MESH per layer. Geometry
+  // spans [R-BAND_DEPTH, R]; the band texture is repeated BY GEOMETRY —
+  // one mesh span per tile, each span sampling the art's seamless
+  // sub-range [BAND_U0, BAND_U1] — so the image is never wrapped,
+  // baked or resampled by code, and texel density stays ≈1:1 at any R.
+  makeRing(R) {
+    const SEG = 48;                        // segments per tile span
+    const repeats = Math.max(1, Math.round((2 * Math.PI * R) / BAND_TILE_PX));
+    const verts = [], uvs = [], idx = [];
+    let vi = 0;
+    for (let k = 0; k < repeats; k++) {
+      const a0 = (k / repeats) * Math.PI * 2, a1 = ((k + 1) / repeats) * Math.PI * 2;
+      for (let i = 0; i <= SEG; i++) {
+        const a = a0 + (a1 - a0) * (i / SEG);
+        const so = Math.sin(a), co = Math.cos(a);
+        verts.push(R * so, -R * co, (R - BAND_DEPTH) * so, -(R - BAND_DEPTH) * co);
+        const u = BAND_U0 + (BAND_U1 - BAND_U0) * (i / SEG);
+        uvs.push(u, 0, u, 1);
+      }
+      for (let i = 0; i < SEG; i++) {
+        const b = vi + i * 2;
+        idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
+      vi += (SEG + 1) * 2;
+    }
+    const mesh = this.add.mesh(0, 0, BAND_TEX, null, verts, uvs, idx);
+    // Phaser 3.60 Mesh defaults hideCCW=true and its renderer skips
+    // CCW faces; in y-down space the whole ring is CCW, so without
+    // this the terrain is culled entirely (probes 3–5: structurally
+    // perfect mesh, zero pixels). Render both windings.
+    mesh.hideCCW = false;
+    this.setMeshCam(mesh);
+    return mesh;
+  }
+
+  // Mesh camera calibration (§34, measured in probes 10–13 — do not
+  // "simplify" without re-measuring): Mesh is a 3D object. Its local
+  // projection maps (x, y) -> (x, -y) * s (GL y-flip), then the normal
+  // 2D world transform (containers, camera scroll) applies on top.
+  // The y-flip mirrors the annulus onto itself — the ring still rotates
+  // rigidly with the world container; only the drawn pattern's angular
+  // direction is mirrored, which dirt/strata/fossils do not care about.
+  // Scale s = z1 / viewPosition.z with z1 = gameHeight / tan(fov/2):
+  // at viewPosition.z = z1 the local units are exactly game px (at
+  // z1/2 they are 2px — the default z=0 explodes them to nothing).
+  // fitCamera() re-applies this whenever the game size changes.
+  setMeshCam(mesh) {
+    mesh.viewPosition.z = this.scale.height / Math.tan(Phaser.Math.DegToRad((mesh.fov || 45) / 2));
+    mesh.dirtyCache[10] = 1;             // projection matrix recompute (panZ/setOrtho set the same flag)
+  }
+
+  buildTerrain(planet) {
+    if (this.ringMesh) { this.ringMesh.destroy(); this.ringMesh = null; }
+    if (this.ringFill) { this.ringFill.destroy(); this.ringFill = null; }
+    if (this.frontRing) { this.frontRing.destroy(); this.frontRing = null; }
+    const R = planet.R ?? BASE_R;
+    // Flat deep fill behind the ring: the planet core is NEVER visible
+    // (planets are larger than the screen) — this only guarantees no
+    // hole can ever show below/behind the band on any viewport.
+    const g = this.add.graphics();
+    g.fillStyle(BAND_FILL, 1);
+    g.fillCircle(0, 0, R - BAND_DEPTH + 24);
+    this.worldC.add(g);
+    this.ringFill = g;
+    this.ringMesh = this.makeRing(R);
+    this.worldC.add(this.ringMesh);
+    this.frontRing = this.makeRing(R);
+    // Fresh random rotation PHASE offset for the FRONT ring on every
+    // planet build (§25): the front pattern never aligns with the back
+    // ring's. A constant child rotation — the ring still rotates at
+    // exactly the world rate.
+    this.phaseF = Math.random() * Math.PI * 2;
+    this.frontRing.setRotation(this.phaseF);
+    this.frontC.add(this.frontRing);
+  }
+
   buildStreet(planet) {
     this.regionId = planet.id;
-    // Destroy the previous planet's entity sprites (the disc persists).
+    setActivePlanet(planet);
+    // Destroy the previous planet's entity sprites (terrain rebuilt).
     if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
-    this.discImg.setTexture(planet.disc);
-    if (this.frontDisc) this.frontDisc.setTexture(planet.disc);
-    // Fresh random rotation PHASE offset for the FRONT disc copy on
-    // every planet build (§25): the front copy's baked-in decorations
-    // never align with the back copy's. The offset is a constant child
-    // rotation — the copy still rotates at exactly the world rate.
-    this.phaseF = Math.random() * Math.PI * 2;
-    if (this.frontDisc) this.frontDisc.setRotation(this.phaseF);
+    this.buildTerrain(planet);
     if (this.nextDisc) this.nextDisc.setTexture(planet.nextDisc);
     this.streetObjs = [];
     const addObj = (spr, s, kind, extra = {}) => {
-      // Placed ONCE in world-container space: radius SURFACE_R (the
-      // visible ground line, §25) on the rim (tape sits 4px in, as
-      // before), angle s/BASE_R, upright against the surface. The
+      // Placed ONCE in world-container space: radius surfR() (the
+      // ring's outer edge, §34) on the rim (tape sits 4px in, as
+      // before), angle s/ACTIVE_R, upright against the surface. The
       // container's rotation does the rest per frame.
-      const th = s / BASE_R, r = SURFACE_R + (kind === 'tape' ? -4 : 0);
+      const th = s / ACTIVE_R, r = surfR() + (kind === 'tape' ? -4 : 0);
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
       spr.setRotation(th);
       this.worldC.add(spr);
@@ -2891,13 +2990,12 @@ class Game extends Phaser.Scene {
       this.streetObjs.push(o);
       return o;
     };
-    // Architecture rule (user, 2026-12-10): ALL decorations WITHOUT
-    // function are drawn INTO the disc texture — planet.props, the lot
-    // signposts (houses' signpost points) and planet.signs were baked
-    // radially into disc-earth.png / disc-mint.png at build time
-    // (work/build_disc_land.py, work/bake_mint_props.py). NO prop
-    // sprites exist on the street. Only functional objects remain as
-    // sprites on the back-disc layer: the hero and the tape towers.
+    // Terrain architecture (§34, user-designed): decorations can no
+    // longer be baked into a disc image — the terrain is a repeating
+    // band texture, so anything drawn into it would repeat around the
+    // planet. PHASE 1 keeps the field BARE: only functional objects
+    // exist as sprites on the back-ring layer — the hero and the tape
+    // towers. Prop assets are untouched on disk for a later phase.
     // (Interiors stay frozen: buildings are not rendered, nobody can
     // enter; the room/shop/housing code stays intact but unreachable.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
@@ -3071,25 +3169,25 @@ class Game extends Phaser.Scene {
     else if (bufOff < -BUFFER_PX) this.phiPx = this.rs + BUFFER_PX;
     // Texel snap: quantize the world rotation to whole game px of arc.
     this.phiPxQ = Math.round(this.phiPx);
-    this.phiD = this.phiPxQ / BASE_R;
+    this.phiD = this.phiPxQ / ACTIVE_R;
     this.phi = this.phiD;
     // THE PLANET ONLY ROTATES IN PLACE (§23, user law): the world
     // transform is pure rotation about the FIXED centre
     // (AX, WORLD_CY). The position is a constant — no bob, no
     // lift, no sinking, for any reason. Only the angle (-phiD) changes.
-    this.worldC.setPosition(AX, WORLD_CY);
+    this.worldC.setPosition(AX, worldCY());
     this.worldC.setRotation(-this.phiD);
     // Front layer (§25): frontC carries the IDENTICAL transform as
     // worldC — same centre, same rotation. No offset (orthographic
     // side view). The front copy's phase lives on the frontDisc child
     // (set in buildStreet), so nothing per-frame is needed here.
-    this.frontC.setPosition(AX, WORLD_CY);
+    this.frontC.setPosition(AX, worldCY());
     this.frontC.setRotation(-this.phiD);
-    // Hero: the ground point follows the surface circle at SURFACE_R
+    // Hero: the ground point follows the surface circle at surfR()
     // (via polar, the same transform as everything else) — inside the
     // camera buffer the hero walks along the curve, feet planted on
     // the visible line at every offset.
-    const hp = this.polar(this.rs, SURFACE_R);
+    const hp = this.polar(this.rs, surfR());
     let hx = hp.x;
     let hy = hp.y;
     if (this.travelAnim) {
@@ -3121,8 +3219,8 @@ class Game extends Phaser.Scene {
         }
         const bob = npc.moving ? Math.abs(Math.sin(t / 130)) * 2.5 : 0;
         // Container-space placement (same rigid transform as the
-        // disc): radius SURFACE_R + bob along the surface normal at npc.s.
-        const th = npc.s / BASE_R, rr = SURFACE_R + bob;
+        // ring): radius surfR() + bob along the surface normal at npc.s.
+        const th = npc.s / ACTIVE_R, rr = surfR() + bob;
         o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
         o.spr.setRotation(th);
         // Eraser actor (§24): never flipX (mirrors the MONO print) —
@@ -3286,6 +3384,10 @@ class Game extends Phaser.Scene {
     }
     const cam = this.cameras.main;
     const gw = this.scale.width, gh = this.scale.height;
+    // Terrain meshes project 1 unit = 1 game px via the calibrated
+    // view distance (§34): keep it matched to the game size on resize.
+    if (this.ringMesh) this.setMeshCam(this.ringMesh);
+    if (this.frontRing) this.setMeshCam(this.frontRing);
     if (cam.x !== 0 || cam.y !== 0 || cam.width !== gw || cam.height !== gh) cam.setViewport(0, 0, gw, gh);
     cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
     if (this.paperTiles) this.layoutPaper();
