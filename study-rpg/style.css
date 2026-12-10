@@ -61,10 +61,11 @@ p, h1, h2, h3 { margin: 0; }
 }
 #panel-toolbar {
   width: min(100%, 750px); margin-inline: auto; min-width: 0;
-  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content auto; column-gap: 8px; align-items: center;
+  display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content auto; column-gap: 8px; align-items: center;
   padding: 0 0 6px 2px; border-bottom: 2px solid var(--ink);
 }
 .hp-tag { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; color: var(--text); }
+.level-tag { font-size: 13px; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
 .hp-heart { font-size: 16px; line-height: 1; color: #d94f6a; }
 #hp-now, #exp-now, #gold-now { font-variant-numeric: tabular-nums; }
 .exp-meter {
@@ -86,11 +87,12 @@ p, h1, h2, h3 { margin: 0; }
 @container (max-width: 224px) {
   /* 좁은 패널에서는 툴바 높이를 유지하고 왼쪽만 2단으로 (구 CSS와 동일) */
   #panel-toolbar {
-    grid-template: 20px 20px / minmax(0, 1fr) max-content auto;
-    grid-template-areas: "hp hp menu" "exp gold menu";
+    grid-template: 20px 20px / max-content minmax(0, 1fr) max-content auto;
+    grid-template-areas: "hp hp hp menu" "lv exp gold menu";
     column-gap: 5px;
   }
   .hp-tag { grid-area: hp; }
+  .level-tag { grid-area: lv; font-size: 11px; }
   .exp-meter { grid-area: exp; min-height: 17px; }
   #exp-now { font-size: 10px; }
   .toolbar-gold { grid-area: gold; font-size: 11px; }

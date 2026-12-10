@@ -1220,8 +1220,6 @@ function playerHitFor(skill, battle, player, patterns = ENEMY_PATTERNS, rng = Ma
   return (patternFor(battle, patterns).playerHit ?? ENEMY_PATTERNS.standard.playerHit)(skill, battle, player, rng);
 }
 
-const enemyHint = battle => patternFor(battle, ENEMY_PATTERNS).hint?.(battle) ?? '';
-
 function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACTIONS) {
   battle.enemyTurns++;
   const move = patternFor(battle, patterns).choose(battle);
@@ -1365,7 +1363,9 @@ const heading = (title, meta = '', level = 'h2') =>
   `<div class="panel-head"><${level} class="section-name">${html(title)}</${level}><span class="head-info">${typeof meta === 'string'
     ? html(meta) : icon('element', meta.element) + html(meta.text)}</span></div>`;
 const panel = (title, body, footer = '', meta = '', level = 'h2') =>
-  `<div class="ui ${footer ? 'has-footer' : ''}">${heading(title, meta, level)}${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`;
+  title === null
+    ? `<div class="ui no-head${footer ? ' has-footer' : ''}">${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`
+    : `<div class="ui ${footer ? 'has-footer' : ''}">${heading(title, meta, level)}${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`;
 const advanceControls = (cmd, label, { pending = false, description } = {}) =>
   `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
@@ -1456,6 +1456,7 @@ function makePanels() {
   const area = document.querySelector('.area-tag');
   const areaName = document.querySelector('#area-name');
   const hpValue = document.querySelector('#hp-now');
+  const levelValue = document.querySelector('#level-now');
   const expMeter = document.querySelector('#exp-meter');
   const expFill = document.querySelector('#exp-fill');
   const expValue = document.querySelector('#exp-now');
@@ -1559,12 +1560,15 @@ function makePanels() {
     status(state) {
       const hp = `${state.hp}/${playerMaxHp(state)}`;
       const target = expForNext(state.level);
-      // EXP bar label (user format spec 2026-12-10): "Lv. {level}" +
-      // progress as a percentage — the percent REPLACES the raw n/n
-      // fraction. Percent = floor(exp / expForNext * 100).
-      const exp = `Lv. ${state.level} ${Math.floor(state.exp / target * 100)}%`;
+      // EXP label (§50 addendum, user): the level is its OWN element
+      // (#level-now) immediately LEFT of the bar — inside the bar,
+      // "Lv. 2 5%" read as "level 25". The bar's inner label is the
+      // progress percent ONLY. Percent = floor(exp / expForNext * 100).
+      const lv = `Lv. ${state.level}`;
+      const exp = `${Math.floor(state.exp / target * 100)}%`;
       const gold = `${state.gold}G`;
       if (hpValue.textContent !== hp) hpValue.textContent = hp;
+      if (levelValue.textContent !== lv) levelValue.textContent = lv;
       if (expValue.textContent !== exp) {
         expValue.textContent = exp;
         expMeter.setAttribute('aria-valuemax', target);
@@ -1737,12 +1741,17 @@ function makePanels() {
         ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}
         ${button('もどる', 'menu', { primary: true })}`);
     },
-    battle(state, foe, hint = '') {
-      const element = ELEMENTS[foe.element];
-      content.innerHTML = panel(foe.name + (foe.duel ? 'との対戦' : 'とのバトル'), `<div class="panel-body skills">${state.loadout.map(id => {
+    battle(state, foe) {
+      // §50 (user order): NO header row in battle — the 「○○との
+      // バトル」 title and the 「つぎは つよい こうげき」 hint are
+      // deleted; the row collapses (panel(null) → .no-head). What the
+      // player needs lives on the stage: the foe name/HP HUD floats
+      // over the foe, and the charged-attack telegraph is the
+      // converging particle cue (a_prepareFoe).
+      content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map(id => {
         const skill = SKILL_BY_ID[id];
         return skillButton(skill, 'skill', id, skill && skillValue(skill), skill && isWeakHit(skill, foe));
-      }).join('')}</div>`, '', element ? { element: foe.element, text: hint || `あいて：${element.label}` } : hint);
+      }).join('')}</div>`);
     },
     attackQuiz(skill, quiz) {
       content.innerHTML = panel(skill.name, `<div class="panel-body quiz-body"><p class="question">${html(quiz.question)}</p>${choices(quiz, 'answer')}</div>`,
@@ -2197,7 +2206,7 @@ async function startBattle(foe) {
 
 function showBattle() {
   setPhase('battle');
-  ui.battle(state, battle.foe, enemyHint(battle));
+  ui.battle(state, battle.foe);
 }
 
 function chooseSkill(id) {
@@ -2783,7 +2792,7 @@ class Game extends Phaser.Scene {
     this.faceSign = state.facing === 'left' ? -1 : 1;
     this.walkPhase = 0; this.handBoost = 0; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
-    this.battleMode = null; this.foeCue = null; this.effectEpoch = 0;
+    this.battleMode = null; this.fxCharge = null; this.effectEpoch = 0;
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
     this.phiPx = this.rs;
@@ -3875,7 +3884,7 @@ class Game extends Phaser.Scene {
     part(this.hudFill, this.meter.fill);
     this.hudElement.setPosition(x + 62, y + 9);
   }
-  updateBattleHud() { this.drawMeter(); if (this.foeCue) this.positionFoeCue(); }
+  updateBattleHud() { this.drawMeter(); }
   arenaCall(name, ...args) { const m = this['a_' + name]; return m ? m.apply(this, args) : Promise.resolve(); }
   tw(config) { return new Promise(resolve => this.tweens.add({ ...config, onComplete: resolve })); }
   bFloat(x, y, value, color = '#fff0ac') {
@@ -4003,51 +4012,51 @@ class Game extends Phaser.Scene {
     if (damaged) this.tweens.add({ targets: this.meter, lag: hp, delay: 165, duration: 275, ease: 'Cubic.easeOut', onUpdate: () => this.drawMeter() });
     return Promise.resolve();
   }
-  positionFoeCue() {
-    if (!this.foeCue || !this.battleMode) return;
-    const f = this.foePoint();
-    this.foeCue.setPosition(f.x, f.y + 26);
-  }
   async a_prepareFoe(tint) {
     if (!this.battleMode) return;
     this.clearFoeCue();
-    const ring = this.add.image(0, 2, this.battleMode.foe.element === 'water' ? 'fx-ripple' : 'fx-ring');
-    const sparks = Array.from({ length: 8 }, () => this.add.image(0, 0, 'fx-spark'));
-    this.foeCue = this.add.container(0, 0, [ring, ...sparks]).setDepth(24);
-    this.foeCueSparks = sparks; this.foeCueRing = ring;
-    const pulse = { value: 0 };
-    const repaint = () => {
-      const step = pulse.value;
-      ring.setAlpha(.82 - .28 * step);
-      sparks.forEach((spark, index) => {
-        const angle = index * Math.PI / 4 + step * Math.PI / 2;
-        spark.setPosition(Math.cos(angle) * (30 - 13 * step), Math.sin(angle) * (22 - 10 * step) - 16)
-          .setRotation(angle).setAlpha(Math.sin(step * Math.PI) * .76 + .16);
-      });
-    };
-    repaint();
-    this.positionFoeCue();
-    this.foeCueTween = this.tweens.add({ targets: pulse, value: 1, duration: 530, repeat: -1, onUpdate: repaint });
-    const bspr = this.battleMode.obj?.spr;
-    if (bspr) {
-      if (bspr.setTint) bspr.setTint(tint);
-      else bspr.list?.forEach(c => c.setTint && c.setTint(tint));   // rig containers tint per-part
-    }
+    const f = this.foePoint();
+    // Charge cue (§50, user order): PARTICLES ONLY — a Phaser emitter
+    // streams sparks INWARD into the foe for as long as the charged
+    // state lasts. moveTo solves each particle's velocity so it
+    // arrives at the foe point exactly at the end of its life: the
+    // stream converges, which reads instantly as "모으기". Replaces
+    // the old ring + orbiting-spark sprite rig and the foe body tint
+    // (the charge colour now lives in the particles — tint arg).
+    // COORDS (measured in probe51-snap/iso): in Phaser 3.60 a
+    // particle's x/y are LOCAL to its emitter, and rendering applies
+    // the emitter transform on top. So this emitter sits at (0,0) —
+    // local == world — and BOTH the ring zone and the moveTo target
+    // are given in world coords around the foe point. (An emitter
+    // placed at the foe with world-coord zone points double-offsets
+    // the stream off-screen.)
+    const ringZone = { getRandomPoint: point => {
+      const a = Math.random() * Math.PI * 2;
+      const r = 42 + Math.random() * 16;
+      point.x = f.x + Math.cos(a) * r;
+      point.y = f.y + Math.sin(a) * r * 0.78;
+      return point;
+    } };
+    // Texture/legibility (measured in probe51-iso/iso2): 'p-spark'
+    // is a thin brown OUTLINE glyph — tinted, it vanishes into the
+    // paper. The stream uses the SOLID 'p-dot' at a larger scale so
+    // the telegraph actually reads on stage.
+    this.fxCharge = this.add.particles(0, 0, 'p-dot', {
+      emitZone: { type: 'random', source: ringZone },
+      moveToX: f.x, moveToY: f.y,
+      lifespan: { min: 400, max: 580 },
+      alpha: { start: 1, end: 0 },
+      scale: { start: 1.6, end: 0.45 },
+      frequency: 34, quantity: 1,
+    }).setDepth(24);
+    this.fxCharge.setParticleTint(tint);
     await wait(360);
   }
   clearFoeCue() {
-    if (this.foeCueTween) this.foeCueTween.stop();
-    if (this.foeCue) this.foeCue.destroy();
-    this.foeCue = null; this.foeCueTween = null;
-    // Restore the foe's BASE tint — clearTint() wiped the actor tint, so a
-    // foe changed color between field and battle after its first charge.
-    const ospr = this.battleMode?.obj?.spr;
-    if (ospr) {
-      const base = ACTOR_TINT[this.battleMode.obj.npc.actor];
-      const apply = c => { if (!c.setTint) return; if (base !== undefined) c.setTint(base); else c.clearTint(); };
-      if (ospr.setTint) apply(ospr);
-      else ospr.list?.forEach(apply);
-    }
+    // §50: the charge cue is a single emitter now — destroying it
+    // stops the stream and frees its particles. No tint restore:
+    // the foe body is never tinted anymore.
+    if (this.fxCharge) { this.fxCharge.destroy(); this.fxCharge = null; }
   }
   async a_recoverFoe(amount) {
     if (!this.battleMode) return;
