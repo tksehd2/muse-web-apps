@@ -104,10 +104,13 @@ p, h1, h2, h3 { margin: 0; }
   place-items: center; container-type: size;
 }
 .dpad {
-  /* Single row ◀ A ▶ (user order): same width as the old 3x3 pad, one
-     row tall (the old pad's single row height). */
-  --pad-side: min(100cqw, 100cqh);
-  width: var(--pad-side); height: calc(var(--pad-side) / 3);
+  /* Single row ◀ A ▶ (user order). Bigger tap targets (user order
+     2026-12-10): the button height targets the ~72px class directly
+     (was pad-width/3 ≈ 54px); the row stays centred in the walk-ui
+     zone and shrinks gracefully in short containers. */
+  --btn-h: min(74px, 100cqh);
+  width: min(100cqw, calc(var(--btn-h) * 4.6));
+  height: var(--btn-h);
   display: grid; grid: minmax(0, 1fr) / repeat(3, minmax(0, 1fr)); gap: 6px;
 }
 .direction {
@@ -129,6 +132,7 @@ p, h1, h2, h3 { margin: 0; }
 
 /* ---- stage 2: dialogue / battle panel views (old panels.js structure, doodle skin) ---- */
 .ui { position: relative; height: 100%; display: grid; grid-template-rows: min-content minmax(0, 1fr); gap: 6px; }
+.ui.no-head { grid-template-rows: minmax(0, 1fr); }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
 .section-name {
   font-size: clamp(15px, 4vw, 19px); font-weight: 700; color: var(--text);
@@ -303,9 +307,9 @@ img.area-dot { width: 17px; height: 17px; flex: 0 0 17px; border: 0; border-radi
 .skill small em { font-style: normal; color: #c2502e; font-weight: 800; }
 .skill.empty-skill { opacity: .75; }
 .quiz-body { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-height: 0; }
-.direction .direction-icon { width: 20px; height: 20px; pointer-events: none; }
+.direction .direction-icon { width: 26px; height: 26px; pointer-events: none; }
 .direction[data-dir="left"] .direction-icon { transform: rotate(180deg); }
-.direction.interact .interact-icon { width: 30px; height: 30px; pointer-events: none; }
+.direction.interact .interact-icon { width: 38px; height: 38px; pointer-events: none; }
 .direction.interact { background: #f6e3ae; }
 .direction.interact.ready { background: #ffd968; }
 ruby rt { font-size: .52em; font-weight: 600; }

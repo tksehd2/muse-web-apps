@@ -1559,7 +1559,10 @@ function makePanels() {
     status(state) {
       const hp = `${state.hp}/${playerMaxHp(state)}`;
       const target = expForNext(state.level);
-      const exp = `EXP ${state.exp}/${target}`;
+      // EXP bar label (user format spec 2026-12-10): "Lv. {level}" +
+      // progress as a percentage — the percent REPLACES the raw n/n
+      // fraction. Percent = floor(exp / expForNext * 100).
+      const exp = `Lv. ${state.level} ${Math.floor(state.exp / target * 100)}%`;
       const gold = `${state.gold}G`;
       if (hpValue.textContent !== hp) hpValue.textContent = hp;
       if (expValue.textContent !== exp) {
@@ -1587,12 +1590,16 @@ function makePanels() {
       // in a side-view game.
       const arrow = ([dir, label]) =>
         `<button type="button" class="direction" data-dir="${dir}" data-cmd="move" data-arg="${dir}" aria-label="${label}">${uiPicture('advance', 'direction-icon')}</button>`;
-      content.innerHTML = panel('豊洲クイズ探検', `<div class="panel-body walk-ui">
+      // No panel-head row (user order 2026-12-10): the 豊洲クイズ探検
+      // title + area-name row is deleted outright — the pad zone takes
+      // the full panel-content height (mapName stays a parameter for
+      // callers; it is no longer rendered here).
+      content.innerHTML = `<div class="ui no-head"><div class="panel-body walk-ui">
         <div class="dpad" aria-label="移動キー">${arrow(['left', '左'])}
           <button type="button" class="direction interact" data-cmd="interact" data-icon="idle" aria-label="アクション">${uiPicture('idle', 'interact-icon')}</button>
           ${arrow(['right', '右'])}
         </div>
-      </div>`, '', mapName, 'h1');
+      </div></div>`;
       this.updateWorld(target);
     },
     talk(name, text, more) {
@@ -4122,6 +4129,11 @@ class Game extends Phaser.Scene {
   async a_victory({ gold, exp }) {
     if (!this.battleMode) return;
     this.clearFoeCue();
+    // §49 addendum (user phone report): the foe name/HP/element HUD
+    // hides in the SAME frame the defeat burst fires — it used to
+    // linger, floating over the victory/result frames, until
+    // exitBattle() hid it on the way back to the field.
+    this.hud.setVisible(false);
     const f = this.foePoint();
     this.burstAt(f.x, f.y, 'math', 24);
     // Win (§48 ADD): a burst of coloured PAPER CONFETTI (stationery
