@@ -1,0 +1,70 @@
+// =====================================================================
+// placements.js — FIELD OBJECT PLACEMENT DATA (human-editable)
+// =====================================================================
+// The engine (game.js) reads ALL field-object placement from this
+// file. To move/add/remove an object, edit this file only — no engine
+// code changes are needed. This file must be loaded BEFORE game.js
+// (see index.html).
+//
+// STRUCTURE: one key per planet id ('ichichome' / 'north-bank'),
+// each with two lists:
+//
+//   back:  objects on the BACK layer — behind the hero. This is the
+//          layer ACTION objects (houses/shops you can interact with)
+//          must live on, and decoration may live here too.
+//   front: objects on the FRONT layer — they pass IN FRONT of the
+//          hero. DECORATION ONLY: never put anything the player
+//          interacts with here.
+//
+// ENTRY FIELDS:
+//   type:    'tree' | 'house' | 'shop'
+//            (the sprite: tree → prop-tree, house → house, shop → shop)
+//   deg:     position as an ANGLE IN DEGREES around the planet.
+//            Convention: 0° is the TOP of the planet (the point that
+//            sits at the hero's anchor when the world rotation is 0).
+//            Degrees increase CLOCKWISE on screen — the direction the
+//            hero travels when walking right — and wrap at 360°.
+//            Arc length along the ground = deg × π/180 × R
+//            (ichichome R=1012 → 1° ≈ 17.7 units;
+//             north-bank R=1500 → 1° ≈ 26.2 units).
+//   variant: (optional) tree only: 'gold' → the golden tree sprite
+//            (prop-tree-gold). Omit for the normal green tree.
+//   flip:    (optional) true mirrors the sprite horizontally
+//            (e.g. a house whose door sits on the other side).
+//
+// FIXED POINTS the layout respects (do not cover them):
+//   ichichome: spawn ≈ 89.7°, tape tower ≈ 95.1° (keep its zone clear)
+//   north-bank: tape tower ≈ 44.0°
+// =====================================================================
+
+const PLACEMENTS = {
+  'ichichome': {
+    back: [
+      { type: 'house', deg: 15 },
+      { type: 'tree',  deg: 39.6 },
+      { type: 'house', deg: 130 },
+      { type: 'tree',  deg: 152.8 },
+      { type: 'shop',  deg: 200 },
+      { type: 'house', deg: 245 },
+      { type: 'tree',  deg: 271.7 },
+      { type: 'house', deg: 330, flip: true },
+    ],
+    front: [
+      { type: 'tree', deg: 59.4,  variant: 'gold' },
+      { type: 'tree', deg: 222,   variant: 'gold' },
+      { type: 'tree', deg: 319.8, variant: 'gold' },
+    ],
+  },
+  'north-bank': {
+    back: [
+      { type: 'tree',  deg: 19.1 },
+      { type: 'house', deg: 110 },
+      { type: 'tree',  deg: 149.0 },
+      { type: 'house', deg: 300, flip: true },
+    ],
+    front: [
+      { type: 'tree', deg: 70.7,  variant: 'gold' },
+      { type: 'tree', deg: 210.1, variant: 'gold' },
+    ],
+  },
+};

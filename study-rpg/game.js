@@ -2905,10 +2905,21 @@ class Game extends Phaser.Scene {
   // V spans the full picture (v=0 outer = surface line at the top edge,
   // v=1 inner = darkest bottom edge), and U repeats via geometry
   // segments — round(circumference / segPx) segments, each mapping the
-  // texture's full width once, so no GPU wrap mode is needed and the
-  // only join is the texture's own drawn edge continuity. Columns per
-  // segment are equal (120), so no quad ever spans a segment boundary.
-  // Returns { mesh, inner } — inner = ring's inner radius (fill size).
+  // texture's full width once, so no GPU wrap mode is needed. Columns
+  // per segment are equal (120), so no quad ever spans a segment
+  // boundary.
+  // §42 MIRROR TILING (user-approved after v41 showed cut patterns at
+  // every join): odd segments run U BACKWARDS (1→0), so at every
+  // segment join the texture meets its own mirror image and the drawn
+  // pattern (wood grain, doodles, stone blocks) is continuous by
+  // construction instead of being cut. NOTE: with an ODD segment count
+  // (earth 5, north 7) the closing join at local angle 0 remains the
+  // one conventional edge-to-edge join — forcing an even count would
+  // rescale the texture horizontally by ~20% and squash the round
+  // fossils (the §34 lesson), so the count stays
+  // round(circumference / segPx). See PORT_REPORT §42.
+  // Returns { mesh, inner, segs } — inner = ring's inner radius (fill
+  // size), segs = segment count (front-ring phase quantum, §42).
   makeRing(R) {
     const TAU = Math.PI * 2;
     const segs = Math.max(1, Math.round((TAU * R) / BAND.segPx));
@@ -2919,7 +2930,10 @@ class Game extends Phaser.Scene {
     let vi = 0;
     for (let i = 0; i < NC; i++) {
       const a0 = (i / NC) * TAU, a1 = ((i + 1) / NC) * TAU;
-      const u0 = (i % CPS) / CPS, u1 = u0 + 1 / CPS;
+      const frac = (i % CPS) / CPS;
+      const flip = Math.floor(i / CPS) % 2 === 1;
+      const u0 = flip ? 1 - frac : frac;
+      const u1 = flip ? u0 - 1 / CPS : u0 + 1 / CPS;
       const s0 = Math.sin(a0), c0 = Math.cos(a0);
       const s1 = Math.sin(a1), c1 = Math.cos(a1);
       verts.push(
@@ -2936,7 +2950,7 @@ class Game extends Phaser.Scene {
     // perfect mesh, zero pixels). Render both windings.
     mesh.hideCCW = false;
     this.setMeshCam(mesh);
-    return { mesh, inner: rIn };
+    return { mesh, inner: rIn, segs };
   }
 
   // Mesh camera calibration (§34, measured in probes 10–13 — do not
@@ -2971,12 +2985,19 @@ class Game extends Phaser.Scene {
     this.ringFill = g;
     this.ringMesh = back.mesh;
     this.worldC.add(this.ringMesh);
-    this.frontRing = this.makeRing(R).mesh;
+    const front = this.makeRing(R);
+    this.frontRing = front.mesh;
     // Fresh random rotation PHASE offset for the FRONT ring on every
     // planet build (§25): the front pattern never aligns with the back
     // ring's. A constant child rotation — the ring still rotates at
-    // exactly the world rate.
-    this.phaseF = Math.random() * Math.PI * 2;
+    // exactly the world rate. §42: the offset is quantized to a whole
+    // number of segments with ODD parity — the front ring's joins stay
+    // internally mirrored (the mirroring lives in its own UVs), and an
+    // odd shift makes the front pattern the back pattern's mirror at
+    // every angle (u_front = 1 − u_back), so the two never coincide.
+    const segA = (Math.PI * 2) / front.segs;
+    const kOdd = 2 * Math.floor(Math.random() * front.segs) + 1;
+    this.phaseF = kOdd * segA;
     this.frontRing.setRotation(this.phaseF);
     this.frontC.add(this.frontRing);
   }
