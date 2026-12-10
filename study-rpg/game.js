@@ -1749,9 +1749,18 @@ function makePanels() {
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">デバッグメニュー</h2></div>
         <div class="menu-actions">
-          ${button('おかね +1000', 'debug-gold')}
+          ${button('おかね +1000', 'debug-gold')}${button('キャラクター初期化', 'debug-reset')}
         </div>
       </div>`;
+    },
+    // §81 (user order): character reset is two-step — this confirm
+    // swaps in inside the panel (no modal/popup, same composition
+    // as the §59 shop confirm); はい resets, いいえ returns.
+    debugResetConfirm() {
+      content.innerHTML = panel(null, `<div class="panel-body shop-confirm">
+        <p class="confirm-text">ほんとうに 初期化する？</p>
+        <p class="caption">おかねは そのまま、ほかは ぜんぶ 最初にもどるよ</p>
+      </div>`, `${button('いいえ', 'debug-reset-no')}${button('はい', 'debug-reset-yes', { primary: true })}`);
     },
     loadout(state) {
       // §58: no panel title, no もどる row — the toolbar ✕ steps
@@ -2042,7 +2051,7 @@ const menuButton = document.querySelector('#open-menu');
 // the previous menu screen; only at the menu top does it close the
 // menu entirely (menuBack, defined by the show* helpers below).
 // Every submenu's もどる row stays deleted.
-const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug'];
+const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug', 'debug-reset'];
 // Stack-pop history of MENU_STACK phases: entering a submenu
 // pushes, revisiting an ancestor truncates (the programmatic
 // returns in equipGear/setSkill ride this), leaving the menu
@@ -2665,6 +2674,31 @@ const showDebug = () => {
   setPhase('debug');
   ui.debugMenu();
 };
+const showDebugResetConfirm = () => {
+  setPhase('debug-reset');
+  ui.debugResetConfirm();
+};
+// §81 (user order): キャラクター初期化 — gold is KEPT, everything
+// else goes back to a fresh save (level/EXP/HP, skills+loadout,
+// owned+equipped gear, notes/chests/defeated/housing/defense,
+// steps). Appearance, starter subject, name and the current
+// position/planet stay, so the hero resets in place.
+function resetCharacter() {
+  const keep = {
+    gold: state.gold, appearance: state.appearance, name: state.name,
+    starterSubject: state.starterSubject, map: state.map, x: state.x, y: state.y,
+    facing: state.facing, planet: state.planet, s: state.s, roomS: state.roomS,
+    muted: state.muted,
+  };
+  Object.assign(state, freshSave(state.starterSubject, { appearance: state.appearance }), keep);
+  state.hp = playerMaxHp(state);
+  page = 0; slot = 0; selectedDecor = null;
+  bridge.world.updateEquipment();
+  bridge.world.updateCosmetic();
+  bridge.world.refreshHousing();
+  persist();
+  showDebug();
+}
 const showReview = () => {
   setPhase('review');
   ui.review(state.notes, page);
@@ -2894,8 +2928,15 @@ const commands = {
   // §79 (user order): debug submenu — おかね +1000 adds the gold,
   // persists (persist() re-runs ui.status, so the toolbar gold
   // updates immediately), and stays in the submenu for repeats.
+  // §81: キャラクター初期化 opens its in-panel confirm phase.
   debug: {
     'debug-gold': () => { state.gold += 1000; persist(); },
+    'debug-reset': showDebugResetConfirm,
+    'close-menu': menuBack,
+  },
+  'debug-reset': {
+    'debug-reset-yes': resetCharacter,
+    'debug-reset-no': showDebug,
     'close-menu': menuBack,
   },
   loadout: { slot: arg => { slot = Number(arg); showSkillPicker(); }, 'close-menu': menuBack },
