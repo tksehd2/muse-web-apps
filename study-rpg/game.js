@@ -180,6 +180,10 @@ function readSave(storage) {
       const id = saved.equipped?.[slot];
       if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
     }
+    // §54 (user order): the body slot is abolished — equipment is weapon
+    // + hat only, NO clothes. A legacy save's body gear is silently
+    // unequipped on load (the owned entry stays in the data, inert).
+    equipped.body = null;
     // Legacy saves stored the hero as 'male'/'female'; map them onto the two
     // protagonists so an old save never silently drops the player to pencil.
     const legacyAppearance = { male: 'pencil', female: 'eraser' }[saved.appearance];
@@ -344,7 +348,9 @@ function setGear(save, slot, id) {
 }
 
 function gearEffects(save, effect, element) {
-  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item &&
+  // §54: body-slot items (vest/raincoat) never apply effects any more —
+  // the slot is abolished even if a legacy save still lists one.
+  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item && item.slot !== 'body' &&
     (item.effect === effect || (item.effect === `element${effect[0].toUpperCase()}${effect.slice(1)}` && item.element === element)));
 }
 
@@ -593,9 +599,9 @@ const SHOP_ROLES = Object.freeze({
 });
 
 // Extra shop labels for roles that are not interior merchants.
-// 'armor' (§47) is the field weapon-b shop: it combines the original
-// ぼうし (head) and ふく (body) merchants into one armour shop — see
-// FIELD_SHOP_ROLES below.
+// 'armor' (§47) is the field weapon-b shop: originally the ぼうし (head)
+// + ふく (body) merchants combined; since §54 abolished the body slot
+// it stocks head gear only — see FIELD_SHOP_ROLES below.
 const SHOP_LABELS = Object.freeze({ armor: 'ぼうぐ' });
 
 function makeShop(id, staff) {
@@ -1410,8 +1416,13 @@ function choices(quiz, command) {
 // shield backdrop (assets/guard-shield-big.png, model-drawn at 2x of
 // its ~280px display size) with the text centred OVER it, larger.
 // The old 46px icon-shield was far too small to read as a backdrop.
-const guardTitle = (id = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
-  <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span>ガードチャンス！</span></h2>`;
+// §54 fix (user phone report on v54): the shield renders at 70% size
+// (see style.css), and the quiz view's subtitle rides INSIDE the
+// composition — a .guard-text column stacks it immediately below the
+// title line, ON the shield, instead of a separate row that landed
+// under the shield's bottom edge.
+const guardTitle = (id = '', sub = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
+  <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span class="guard-text"><span class="guard-main">ガードチャンス！</span>${sub ? `<span class="guard-sub">${sub}</span>` : ''}</span></h2>`;
 
 function skillButton(skill, command, arg, detail, weak = false, disabled = false) {
   if (!skill) return command === 'slot'
@@ -1459,13 +1470,16 @@ function makePanels() {
   let preview;
   const titleArt = appearance => `<img class="creation-portrait" src="assets/part-${appearance}-body.png" alt="">`;
   function purchaseList(role, items, gold, note) {
+    // §54 (user order): NO bottom row in shops — the gold text and the
+    // もどる (quit) button row is deleted; gold already shows in the
+    // toolbar, and the toolbar menu button morphs into the drawn ✕
+    // that closes the shop (see syncMenuButton). The bought-note rode
+    // on that row and goes with it; a purchase still shows on the item
+    // itself (もっている) with the coin sound.
     const previous = content.querySelector('.merchant-list');
     const y = previous?.dataset.merchant === role ? previous.scrollTop : 0;
     content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role]?.label ?? SHOP_LABELS[role] ?? role)}">
       <div class="skills shop-list merchant-list" data-merchant="${role}">${items}</div>
-      <div class="footer merchant-footer"><span class="caption shop-note" role="status">${html(note)}</span>
-        <span class="merchant-gold" aria-label="所持金">${gold}G</span>
-        ${button('もどる', 'close-shop', { primary: true })}</div>
     </section>`;
     content.querySelector('.merchant-list').scrollTop = y;
   }
@@ -1709,8 +1723,10 @@ function makePanels() {
       purchaseList(subject, items, state.gold, bought ? `${SKILL_BY_ID[bought].name}を かったよ！` : '');
     },
     gearShop(state, slot, bought) {
+      // §54: 'armor' sells HEAD families only — the body families
+      // (vest/raincoat) left the stock when the body slot was abolished.
       const items = GEAR.filter(item => slot === 'armor'
-        ? (item.slot === 'head' || item.slot === 'body')
+        ? item.slot === 'head'
         : item.slot === slot).map(item => {
         const owned = hasGear(state, item.id);
         return gearButton(item, 'buy-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
@@ -1719,7 +1735,8 @@ function makePanels() {
       purchaseList(slot, items, state.gold, bought ? `${GEAR_BY_ID[bought].name}を かったよ！` : '');
     },
     equipment(state) {
-      const slots = Object.entries(GEAR_SLOTS).map(([slot, label]) => {
+      // §54: the menu shows weapon + head only — no body (clothes) slot.
+      const slots = Object.entries(GEAR_SLOTS).filter(([slot]) => slot !== 'body').map(([slot, label]) => {
         const item = GEAR_BY_ID[state.equipped[slot]];
         return gearButton(item, 'pick-equipment', slot, `${label} ・ ${item?.name ?? 'なし'}`,
           item ? gearDescription(item) : 'えらんで そうびする');
@@ -1791,8 +1808,7 @@ function makePanels() {
         <span class="guard-number" aria-hidden="true">${index + 1}.</span><span class="guard-option">${html(value)}</span>
       </button>`).join('');
       defense.innerHTML = `<section class="defense-quiz" aria-labelledby="defense-title">
-        ${guardTitle('defense-title')}
-        <p class="guard-instruction">こたえて ふせごう！</p>
+        ${guardTitle('defense-title', 'こたえて ふせごう！')}
         <div class="guard-time">
           <div class="timer" role="progressbar" aria-label="残り時間" aria-valuemin="0" aria-valuemax="100"><i></i></div>
           <span id="defense-seconds"></span>
@@ -1874,11 +1890,16 @@ const menuButton = document.querySelector('#open-menu');
 // defense — the toolbar menu button BECOMES the quit button (glyph
 // swaps to ✕, data-cmd to 'quiz-quit'); back at skill select (or
 // anywhere else) it is the plain menu button again.
+// Shop close morph (§54, user order): the same morph while a shop is
+// open — the button shows the drawn ✕ with data-cmd 'close-shop'
+// (both shop phases dispatch it to enterWorld); reverts on close.
 const syncMenuButton = () => {
-  const quit = phase === 'attack-quiz' || phase === 'defense';
+  const quiz = phase === 'attack-quiz' || phase === 'defense';
+  const shop = phase === 'gear-shop' || phase === 'skill-shop';
+  const quit = quiz || shop;
   menuButton.classList.toggle('quiz-quit', quit);
-  menuButton.dataset.cmd = quit ? 'quiz-quit' : 'open-menu';
-  menuButton.setAttribute('aria-label', quit ? 'やめる' : 'メニュー');
+  menuButton.dataset.cmd = quiz ? 'quiz-quit' : shop ? 'close-shop' : 'open-menu';
+  menuButton.setAttribute('aria-label', quiz ? 'やめる' : shop ? 'とじる' : 'メニュー');
 };
 const setPhase = next => {
   if (phase === 'talk' && next !== 'talk') {
@@ -1913,8 +1934,9 @@ function clinicTargets(planetId) {
 // gear — weapon （ぶき） / head （ぼうし） / body （ふく）; skills — math /
 // english / japanese. The field has TWO weapon-shop buildings, so:
 //   weapon-a -> 'weapon' (the ぶき merchant: swords & rods)
-//   weapon-b -> 'armor'  (ぼうぐ: the ぼうし + ふく merchants combined —
-//                         its building carries a shield emblem)
+//   weapon-b -> 'armor'  (ぼうぐ: the ぼうし merchant — head gear only
+//                         since §54 abolished the body slot; its
+//                         building carries a shield emblem)
 // and the three skill shops map one-to-one onto their subjects.
 const FIELD_SHOP_ROLES = Object.freeze({
   'weapon-a': 'weapon',
@@ -2483,7 +2505,7 @@ function setSkill(id) {
 
 function openShop(role) {
   // 'armor' (§47): the field armour shop — not an interior SHOP_ROLES
-  // merchant, it reuses the gear-shop panel over head+body slots.
+  // merchant, it reuses the gear-shop panel over the head slot (§54).
   if (role === 'armor') {
     shopRole = role;
     setPhase('gear-shop');
@@ -2510,7 +2532,7 @@ function buySkill(id) {
 
 function buyGear(id) {
   const slot = GEAR_BY_ID[id]?.slot;
-  const inShop = shopRole === 'armor' ? (slot === 'head' || slot === 'body') : slot === shopRole;
+  const inShop = shopRole === 'armor' ? slot === 'head' : slot === shopRole;
   if (!inShop || !purchaseGear(state, id)) return;
   bridge.sound('coin');
   persist();
@@ -2523,7 +2545,7 @@ function showEquipment() {
 }
 
 function pickEquipment(nextSlot) {
-  if (!Object.hasOwn(GEAR_SLOTS, nextSlot)) return;
+  if (!Object.hasOwn(GEAR_SLOTS, nextSlot) || nextSlot === 'body') return;
   setPhase('pick-equipment');
   gearSlot = nextSlot;
   ui.pickEquipment(state, gearSlot);
@@ -2760,6 +2782,23 @@ const EPARTS = {
   footR: { key: 'efootR', x: 18.9, y: -10.8,  ox: 0.5, oy: 0.5 },
 };
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
+// Equip visuals (§54, user order): family-level art (grades share the
+// family look), generated via the icon pipeline and normalized to
+// native display size (work/normalize_equip.py). EQUIP_ORIGIN is the
+// GRIP point of each weapon as a fraction of its sprite — the sprite's
+// origin sits in the front hand and the hand draws OVER it at the grip
+// (settled rule). HAT_ORIGIN is each hat's seat point; HAT_ANCHOR is
+// the distance from the body origin to that seat point along the body
+// axis, per hero (head top: pencil 151 / eraser 124 above the origin).
+const EQUIP_ORIGIN = {
+  'sword': [0.179, 0.802], 'fire-rod': [0.173, 0.809], 'water-rod': [0.189, 0.815],
+  'grass-rod': [0.159, 0.844], 'keen-sword': [0.199, 0.786], 'lucky-sword': [0.213, 0.781],
+};
+const HAT_ORIGIN = { cap: [0.605, 0.653], band: [0.415, 0.472] };
+const HAT_ANCHOR = {
+  cap: { pencil: 141, eraser: 116 },
+  band: { pencil: 121, eraser: 94 },
+};
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
 // every situation, only rotates in place — the Earth doesn't wobble
@@ -2804,6 +2843,9 @@ class Game extends Phaser.Scene {
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
       .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
+    // Worn-item sprites (§54): one per weapon/head family.
+    ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band']
+      .forEach(k => this.load.image('equip-' + k, A + 'equip-' + k + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
     for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '.png');
   }
@@ -3069,6 +3111,10 @@ class Game extends Phaser.Scene {
     this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
     this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
     this.char.add(this.cosmeticSpr);
+    // Worn weapon (§54): added BEFORE the parts so every part — above
+    // all the front HAND at the grip — draws over it.
+    this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
+    this.char.add(this.equipWeaponSpr);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
       const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy);
@@ -3077,8 +3123,29 @@ class Game extends Phaser.Scene {
       this.char.add(spr);
     }
     this.char.bringToTop(this.parts.body.spr);
+    // Worn hat (§54): on TOP of the body, glued to the head.
+    this.equipHatSpr = this.add.image(0, 0, 'equip-cap').setVisible(false);
+    this.char.add(this.equipHatSpr);
     this.applyBodyFacing();
     this.w_updateCosmetic();
+    this.refreshEquipSprites();
+  }
+  // §54: swap the worn-item sprites to the current equipment (called
+  // from makeChar — so reload/respawn/rebuild restore them — and from
+  // w_updateEquipment when the player equips/unequips).
+  refreshEquipSprites() {
+    if (!this.equipWeaponSpr) return;
+    const w = GEAR_BY_ID[state.equipped.weapon];
+    if (w && EQUIP_ORIGIN[w.family]) {
+      const o = EQUIP_ORIGIN[w.family];
+      this.equipWeaponSpr.setTexture('equip-' + w.family).setOrigin(o[0], o[1]).setVisible(true);
+    } else this.equipWeaponSpr.setVisible(false);
+    const h = GEAR_BY_ID[state.equipped.head];
+    if (h && HAT_ORIGIN[h.family]) {
+      const o = HAT_ORIGIN[h.family];
+      this.equipHatSpr.setTexture('equip-' + h.family).setOrigin(o[0], o[1]).setVisible(true);
+      this.equipHatFam = h.family;
+    } else { this.equipHatSpr.setVisible(false); this.equipHatFam = null; }
   }
   rebuildChar() { this.makeChar(); }
   applyFacing() {
@@ -3126,6 +3193,28 @@ class Game extends Phaser.Scene {
       P.handL.spr.setRotation(0.09 * Math.sin(ph + 0.8) * F);
       P.handR.spr.setPosition(P.handR.bx * F, P.handR.by + 0.6 * Math.sin(ph + 0.8 + Math.PI));
       P.handR.spr.setRotation((-0.09 * Math.sin(ph + 0.8) + (this.handBoost || 0)) * F);
+    }
+    // Worn items (§54) ride the rig every frame: the weapon copies the
+    // FRONT hand (right hand when facing right) — position, sway and
+    // the attack boost — with a small forward tilt; the hat is glued
+    // to the head by rotating its anchor offset with the body.
+    const W = this.equipWeaponSpr;
+    if (W && W.visible) {
+      const hand = F > 0 ? P.handR.spr : P.handL.spr;
+      W.setPosition(hand.x, hand.y);
+      W.setRotation(hand.rotation + 0.12 * F);
+      W.setFlipX(F < 0);
+    }
+    const H = this.equipHatSpr;
+    if (H && H.visible && this.equipHatFam) {
+      const b = P.body.spr;
+      const d = HAT_ANCHOR[this.equipHatFam][state.appearance];
+      H.setPosition(b.x + d * Math.sin(b.rotation), b.y - d * Math.cos(b.rotation));
+      H.setRotation(b.rotation);
+      // The hat art is drawn left-oriented (cap brim points left, band
+      // knot sits right = the back of a left-facing head), so hats
+      // mirror the opposite way to the weapon: flip when facing RIGHT.
+      H.setFlipX(F > 0);
     }
   }
 
@@ -3748,7 +3837,7 @@ class Game extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(55);
     this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
   }
-  w_updateEquipment() { /* gear changes stats only; protagonists wear hat + weapon by design */ }
+  w_updateEquipment() { this.refreshEquipSprites(); }
   w_updateCosmetic() {
     if (this.cosmeticSpr) this.cosmeticSpr.setVisible(state.housing.cosmetic === 'magic-circle');
   }
