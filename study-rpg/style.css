@@ -281,8 +281,11 @@ p, h1, h2, h3 { margin: 0; }
    row and the save notice line are deleted (toolbar shows both). */
 .town-menu { grid-template-rows: min-content minmax(0, 1fr); }
 .menu-top-actions { display: flex; gap: 6px; }
+/* §60: menu actions are a vertical LIST of full-width rows (the
+   sound toggle left the list — it is the speaker icon button in the
+   title row, .sound-menu below). */
 .menu-actions {
-  display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 42px;
+  display: grid; grid-template-columns: 1fr; grid-auto-rows: 42px;
   align-content: start; gap: 6px; min-height: 0;
 }
 .menu-actions .action { min-height: 42px; font-size: 14px; }
@@ -381,6 +384,9 @@ img.advance-cue {
 .town-menu { grid-template-rows: min-content minmax(0, 1fr); }
 .cosmetic-menu { display: grid; place-items: center; padding: 2px 6px; min-height: 31px; }
 .cosmetic-menu .decor-icon { width: 24px; height: 24px; }
+/* §60: sound toggle — drawn speaker icon at the title row's far right. */
+.sound-menu { display: grid; place-items: center; padding: 2px 6px; min-height: 31px; }
+.sound-menu .sound-icon { width: 24px; height: 24px; }
 
 /* merchant purchase lists */
 .merchant-panel { height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; }

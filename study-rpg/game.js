@@ -1705,13 +1705,16 @@ function makePanels() {
       // notice line, and NO もどる button — the toolbar menu button
       // morphs into the drawn ✕ (syncMenuButton): ✕ here closes the
       // menu; inside a submenu it steps back one level (menuBack).
+      // §60 (user order): the actions are a vertical LIST (no grid),
+      // and the sound toggle is an ICON button at the far right of
+      // the title row (drawn speaker pair, icon-sound-on/off).
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">探検メニュー</h2><div class="menu-top-actions">
           ${state.housing.items['magic-circle'] ? `<button type="button" class="action cosmetic-menu" data-cmd="cosmetics" aria-label="みため">${decorPicture(DECOR_BY_ID['magic-circle'])}</button>` : ''}
+          <button type="button" class="action sound-menu" data-cmd="sound" aria-label="${state.muted ? '音：切' : '音：入'}">${uiPicture(state.muted ? 'sound-off' : 'sound-on', 'sound-icon')}</button>
           </div></div>
         <div class="menu-actions">
           ${button('わざの入れかえ', 'loadout')}${button('そうび', 'equipment')}${button('まちがいノート', 'review')}
-          ${button(state.muted ? '音：切' : '音：入', 'sound')}
         </div>
       </div>`;
     },
