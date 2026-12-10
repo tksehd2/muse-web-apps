@@ -1698,41 +1698,39 @@ function makePanels() {
       return true;
     },
     cancelTalkReveal,
-    menu(state, saved) {
-      content.innerHTML = `<div class="ui town-menu" data-menu-view="actions">
+    menu(state) {
+      // §58 (user order): NO status chips row (レベル / 経験値 /
+      // ゴールド — the toolbar already shows all three), NO save
+      // notice line, and NO もどる button — the toolbar menu button
+      // morphs into the drawn ✕ and closes the menu (syncMenuButton).
+      content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">探検メニュー</h2><div class="menu-top-actions">
           ${state.housing.items['magic-circle'] ? `<button type="button" class="action cosmetic-menu" data-cmd="cosmetics" aria-label="みため">${decorPicture(DECOR_BY_ID['magic-circle'])}</button>` : ''}
-          ${button('ステータス', 'menu-summary')}</div></div>
-        <div class="menu-values"><span>レベル ${state.level}</span><span>経験値 ${state.exp}/${expForNext(state.level)}</span><span>ゴールド ${state.gold}G</span></div>
-        <p class="caption menu-save">保存：${saved ? 'このブラウザーに自動保存' : '利用できません'}</p>
+          </div></div>
         <div class="menu-actions">
           ${button('わざの入れかえ', 'loadout')}${button('そうび', 'equipment')}${button('まちがいノート', 'review')}
-          ${button(state.muted ? '音：切' : '音：入', 'sound')}${button('もどる', 'world', { primary: true })}
+          ${button(state.muted ? '音：切' : '音：入', 'sound')}
         </div>
       </div>`;
     },
-    toggleMenuSummary() {
-      const menu = content.querySelector('.town-menu');
-      const showStats = menu.dataset.menuView !== 'stats';
-      menu.dataset.menuView = showStats ? 'stats' : 'actions';
-      menu.querySelector('[data-cmd="menu-summary"]').textContent = showStats ? '操作へ' : 'ステータス';
-    },
     loadout(state) {
-      content.innerHTML = panel('わざの入れかえ', `<div class="panel-body skills">${state.loadout.map((id, i) =>
+      // §58: no panel title, no もどる row — the toolbar ✕ closes
+      // the whole menu stack from inside any submenu.
+      content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map((id, i) =>
         skillButton(SKILL_BY_ID[id], 'slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[id]?.subject]?.label ?? ''}`)).join('')}</div>`,
-      `<span class="caption">入れかえる場所をえらぼう</span>${button('もどる', 'menu', { primary: true })}`);
+      `<span class="caption">入れかえる場所をえらぼう</span>`);
     },
     pickSkill(state, slot, page) {
       const owned = SKILLS.filter(skill => hasSkill(state, skill.id));
       const list = owned.slice(page * 4, page * 4 + 4);
       const last = Math.ceil(owned.length / 4) - 1;
-      content.innerHTML = panel(`${slot + 1}番のわざ`, `<div class="panel-body skills skill-library">${list.map(skill => {
+      // §58: skill-change flow — no title, no もどる (pagination stays).
+      content.innerHTML = panel(null, `<div class="panel-body skills skill-library">${list.map(skill => {
         const canEquip = canEquipSkill(state, slot, skill.id);
         const detail = !canEquip ? 'こうげきわざを のこそう' : state.loadout.includes(skill.id) ? 'セットずみ' : skillValue(skill);
         return skillButton(skill, 'equip', skill.id, detail, false, !canEquip);
       }).join('')}</div>`, `${button('前', 'skill-page', { arg: page - 1, disabled: page === 0 })}
-      <span class="caption">${page + 1}/${last + 1}</span>${button('次', 'skill-page', { arg: page + 1, disabled: page === last })}
-      ${button('もどる', 'loadout')}`);
+      <span class="caption">${page + 1}/${last + 1}</span>${button('次', 'skill-page', { arg: page + 1, disabled: page === last })}`);
     },
     skillShop(state, subject, bought) {
       const items = SKILLS.filter(skill => skill.subject === subject).map(skill => {
@@ -1761,16 +1759,16 @@ function makePanels() {
         return gearButton(item, 'pick-equipment', slot, `${label} ・ ${item?.name ?? 'なし'}`,
           item ? gearDescription(item) : 'えらんで そうびする');
       }).join('');
-      content.innerHTML = panel('そうび', `<div class="panel-body skills skill-library">${slots}</div>`,
-        button('もどる', 'menu', { primary: true }));
+      // §58: no panel title, no もどる row (toolbar ✕ closes).
+      content.innerHTML = panel(null, `<div class="panel-body skills skill-library">${slots}</div>`);
     },
     pickEquipment(state, slot) {
       const items = GEAR.filter(item => item.slot === slot && hasGear(state, item.id)).map(item =>
         gearButton(item, 'equip-gear', item.id, item.name, gearDescription(item), state.equipped[slot] === item.id)).join('');
       const remove = gearButton(null, 'equip-gear', '', 'はずす', 'なにも つけない', !state.equipped[slot]);
-      content.innerHTML = panel(`${GEAR_SLOTS[slot]}の そうび`,
-        `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`,
-        button('もどる', 'equipment', { primary: true }));
+      // §58: no panel title, no もどる row (toolbar ✕ closes).
+      content.innerHTML = panel(null,
+        `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`);
     },
     decoration(housing, selected, message = '') {
       const items = DECOR.filter(item => !item.cosmetic && housing.items[item.id]).map(item =>
@@ -1786,14 +1784,15 @@ function makePanels() {
       const choices = DECOR.filter(item => item.cosmetic && housing.items[item.id]).map(item =>
         `<button type="button" class="skill decor-entry" data-cmd="wear-cosmetic" data-arg="${item.id}" aria-pressed="${housing.cosmetic === item.id}">
           ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${housing.cosmetic === item.id ? 'つけている' : 'あしもとの えんしゅつ'}</small></button>`).join('');
+      // §58: no もどる row (toolbar ✕ closes the menu stack).
       content.innerHTML = panel('みため', `<div class="panel-body skills skill-library">${choices}
-        ${button('はずす', 'wear-cosmetic', { disabled: !housing.cosmetic })}</div>`, button('もどる', 'menu', { primary: true }));
+        ${button('はずす', 'wear-cosmetic', { disabled: !housing.cosmetic })}</div>`);
     },
     review(notes, page) {
+      // §58: no もどる in the footer — pagination stays, ✕ closes.
       content.innerHTML = panel('まちがいノート', noteBox(notes[page]), `${button('前', 'note-page', { arg: page - 1, disabled: page === 0 })}
         <span class="caption">${notes.length ? page + 1 : 0}/${notes.length}</span>
-        ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}
-        ${button('もどる', 'menu', { primary: true })}`);
+        ${button('次', 'note-page', { arg: page + 1, disabled: page + 1 >= notes.length })}`);
     },
     battle(state, battle) {
       // §50 (user order): NO header row in battle — the 「○○との
@@ -1915,13 +1914,19 @@ const menuButton = document.querySelector('#open-menu');
 // Shop close morph (§54, user order): the same morph while a shop is
 // open — the button shows the drawn ✕ with data-cmd 'close-shop'
 // (both shop phases dispatch it to enterWorld); reverts on close.
+// Menu close morph (§58, user order): the same morph while the MENU
+// or any of its submenus is open — the button shows the drawn ✕
+// with data-cmd 'close-menu', which closes the WHOLE menu stack
+// (every submenu's もどる row is deleted; there is no step-back).
+const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics'];
 const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
   const shop = phase === 'gear-shop' || phase === 'skill-shop';
-  const quit = quiz || shop;
+  const menuOpen = MENU_STACK.includes(phase);
+  const quit = quiz || shop || menuOpen;
   menuButton.classList.toggle('quiz-quit', quit);
-  menuButton.dataset.cmd = quiz ? 'quiz-quit' : shop ? 'close-shop' : 'open-menu';
-  menuButton.setAttribute('aria-label', quiz ? 'やめる' : shop ? 'とじる' : 'メニュー');
+  menuButton.dataset.cmd = quiz ? 'quiz-quit' : shop ? 'close-shop' : menuOpen ? 'close-menu' : 'open-menu';
+  menuButton.setAttribute('aria-label', quiz ? 'やめる' : (shop || menuOpen) ? 'とじる' : 'メニュー');
 };
 const setPhase = next => {
   if (phase === 'talk' && next !== 'talk') {
@@ -2504,7 +2509,7 @@ async function returnToTown() {
 
 const showMenu = () => {
   setPhase('menu');
-  ui.menu(state, saved);
+  ui.menu(state);
 };
 const showLoadout = () => {
   setPhase('loadout');
@@ -2635,22 +2640,24 @@ const commands = {
   talk: { 'talk-next': nextTalk },
   'skill-shop': { 'buy-skill': buySkill, 'close-shop': () => enterWorld() },
   'gear-shop': { 'buy-gear': buyGear, 'close-shop': () => enterWorld() },
+  // §58: no step-back commands in the menu stack anymore (the
+  // もどる buttons are deleted) — 'close-menu' (the morphed toolbar
+  // ✕) closes the whole stack to the world from any depth.
   menu: {
-    world: () => enterWorld(),
-    'menu-summary': () => ui.toggleMenuSummary(),
+    'close-menu': () => enterWorld(),
     sound: () => { bridge.muted = state.muted = !state.muted; persist(); showMenu(); },
     loadout: showLoadout,
     equipment: showEquipment,
     cosmetics: () => { setPhase('cosmetics'); ui.cosmetics(state.housing); },
     review: () => { page = 0; showReview(); },
   },
-  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, menu: showMenu },
-  equipment: { 'pick-equipment': pickEquipment, menu: showMenu },
-  'pick-equipment': { 'equip-gear': equipGear, equipment: showEquipment },
+  loadout: { slot: arg => { slot = Number(arg); page = 0; showSkillPage(); }, 'close-menu': () => enterWorld() },
+  equipment: { 'pick-equipment': pickEquipment, 'close-menu': () => enterWorld() },
+  'pick-equipment': { 'equip-gear': equipGear, 'close-menu': () => enterWorld() },
   'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
-  cosmetics: { 'wear-cosmetic': setCosmetic, menu: showMenu },
-  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, loadout: showLoadout },
-  review: { 'note-page': arg => { page = Number(arg); showReview(); }, menu: showMenu },
+  cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': () => enterWorld() },
+  'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, 'close-menu': () => enterWorld() },
+  review: { 'note-page': arg => { page = Number(arg); showReview(); }, 'close-menu': () => enterWorld() },
   battle: { skill: chooseSkill },
   'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
   defense: { 'guard-answer': arg => submitGuard(Number(arg)), 'quiz-quit': cancelDefenseQuiz },
@@ -2721,11 +2728,11 @@ window.addEventListener('keydown', event => {
     if (phase === 'character-create') showTitle();
     else if (phase === 'attack-quiz') commands[phase]['cancel-quiz']();
     else if (phase === 'defense') cancelDefenseQuiz();
-    else if (phase === 'talk' || phase === 'menu' || phase === 'skill-shop' || phase === 'gear-shop') enterWorld();
+    // §58: Escape mirrors the toolbar ✕ — anywhere in the menu
+    // stack it closes the whole stack to the world (no step-back).
+    else if (phase === 'talk' || MENU_STACK.includes(phase) || phase === 'skill-shop' || phase === 'gear-shop') enterWorld();
     else if (phase === 'decorate-home') closeDecoration();
-    else if (phase === 'world' || phase === 'loadout' || phase === 'review' || phase === 'equipment' || phase === 'cosmetics') showMenu();
-    else if (phase === 'pick-equipment') showEquipment();
-    else if (phase === 'choose-skill') showLoadout();
+    else if (phase === 'world') showMenu();
   }
 });
 window.addEventListener('keyup', event => {
