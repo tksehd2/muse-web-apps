@@ -2783,7 +2783,7 @@ function setSkill(id) {
     backToShopList();
     return;
   }
-  showMenuEquipped(`${SKILL_BY_ID[id].name}を わざ${slot + 1}に そうびしたよ！`, showLoadout);
+  showMenuEquipResult(`${SKILL_BY_ID[id].name}を わざ${slot + 1}に そうびしたよ！`, showLoadout);
 }
 
 function openShop(role) {
@@ -2874,7 +2874,9 @@ const showShopSlotSelect = () => {
 // わざの入れかえ loadout) shows the same beat, then returns to the
 // menu screen it came from (equipment / loadout). A tap (or ✕ /
 // Escape) during the menu beat skips straight back there.
-// Unequip （はずす) never comes here — equip only.
+// §88 (user order): gear unequip （はずす) shows the same beat with
+// 「○○を はずしたよ！」. The skill loadout has no slot-clear
+// action (pickSkill only swaps owned skills), so skills are equip-only.
 function showEquipBeat(beatPhase, message, returnTo) {
   cancelEquipBeat();
   equipBeatReturn = returnTo;
@@ -2893,7 +2895,7 @@ function finishEquipBeat() {
 function showShopEquipped(message) {
   showEquipBeat('shop-equipped', message, backToShopList);
 }
-function showMenuEquipped(message, returnTo) {
+function showMenuEquipResult(message, returnTo) {
   showEquipBeat('menu-equipped', message, returnTo);
 }
 
@@ -2945,15 +2947,21 @@ function pickEquipment(nextSlot) {
 }
 
 function equipGear(id) {
+  const previousId = state.equipped[gearSlot];
   if (!setGear(state, gearSlot, id || null)) return;
   state.hp = Math.min(state.hp, playerMaxHp(state));
   bridge.world.updateEquipment();
   persist();
-  // §86: equipping via the menu shows the result beat, then
-  // returns to the equipment menu. Unequip （はずす, no id) goes
-  // straight back with no beat.
-  if (!id) { showEquipment(); return; }
-  showMenuEquipped(`${GEAR_BY_ID[id].name}を そうびしたよ！`, showEquipment);
+  // §86/§88: equipping or unequipping via the menu shows the
+  // result beat, then returns to the equipment menu. Tapping
+  // はずす while the slot is already empty removes nothing, so
+  // it returns directly without a false result message.
+  if (!id) {
+    if (!previousId) { showEquipment(); return; }
+    showMenuEquipResult(`${GEAR_BY_ID[previousId].name}を はずしたよ！`, showEquipment);
+    return;
+  }
+  showMenuEquipResult(`${GEAR_BY_ID[id].name}を そうびしたよ！`, showEquipment);
 }
 
 function openDecoration() {
