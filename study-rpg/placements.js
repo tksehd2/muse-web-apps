@@ -17,10 +17,13 @@
 //          interacts with here.
 //
 // ENTRY FIELDS:
-//   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' | 'skill'
+//   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' |
+//            'skill-fire' | 'skill-water' | 'skill-grass'
 //            (the sprite: tree → prop-tree; buildings' texture keys
 //            equal their type names. All buildings are authored to
-//            fit a 256×256 box, §44.)
+//            fit a 256×256 box, §44/§45. The three skill shops are
+//            one per element, each in its element's point colour:
+//            fire #ff9267 / water #70c8fc / grass #a5e487.)
 //   deg:     position as an ANGLE IN DEGREES around the planet.
 //            Convention: 0° is the TOP of the planet (the point that
 //            sits at the hero's anchor when the world rotation is 0).
@@ -46,14 +49,20 @@ const PLACEMENTS = {
       { type: 'tree',  deg: 39.6 },
       { type: 'house', deg: 130 },
       { type: 'tree',  deg: 152.8 },
-      // Shop cluster (§44, user layout): the two weapon shops stuck
-      // right together (따닥) with the skill shop as the next-door
-      // neighbour. Spacing computed from the placed sprite widths
-      // (weapon-a 231, weapon-b 215, skill 204 units) for ~10-unit
-      // edge gaps at R=1222 (1° ≈ 21.3 units).
-      { type: 'weapon-a', deg: 195 },
-      { type: 'weapon-b', deg: 206 },
-      { type: 'skill',    deg: 216.3 },
+      // Shop cluster (§44 layout, §45 expansion): the two weapon
+      // shops stuck right together (따닥), then the THREE skill
+      // shops (one per element, §45) as next-door neighbours — five
+      // buildings in one row so buying never needs a long walk.
+      // Spacing computed from the placed sprite widths (weapon-a
+      // 231, weapon-b 215, skill-fire 229, skill-water 230,
+      // skill-grass 212 units) for ~10-unit edge gaps at R=1222
+      // (1° ≈ 21.3 units); the row is centred on the §44 cluster's
+      // span centre (≈205.3°).
+      { type: 'weapon-a',    deg: 183.6 },
+      { type: 'weapon-b',    deg: 194.5 },
+      { type: 'skill-fire',  deg: 205.4 },
+      { type: 'skill-water', deg: 216.7 },
+      { type: 'skill-grass', deg: 227.5 },
       { type: 'house', deg: 245 },
       { type: 'tree',  deg: 271.7 },
       { type: 'house', deg: 330, flip: true },
