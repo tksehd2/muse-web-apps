@@ -99,7 +99,15 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
     const prompt = subject === 'english'
       ? (column === 0 ? '日本語では？' : '英語では？')
       : (column === 0 ? '読み方は？' : '漢字で書くと？');
-    return { subject, prompt, question: row[column], answer, options: shuffle([answer, ...options], rng), explanation: `「${row[0]}」 ⇔ 「${row[1]}」` };
+    const question = row[column];
+    // One-line headline (§51, user order): the word and the hint are
+    // merged into a single question sentence — 「木」を 英語で？ —
+    // shown alone above the choices; there is no separate prompt row
+    // or footer anymore.
+    const headline = subject === 'english'
+      ? `「${question}」を ${column === 0 ? '日本語' : '英語'}で？`
+      : column === 0 ? `「${question}」の 読み方は？` : `「${question}」を 漢字で書くと？`;
+    return { subject, prompt, question, headline, answer, options: shuffle([answer, ...options], rng), explanation: `「${row[0]}」 ⇔ 「${row[1]}」` };
   }
   const kind = pickInt(rng, 0, advanced ? 4 : 2);
   let question, value, explanation;
@@ -133,7 +141,7 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
   const nearby = [1, -1, 2, -2, 5, -5, 10, -10].map(n => value + n).filter(n => n > 0);
   const answer = String(value);
   const options = shuffle([answer, ...shuffle(nearby, rng).slice(0, 3).map(String)], rng);
-  return { subject, prompt: '計算しよう', question, answer, options, explanation };
+  return { subject, prompt: '計算しよう', question, headline: question, answer, options, explanation };
 }
 
 const spawn = Object.freeze({ map: 'street', x: 10, y: 8, facing: 'up' });
@@ -1754,8 +1762,12 @@ function makePanels() {
       }).join('')}</div>`);
     },
     attackQuiz(skill, quiz) {
-      content.innerHTML = panel(skill.name, `<div class="panel-body quiz-body"><p class="question">${html(quiz.question)}</p>${choices(quiz, 'answer')}</div>`,
-        `<span class="caption">${html(quiz.prompt)}</span>${button('やめる', 'cancel-quiz')}`, SUBJECTS[skill.subject].label);
+      // §51 (user order): the panel keeps ONLY the one-line question
+      // and the choices — the skill-name/subject row and the footer
+      // (prompt + やめる) are deleted, space collapses (panel(null)).
+      // The skill name floats over the hero on stage (a_beginCast)
+      // and quitting is the morphed toolbar menu button.
+      content.innerHTML = panel(null, `<div class="panel-body quiz-body"><p class="question one-line">${html(quiz.headline)}</p>${choices(quiz, 'answer')}</div>`);
     },
     defenseIntro() {
       defense.dataset.view = 'intro';
@@ -1764,7 +1776,7 @@ function makePanels() {
     },
     showDefense(quiz) {
       defense.dataset.view = 'quiz';
-      const question = quiz.subject === 'math' ? `${quiz.question} = ?` : quiz.question;
+      const question = quiz.subject === 'math' ? `${quiz.question} = ?` : quiz.headline;
       const answers = quiz.options.map((value, index) => `<button type="button" class="choice guard-choice"
         data-cmd="guard-answer" data-arg="${index}" aria-keyshortcuts="${index + 1}">
         <span class="guard-number" aria-hidden="true">${index + 1}.</span><span class="guard-option">${html(value)}</span>
@@ -1776,8 +1788,7 @@ function makePanels() {
           <div class="timer" role="progressbar" aria-label="残り時間" aria-valuemin="0" aria-valuemax="100"><i></i></div>
           <span id="defense-seconds"></span>
         </div>
-        <p class="guard-prompt">${html(quiz.prompt)}</p>
-        <p class="question">${html(question)}</p>
+        <p class="question${quiz.subject === 'math' ? '' : ' one-line'}">${html(question)}</p>
         <div class="guard-answers">${answers}</div>
       </section>`;
       defense.hidden = false;
@@ -1849,6 +1860,17 @@ const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
 let fieldTimer, heldMove;
 
 const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+const menuButton = document.querySelector('#open-menu');
+// Quiz quit morph (§51, user order): DURING a quiz — attack or
+// defense — the toolbar menu button BECOMES the quit button (glyph
+// swaps to ✕, data-cmd to 'quiz-quit'); back at skill select (or
+// anywhere else) it is the plain menu button again.
+const syncMenuButton = () => {
+  const quit = phase === 'attack-quiz' || phase === 'defense';
+  menuButton.classList.toggle('quiz-quit', quit);
+  menuButton.dataset.cmd = quit ? 'quiz-quit' : 'open-menu';
+  menuButton.setAttribute('aria-label', quit ? 'やめる' : 'メニュー');
+};
 const setPhase = next => {
   if (phase === 'talk' && next !== 'talk') {
     ui.cancelTalkReveal();
@@ -1857,6 +1879,7 @@ const setPhase = next => {
   if (phase === 'world' && next !== 'world') stopHold();
   phase = next;
   ui.game.dataset.phase = next;
+  syncMenuButton();
 };
 const persist = () => {
   syncSaveCoords();
@@ -2209,12 +2232,35 @@ function showBattle() {
   ui.battle(state, battle.foe);
 }
 
+function cancelAttackQuiz() {
+  // The old やめる semantics (now the morphed menu button / Escape):
+  // back to skill select — no turn consumed, no foe free hit. The
+  // casting effect on the hero stops with the quiz.
+  quiz = chosenSkill = null;
+  bridge.arena.endCast();
+  showBattle();
+}
+
+function cancelDefenseQuiz() {
+  if (phase !== 'defense') return;
+  // Same quit semantics for the guard quiz: the pending enemy turn
+  // is discarded outright (no free hit) and control returns to
+  // skill select.
+  battle.pendingEnemyTurn = null;
+  quiz = null;
+  cancelAnimationFrame(guardFrame);
+  ui.hideDefense();
+  showBattle();
+}
+
 function chooseSkill(id) {
   if (!state.loadout.includes(id) || !SKILL_BY_ID[id]) return;
   chosenSkill = SKILL_BY_ID[id];
   quiz = makeQuiz(chosenSkill.subject, chosenSkill.tier);
   setPhase('attack-quiz');
   ui.attackQuiz(chosenSkill, quiz);
+  bridge.arena.beginCast({ name: chosenSkill.name,
+    tint: Number.parseInt(ELEMENTS[SUBJECTS[chosenSkill.subject].element].accent.slice(1), 16) });
 }
 
 function lockedBattle(label, message) {
@@ -2227,6 +2273,10 @@ async function submitAttack(index) {
   if (selected === undefined) return;
   const activeQuiz = quiz, skill = chosenSkill;
   quiz = chosenSkill = null;
+  // The quiz is resolved: the casting effect ends here — a correct
+  // answer flows into the strike (orb) as before, a wrong one
+  // fizzles out.
+  bridge.arena.endCast(selected !== activeQuiz.answer);
   if (selected !== activeQuiz.answer) {
     lockedBattle('自分のターン', 'まちがい！ 相手の攻撃がくる！');
     await takeHit(battle.foe.power, battle.foe.element);
@@ -2546,8 +2596,8 @@ const commands = {
   'choose-skill': { 'skill-page': arg => { page = Number(arg); showSkillPage(); }, equip: setSkill, loadout: showLoadout },
   review: { 'note-page': arg => { page = Number(arg); showReview(); }, menu: showMenu },
   battle: { skill: chooseSkill },
-  'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': () => { quiz = chosenSkill = null; showBattle(); } },
-  defense: { 'guard-answer': arg => submitGuard(Number(arg)) },
+  'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
+  defense: { 'guard-answer': arg => submitGuard(Number(arg)), 'quiz-quit': cancelDefenseQuiz },
   'battle-note': { 'after-note': continueBattle },
   result: { finish: returnToTown },
 };
@@ -2614,6 +2664,7 @@ window.addEventListener('keydown', event => {
   } else if (key === 'Escape' && !event.repeat) {
     if (phase === 'character-create') showTitle();
     else if (phase === 'attack-quiz') commands[phase]['cancel-quiz']();
+    else if (phase === 'defense') cancelDefenseQuiz();
     else if (phase === 'talk' || phase === 'menu' || phase === 'skill-shop' || phase === 'gear-shop') enterWorld();
     else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'world' || phase === 'loadout' || phase === 'review' || phase === 'equipment' || phase === 'cosmetics') showMenu();
@@ -2792,7 +2843,7 @@ class Game extends Phaser.Scene {
     this.faceSign = state.facing === 'left' ? -1 : 1;
     this.walkPhase = 0; this.handBoost = 0; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
-    this.battleMode = null; this.fxCharge = null; this.effectEpoch = 0;
+    this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
     this.phiPx = this.rs;
@@ -3849,6 +3900,7 @@ class Game extends Phaser.Scene {
   }
   exitBattle() {
     this.clearFoeCue();
+    this.clearCast();
     if (this.battleMode?.obj) {
       const spr = this.battleMode.obj.spr;
       spr.setAlpha(1);
@@ -4134,6 +4186,60 @@ class Game extends Phaser.Scene {
       .then(() => this.tw({ targets: icn, alpha: 0, delay: 210, duration: 240, ease: 'Sine.easeIn' }))
       .then(() => icn.destroy());
     return Promise.resolve();
+  }
+  // Casting state (§51, user order): while a skill's quiz is open,
+  // the skill NAME floats over the hero's head and element-coloured
+  // particles converge/glow around the player — the §50 charge-cue
+  // recipe (emitter at (0,0), ring zone, moveTo convergence, p-dot)
+  // mirrored onto the hero. endCast resolves it: correct answers
+  // flow into the strike, wrong answers fizzle (grey scatter).
+  a_beginCast({ name, tint }) {
+    this.clearCast();
+    if (!this.battleMode) return Promise.resolve();
+    const h = this.heroScreen();
+    const hp = this.heroPoint();
+    const label = this.add.text(h.x, h.top - 10, name, {
+      fontFamily: 'sans-serif', fontSize: '17px', fontStyle: 'bold', color: '#fff3cf',
+      stroke: '#243640', strokeThickness: 3,
+    }).setOrigin(0.5, 1).setDepth(46).setAlpha(0);
+    this.castLabel = label;
+    this.tweens.add({ targets: label, alpha: 1, y: label.y - 6, duration: 180, ease: 'Back.easeOut' });
+    const ringZone = { getRandomPoint: point => {
+      const a = Math.random() * Math.PI * 2;
+      const r = 48 + Math.random() * 18;
+      point.x = hp.x + Math.cos(a) * r;
+      point.y = hp.y + Math.sin(a) * r * 0.8;
+      return point;
+    } };
+    this.fxCast = this.add.particles(0, 0, 'p-dot', {
+      emitZone: { type: 'random', source: ringZone },
+      moveToX: hp.x, moveToY: hp.y,
+      lifespan: { min: 420, max: 620 },
+      alpha: { start: 1, end: 0 },
+      scale: { start: 1.5, end: 0.4 },
+      frequency: 30, quantity: 1,
+    }).setDepth(24);
+    this.fxCast.setParticleTint(tint);
+    return Promise.resolve();
+  }
+  a_endCast(fizzle = false) {
+    if (fizzle && this.fxSpark && this.battleMode) {
+      const hp = this.heroPoint();
+      this.fxSpark.setParticleTint(0x9aa5ad);
+      this.fxSpark.explode(10, hp.x, hp.y);
+    }
+    this.clearCast(fizzle);
+    return Promise.resolve();
+  }
+  clearCast(fizzle = false) {
+    if (this.fxCast) { this.fxCast.destroy(); this.fxCast = null; }
+    if (this.castLabel) {
+      const label = this.castLabel;
+      this.castLabel = null;
+      this.tweens.killTweensOf(label);
+      this.tweens.add({ targets: label, alpha: 0, y: label.y + (fizzle ? 9 : -4), duration: 150,
+        onComplete: () => label.destroy() });
+    }
   }
   async a_victory({ gold, exp }) {
     if (!this.battleMode) return;
