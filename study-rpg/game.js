@@ -653,7 +653,7 @@ const BASE_R = 1024;                   // legacy fallback radius only
 // ACTIVE planet; every arc→angle conversion and wrap reads them, so
 // grounding, rotation rate (speed / R), tape placement and lap length
 // all follow from R automatically.
-let ACTIVE_R = 1012;
+let ACTIVE_R = 1222;
 let CIRC = 2 * Math.PI * ACTIVE_R;     // active planet's circumference — one full lap
 function setActivePlanet(planet) {
   if (!planet) return;
@@ -679,7 +679,7 @@ const TAPES = Object.freeze([
 ]);
 
 const PLANET_ICHICHOME = {
-  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint', R: 1012,
+  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint', R: 1222,
   left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
   houses: [
     { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
@@ -729,7 +729,7 @@ const PLANET_ICHICHOME = {
 };
 
 const PLANET_NORTH_BANK = {
-  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth', R: 1500,
+  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth', R: 815,
   left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
   houses: [],
   // Planet-native placement (§23): quiet nature/canal mood — sparse
@@ -2912,12 +2912,14 @@ class Game extends Phaser.Scene {
   // every join): odd segments run U BACKWARDS (1→0), so at every
   // segment join the texture meets its own mirror image and the drawn
   // pattern (wood grain, doodles, stone blocks) is continuous by
-  // construction instead of being cut. NOTE: with an ODD segment count
-  // (earth 5, north 7) the closing join at local angle 0 remains the
-  // one conventional edge-to-edge join — forcing an even count would
-  // rescale the texture horizontally by ~20% and squash the round
-  // fossils (the §34 lesson), so the count stays
-  // round(circumference / segPx). See PORT_REPORT §42.
+  // construction instead of being cut. §43 (user decision): planet
+  // radii are now CHOSEN so the segment count is EVEN — earth R=1222
+  // (CIRC 7678 ≈ 6 × 1280), north R=815 (CIRC 5121 ≈ 4 × 1280) — so
+  // the mirror alternation closes on itself and the closing (wrap)
+  // join at local angle 0 is mirrored too: ZERO non-mirrored joins,
+  // with no horizontal rescale of the texture (the §34 lesson is
+  // honoured because the radius, not the art, absorbed the fit).
+  // See PORT_REPORT §42/§43.
   // Returns { mesh, inner, segs } — inner = ring's inner radius (fill
   // size), segs = segment count (front-ring phase quantum, §42).
   makeRing(R) {
@@ -3049,10 +3051,23 @@ class Game extends Phaser.Scene {
     const texFor = e => e.type === 'tree'
       ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
       : e.type;   // 'house' / 'shop': texture key == type name
+    // Object sink (§43, user order after v42: objects still read as
+    // FLOATING — bases must be unmistakably BURIED). Every placed
+    // object is sunk so its base sits SINK world units BELOW the
+    // surface line, on top of the standard surfR() anchoring:
+    //   tree/shop: 10 — their bottoms are a trunk flare / a near-flat
+    //     base; at 10 the ground line cuts them where they are wide.
+    //   house: 30 — the pencil-case house's bottom is a broad ROUNDED
+    //     curve (measured on house.png: the drawn width is only
+    //     24px at the bottom tip, 230 at 10 up, 375 at 30 up of a
+    //     534 max). At 10 the ground would cut the narrow tip and it
+    //     still reads rounded/floating; at 30 the line cuts the curve
+    //     at ~70% width and the whole tip is buried — planted.
+    const SINK = { tree: 10, shop: 10, house: 30 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
-      const th = (e.deg ?? 0) * Math.PI / 180, r = surfR();
+      const th = (e.deg ?? 0) * Math.PI / 180, r = surfR() - (SINK[e.type] ?? 10);
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
       spr.setRotation(th);
       (layer === 'front' ? this.frontC : this.worldC).add(spr);
