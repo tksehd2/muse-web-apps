@@ -1375,6 +1375,10 @@ const icon = (kind, id, label = '') =>
   `<img class="${kind}-icon" src="assets/icon-${kind}-${html(id)}.png" alt="${html(label)}">`;
 const button = (label, cmd, { arg = '', primary = false, disabled = false } = {}) =>
   `<button type="button" class="action${primary ? ' primary' : ''}" data-cmd="${cmd}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>${html(label)}</button>`;
+// §83 (user order): confirm/cancel choices are a VERTICAL list —
+// confirm-type on top, cancel-type below (never a left/right pair).
+const confirmActions = (confirm, cancel) =>
+  `<div class="confirm-actions">${confirm}${cancel}</div>`;
 const heading = (title, meta = '', level = 'h2') =>
   `<div class="panel-head"><${level} class="section-name">${html(title)}</${level}><span class="head-info">${typeof meta === 'string'
     ? html(meta) : icon('element', meta.element) + html(meta.text)}</span></div>`;
@@ -1468,8 +1472,10 @@ function gearButton(item, command, arg, title, detail, disabled = false) {
   // diagonally (CSS rotates .buy-gear .gear-icon by -30deg); hats in
   // the shop and every instance in the equipment menu stay upright.
   // (§59 renamed the list command to 'view-gear'; same shop instance.)
+  // §83 ADD (user order): the unequip row (equip-gear with no item)
+  // carries a minus-in-circle; an empty slot row keeps the plus.
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
-    <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture('add')}</span><span class="label">${html(title)}</span>
+    <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture(command === 'equip-gear' ? 'minus' : 'add')}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>
   </button>`;
 }
@@ -1564,7 +1570,7 @@ function makePanels() {
         </div></fieldset>
         <fieldset><legend>すきな かもく</legend><div class="creation-options subjects">${starters}</div></fieldset>
         <p class="title-status" role="status"></p>
-        <div class="footer">${button('もどる', 'title-back')}<button type="submit" class="action primary">ぼうけんを はじめる</button></div>
+        <div class="footer">${confirmActions('<button type="submit" class="action primary">ぼうけんを はじめる</button>', button('もどる', 'title-back'))}</div>
       </form>`;
     },
     titleStatus(text) {
@@ -1658,7 +1664,10 @@ function makePanels() {
       const center = content.querySelector('.interact');
       if (!center) return;
       center.classList.toggle('ready', !!target);
-      center.setAttribute('aria-disabled', String(!target));
+      // §83 ADD: A is always active — with no target it plays the
+      // field swing — so it is never aria-disabled; 'ready' alone
+      // signals that an interaction target is present.
+      center.setAttribute('aria-disabled', 'false');
       const { label, icon } = fieldPresentation(target);
       center.setAttribute('aria-label', label);
       if (center.dataset.icon !== icon) {
@@ -1760,7 +1769,7 @@ function makePanels() {
       content.innerHTML = panel(null, `<div class="panel-body shop-confirm">
         <p class="confirm-text">ほんとうに 初期化する？</p>
         <p class="caption">おかねは そのまま、ほかは ぜんぶ 最初にもどるよ</p>
-      </div>`, `${button('いいえ', 'debug-reset-no')}${button('はい', 'debug-reset-yes', { primary: true })}`);
+      </div>`, confirmActions(button('はい', 'debug-reset-yes', { primary: true }), button('いいえ', 'debug-reset-no')));
     },
     loadout(state) {
       // §58: no panel title, no もどる row — the toolbar ✕ steps
@@ -1836,11 +1845,10 @@ function makePanels() {
             <small>${icon('element', elementId, element.label)}${html(skillValue(skill))}</small>
           </div>
           <p class="detail-desc">${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
-          <p class="detail-price">${owned ? 'もっている' : `${skill.price}G`}</p>
           ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
         </div>`, owned
           ? `<span class="caption">もっている わざだよ</span>${button('やめる', 'detail-back')}`
-          : `${button('やめる', 'detail-back')}${button('かう', 'detail-buy', { primary: true, disabled: poor })}`);
+          : confirmActions(button(`${skill.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
       }
       const item = GEAR_BY_ID[id];
@@ -1854,11 +1862,10 @@ function makePanels() {
           <small>${html(GEAR_SLOTS[item.slot])} ・ グレード${item.grade}</small>
         </div>
         <p class="detail-desc">${html(gearDescription(item))}</p>
-        <p class="detail-price">${owned ? 'もっている' : `${item.price}G`}</p>
         ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
       </div>`, owned
         ? `<span class="caption">${worn ? 'つけている そうびだよ' : 'もっている そうびだよ'}</span>${button('やめる', 'detail-back')}`
-        : `${button('やめる', 'detail-back')}${button('かう', 'detail-buy', { primary: true, disabled: poor })}`);
+        : confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
     },
     // §59: after a purchase the shop asks whether to equip right
     // away — そうびする equips gear on the spot, or opens the
@@ -1868,7 +1875,7 @@ function makePanels() {
       content.innerHTML = panel(null, `<div class="panel-body shop-confirm">
         <p class="confirm-text">${html(name)}を かったよ！</p>
         <p class="caption">いますぐ そうびする？</p>
-      </div>`, `${button('あとで', 'confirm-later')}${button('そうびする', 'confirm-equip', { primary: true })}`);
+      </div>`, confirmActions(button('そうびする', 'confirm-equip', { primary: true }), button('あとで', 'confirm-later')));
     },
     // §82 (user decision): after equipping from the shop, a brief
     // equip-result message holds in the panel (~900ms beat, tap to
@@ -1905,8 +1912,8 @@ function makePanels() {
       content.innerHTML = panel('かぐを かざる',
         `<div class="panel-body skills shop-list decor-list">${items || '<p class="caption">しまってある かぐは ないよ。</p>'}</div>`,
         `<span class="caption" role="status">${html(message || (selected === 'store' ? 'しまう かぐを タッチ' : 'かぐを えらんで、マスを タッチ'))}</span>
-          <button type="button" class="action" data-cmd="select-decor" data-arg="store" aria-pressed="${selected === 'store'}">しまう</button>
-          ${button('おわる', 'close-decoration', { primary: true })}`);
+          ${confirmActions(button('おわる', 'close-decoration', { primary: true }),
+            `<button type="button" class="action" data-cmd="select-decor" data-arg="store" aria-pressed="${selected === 'store'}">しまう</button>`)}`);
     },
     cosmetics(housing) {
       const choices = DECOR.filter(item => item.cosmetic && housing.items[item.id]).map(item =>
@@ -2400,7 +2407,12 @@ function scheduleFieldRefresh() {
 
 function useAction() {
   if (phase !== 'world') return;
-  runFieldAction(bridge.target(), fieldContext);
+  const target = bridge.target();
+  // §83 ADD (user order): A with no action target plays the hero's
+  // §65 attack swing in the field — motion only, no orb, no foe.
+  // With a target present, A is exactly the field interaction.
+  if (!target) { bridge.world.fieldSwing(); return; }
+  runFieldAction(target, fieldContext);
 }
 
 function enterHouse(house) {
@@ -3182,7 +3194,11 @@ const EQUIP_ORIGIN = {
 // seat can never shift toward the back of the head.
 const HAT_ORIGIN = { cap: [0.500, 0.995], band: [0.500, 0.371] };
 const HAT_ANCHOR = {
-  cap: { pencil: 139, eraser: 112 },
+  // §83 ADD (user order): the pencil cap sits 11 units lower (139 →
+  // 128) so ~a third of the pink eraser (34 tall) shows as a band
+  // between the cap's bottom edge and the ferrule. The pencil band
+  // hat and both eraser anchors are unchanged.
+  cap: { pencil: 128, eraser: 112 },
   band: { pencil: 139, eraser: 112 },
 };
 
@@ -3508,8 +3524,8 @@ class Game extends Phaser.Scene {
     this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
     this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
     this.char.add(this.cosmeticSpr);
-    // Worn weapon (§54): added BEFORE the parts so every part — above
-    // all the front HAND at the grip — draws over it.
+    // Worn weapon (§54): created before the parts, then re-layered
+    // below (§83 ADD) above the hat with the hands above it.
     this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
     this.char.add(this.equipWeaponSpr);
     this.parts = {};
@@ -3523,6 +3539,13 @@ class Game extends Phaser.Scene {
     // Worn hat (§54): on TOP of the body, glued to the head.
     this.equipHatSpr = this.add.image(0, 0, 'equip-cap').setVisible(false);
     this.char.add(this.equipHatSpr);
+    // §83 ADD (user order): layering — where hat and weapon overlap
+    // the WEAPON renders above the hat; the HANDS stay above the
+    // weapon at the grip (established rule). Final order:
+    // cosmetic < feet/body < hat < weapon < hands.
+    this.char.bringToTop(this.equipWeaponSpr);
+    this.char.bringToTop(this.parts.handL.spr);
+    this.char.bringToTop(this.parts.handR.spr);
     this.applyBodyFacing();
     this.w_updateCosmetic();
     this.refreshEquipSprites();
@@ -4308,6 +4331,15 @@ class Game extends Phaser.Scene {
     this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
   }
   w_updateEquipment() { this.refreshEquipSprites(); }
+  // §83 ADD: field A with no target — start the §65 swing timeline
+  // (rigUpdate drives armAngle/hand orbit/weapon). Hero only: no
+  // ring cue, orb, burst, or foe. A press mid-swing is ignored so
+  // the phased motion always completes.
+  w_fieldSwing() {
+    if (this.battleMode || this.atkStart != null) return false;
+    this.atkStart = this.time.now;
+    return true;
+  }
   w_updateCosmetic() {
     if (this.cosmeticSpr) this.cosmeticSpr.setVisible(state.housing.cosmetic === 'magic-circle');
   }
@@ -4494,6 +4526,14 @@ class Game extends Phaser.Scene {
   heroScreen() {
     const top = this.char.y - (state.appearance === 'eraser' ? 155 : 170);
     return { x: this.char.x, y: this.char.y, top };
+  }
+  // §83 ADD (user order): floating skill name/icon anchors to the
+  // FINAL equipped top — a worn hat's actual top when it rises above
+  // the bare-head anchor, otherwise the bare-head top exactly as now.
+  heroEquippedTop() {
+    const { top } = this.heroScreen();
+    if (!this.equipHatSpr?.visible || !this.equipHatFam) return top;
+    return Math.min(top, this.equipHatSpr.getBounds().top);
   }
   drawMeter() {
     if (!this.battleMode) return;
@@ -4801,7 +4841,7 @@ class Game extends Phaser.Scene {
   }
   a_showSkillIcon(id) {
     const h = this.heroScreen();
-    const icn = this.add.image(h.x, h.top - 8, `wicon-skill-${id}`).setDepth(46).setAlpha(0.75);
+    const icn = this.add.image(h.x, this.heroEquippedTop() - 8, `wicon-skill-${id}`).setDepth(46).setAlpha(0.75);
     this.tw({ targets: icn, y: icn.y - 12, alpha: 1, duration: 200, ease: 'Back.easeOut' })
       .then(() => this.tw({ targets: icn, alpha: 0, delay: 210, duration: 240, ease: 'Sine.easeIn' }))
       .then(() => icn.destroy());
@@ -4818,7 +4858,7 @@ class Game extends Phaser.Scene {
     if (!this.battleMode) return Promise.resolve();
     const h = this.heroScreen();
     const hp = this.heroPoint();
-    const label = this.add.text(h.x, h.top - 10, name, {
+    const label = this.add.text(h.x, this.heroEquippedTop() - 10, name, {
       fontFamily: 'sans-serif', fontSize: '17px', fontStyle: 'bold', color: '#fff3cf',
       stroke: '#243640', strokeThickness: 3,
     }).setOrigin(0.5, 1).setDepth(46).setAlpha(0);
