@@ -17,16 +17,18 @@
 //          interacts with here.
 //
 // ENTRY FIELDS:
-//   type:    'tree' | 'house' | 'shop'
-//            (the sprite: tree → prop-tree, house → house, shop → shop)
+//   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' | 'skill'
+//            (the sprite: tree → prop-tree; buildings' texture keys
+//            equal their type names. All buildings are authored to
+//            fit a 256×256 box, §44.)
 //   deg:     position as an ANGLE IN DEGREES around the planet.
 //            Convention: 0° is the TOP of the planet (the point that
 //            sits at the hero's anchor when the world rotation is 0).
 //            Degrees increase CLOCKWISE on screen — the direction the
 //            hero travels when walking right — and wrap at 360°.
 //            Arc length along the ground = deg × π/180 × R
-//            (ichichome R=1012 → 1° ≈ 17.7 units;
-//             north-bank R=1500 → 1° ≈ 26.2 units).
+//            (ichichome R=1222 → 1° ≈ 21.3 units;
+//             north-bank R=815 → 1° ≈ 14.2 units).
 //   variant: (optional) tree only: 'gold' → the golden tree sprite
 //            (prop-tree-gold). Omit for the normal green tree.
 //   flip:    (optional) true mirrors the sprite horizontally
@@ -44,14 +46,21 @@ const PLACEMENTS = {
       { type: 'tree',  deg: 39.6 },
       { type: 'house', deg: 130 },
       { type: 'tree',  deg: 152.8 },
-      { type: 'shop',  deg: 200 },
+      // Shop cluster (§44, user layout): the two weapon shops stuck
+      // right together (따닥) with the skill shop as the next-door
+      // neighbour. Spacing computed from the placed sprite widths
+      // (weapon-a 231, weapon-b 215, skill 204 units) for ~10-unit
+      // edge gaps at R=1222 (1° ≈ 21.3 units).
+      { type: 'weapon-a', deg: 195 },
+      { type: 'weapon-b', deg: 206 },
+      { type: 'skill',    deg: 216.3 },
       { type: 'house', deg: 245 },
       { type: 'tree',  deg: 271.7 },
       { type: 'house', deg: 330, flip: true },
     ],
     front: [
       { type: 'tree', deg: 59.4,  variant: 'gold' },
-      { type: 'tree', deg: 222,   variant: 'gold' },
+      { type: 'tree', deg: 160,   variant: 'gold' },
       { type: 'tree', deg: 319.8, variant: 'gold' },
     ],
   },

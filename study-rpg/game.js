@@ -2545,7 +2545,7 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'house', 'weapon-a', 'weapon-b', 'skill', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
@@ -3050,20 +3050,22 @@ class Game extends Phaser.Scene {
       || { back: [], front: [] };
     const texFor = e => e.type === 'tree'
       ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
-      : e.type;   // 'house' / 'shop': texture key == type name
+      : e.type;   // buildings ('house'/'weapon-a'/'weapon-b'/'skill'): texture key == type name
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
-    // surface line, on top of the standard surfR() anchoring:
-    //   tree/shop: 10 — their bottoms are a trunk flare / a near-flat
-    //     base; at 10 the ground line cuts them where they are wide.
-    //   house: 30 — the pencil-case house's bottom is a broad ROUNDED
-    //     curve (measured on house.png: the drawn width is only
-    //     24px at the bottom tip, 230 at 10 up, 375 at 30 up of a
-    //     534 max). At 10 the ground would cut the narrow tip and it
-    //     still reads rounded/floating; at 30 the line cuts the curve
-    //     at ~70% width and the whole tip is buried — planted.
-    const SINK = { tree: 10, shop: 10, house: 30 };
+    // surface line, on top of the standard surfR() anchoring.
+    // §44 re-derivation for the 256-box building set (bottom profiles
+    // measured on the final sprites):
+    //   tree: 10 — trunk flare (§43, unchanged).
+    //   weapon-a / weapon-b / skill: 10 — flat bases (opaque width
+    //     reaches ~250/234/245 of 256 within 2 units of the bottom);
+    //     at 10 the walls visibly enter the ground.
+    //   house: 15 — the dome's bottom corners round over ~5 units
+    //     (width 149 at 2 up, 226 of 256 at 5 up); 15 ≈ the old
+    //     30-at-538px scaled to the 256 box, cutting the dome where
+    //     it is ~90% wide with the whole rounded tip buried.
+    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, skill: 10, house: 15 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
