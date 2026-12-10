@@ -67,6 +67,21 @@ p, h1, h2, h3 { margin: 0; }
 .hp-tag { display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; color: var(--text); }
 .level-tag { font-size: 13px; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
 .hp-heart { font-size: 16px; line-height: 1; color: #d94f6a; }
+/* LOW-HP DANGER (§66): battle-only, hp ≤ 20% — red number + the
+   heart beats in a lub-dub rhythm (double thump, then rest) on a
+   ~0.9 s cycle. Reduced motion: red number only, no pulse. */
+.hp-tag.hp-danger #hp-now { color: #e02424; font-weight: 700; }
+.hp-tag.hp-danger .hp-heart { animation: heartbeat 0.9s ease-in-out infinite; transform-origin: center; }
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  10% { transform: scale(1.35); }
+  20% { transform: scale(1.02); }
+  30% { transform: scale(1.25); }
+  45%, 55% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hp-tag.hp-danger .hp-heart { animation: none; }
+}
 #hp-now, #exp-now, #gold-now { font-variant-numeric: tabular-nums; }
 .exp-meter {
   position: relative; min-width: 0; min-height: 20px; display: grid; place-items: center;
@@ -84,6 +99,19 @@ p, h1, h2, h3 { margin: 0; }
   background: var(--panel);
 }
 .toolbar-button:active { translate: 0 1px; }
+/* ADAPTIVE TOOLBAR (§67, user spec): shop = gold only (+ drawn ✕);
+   battle = HP only, no button at all — except the drawn ✕ during
+   the attack/defense quizzes (data-quiz="true"); field = all. */
+#panel-toolbar[data-mode="shop"] { grid-template-columns: minmax(0, 1fr) auto; }
+#panel-toolbar[data-mode="shop"] .hp-tag,
+#panel-toolbar[data-mode="shop"] .level-tag,
+#panel-toolbar[data-mode="shop"] .exp-meter { display: none; }
+#panel-toolbar[data-mode="battle"] { grid-template-columns: minmax(0, 1fr) auto; }
+#panel-toolbar[data-mode="battle"] .level-tag,
+#panel-toolbar[data-mode="battle"] .exp-meter,
+#panel-toolbar[data-mode="battle"] .toolbar-gold { display: none; }
+#panel-toolbar[data-mode="battle"] #open-menu { display: none; }
+#panel-toolbar[data-mode="battle"][data-quiz="true"] #open-menu { display: grid; }
 @container (max-width: 224px) {
   /* 좁은 패널에서는 툴바 높이를 유지하고 왼쪽만 2단으로 (구 CSS와 동일) */
   #panel-toolbar {

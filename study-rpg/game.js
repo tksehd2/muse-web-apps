@@ -1508,6 +1508,8 @@ function makePanels() {
   const area = document.querySelector('.area-tag');
   const areaName = document.querySelector('#area-name');
   const hpValue = document.querySelector('#hp-now');
+  const hpTag = document.querySelector('.hp-tag');
+  const toolbarEl = document.querySelector('#panel-toolbar');
   const levelValue = document.querySelector('#level-now');
   const expMeter = document.querySelector('#exp-meter');
   const expFill = document.querySelector('#exp-fill');
@@ -1620,6 +1622,28 @@ function makePanels() {
       const exp = `${Math.floor(state.exp / target * 100)}%`;
       const gold = `${state.gold}G`;
       if (hpValue.textContent !== hp) hpValue.textContent = hp;
+      // LOW-HP DANGER SIGNAL (§66, user order): during BATTLE only,
+      // at hp ≤ 20% of max the HP number turns red and the heart
+      // beats (CSS). The phase is read live, and setPhase re-runs
+      // status, so entering/leaving battle toggles it even when hp
+      // itself doesn't change; healing above 20% reverts instantly
+      // via the same path. Field toolbar is never affected.
+      const danger = BATTLE_PHASES.has(phase) && state.hp * 5 <= playerMaxHp(state);
+      hpTag?.classList.toggle('hp-danger', danger);
+      // ADAPTIVE TOOLBAR (§67, user spec): shop phases = GOLD only
+      // (button stays as the drawn ✕, close-shop); battle phases =
+      // HP only and NO button — EXCEPT during the attack/defense
+      // QUIZZES, where the drawn ✕ (quiz-quit) appears and hides
+      // again when the quiz closes; field/normal = everything +
+      // menu button. Driven by data-mode / data-quiz on the toolbar
+      // element; status() runs on every setPhase and persist, so
+      // field→battle→field and field→shop→field restore correctly.
+      const tbMode = SHOP_PHASES.has(phase) ? 'shop' : BATTLE_PHASES.has(phase) ? 'battle' : 'field';
+      if (toolbarEl) {
+        if (toolbarEl.dataset.mode !== tbMode) toolbarEl.dataset.mode = tbMode;
+        const qs = (phase === 'attack-quiz' || phase === 'defense') ? 'true' : 'false';
+        if (toolbarEl.dataset.quiz !== qs) toolbarEl.dataset.quiz = qs;
+      }
       if (levelValue.textContent !== lv) levelValue.textContent = lv;
       if (expValue.textContent !== exp) {
         expValue.textContent = exp;
@@ -1959,6 +1983,10 @@ bridge.arena = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.aren
 bridge.world = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.worldCall(prop, ...args) : undefined });
 
 let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame = 0;
+// Phases that count as "during battle" for battle-scoped UI (§66).
+const BATTLE_PHASES = new Set(['battle', 'attack-quiz', 'resolving', 'defense-intro', 'defense', 'battle-note', 'result']);
+// Shop phases for the adaptive toolbar (§67).
+const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm']);
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
@@ -2024,6 +2052,7 @@ const setPhase = next => {
   trackMenuStack(next);
   ui.game.dataset.phase = next;
   syncMenuButton();
+  ui.status(state);   // §66: phase-scoped toolbar state (low-HP signal) follows transitions
 };
 const persist = () => {
   syncSaveCoords();
@@ -3095,7 +3124,7 @@ class Game extends Phaser.Scene {
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
     this.faceSign = state.facing === 'left' ? -1 : 1;
-    this.walkPhase = 0; this.handBoost = 0; this.charFx = { dx: 0, dy: 0 };
+    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.armVariant = false; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
@@ -3315,10 +3344,16 @@ class Game extends Phaser.Scene {
     // all the front HAND at the grip — draws over it.
     this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
     this.char.add(this.equipWeaponSpr);
+    // ARM VARIANT (§70, comparison probe — NOT shipped): a Graphics
+    // segment drawn shoulder→front hand during the attack swing,
+    // only when this.armVariant is enabled. Sits under the parts, so
+    // the body covers the shoulder end and the hand covers the wrist.
+    this.armGfx = this.add.graphics();
+    this.char.add(this.armGfx);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
       const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy);
-      spr.setFlipX(this.faceSign < 0);
+      spr.setFlipX(name === 'footL' ? this.faceSign > 0 : this.faceSign < 0);   // §68: footL flips opposite (see applyFacing)
       this.parts[name] = { spr, bx: p.x, by: p.y };
       this.char.add(spr);
     }
@@ -3350,9 +3385,17 @@ class Game extends Phaser.Scene {
   rebuildChar() { this.makeChar(); }
   applyFacing() {
     if (!this.parts) return;
-    for (const p of Object.values(this.parts)) {
+    for (const [name, p] of Object.entries(this.parts)) {
       p.spr.setX(p.bx * this.faceSign);
-      p.spr.setFlipX(this.faceSign < 0);
+      // FOOT FLIP (§68, user report): the eraser's feet are a
+      // FRONT-VIEW pair — each foot's oval points OUTWARD from its
+      // stalk (footL native: toe left, footR native: toe right). In
+      // side view BOTH toes must follow facing, so footL flips
+      // OPPOSITE to every other part: facing right it is flipped
+      // (toe right, like footR unflipped); facing left it is native
+      // (toe left, like footR flipped). The old uniform flip left
+      // the back foot pointing backwards in both directions.
+      p.spr.setFlipX(name === 'footL' ? this.faceSign > 0 : this.faceSign < 0);
     }
     this.applyBodyFacing();
   }
@@ -3373,6 +3416,7 @@ class Game extends Phaser.Scene {
     const P = this.parts;
     if (!P) return;
     const F = this.faceSign;
+    if (this.armGfx) this.armGfx.clear();   // §70: redrawn below only in the arm-variant attack
     if (moving) {
       const ph = this.walkPhase;
       P.footL.spr.setPosition((P.footL.bx + 3.2 * Math.sin(ph)) * F, P.footL.by - 2.1 * Math.max(0, Math.sin(ph)));
@@ -3382,7 +3426,7 @@ class Game extends Phaser.Scene {
       P.handL.spr.setPosition((P.handL.bx - 2.3 * Math.sin(ph)) * F, P.handL.by + 0.5 * Math.sin(2 * ph));
       P.handL.spr.setRotation(0.12 * Math.sin(ph) * F);
       P.handR.spr.setPosition((P.handR.bx + 2.3 * Math.sin(ph)) * F, P.handR.by + 0.5 * Math.sin(2 * ph + Math.PI));
-      P.handR.spr.setRotation((-0.12 * Math.sin(ph) + (this.handBoost || 0)) * F);
+      P.handR.spr.setRotation(-0.12 * Math.sin(ph) * F);
     } else {
       const ph = t / 380;
       P.footL.spr.setPosition(P.footL.bx * F, P.footL.by);
@@ -3392,11 +3436,63 @@ class Game extends Phaser.Scene {
       P.handL.spr.setPosition(P.handL.bx * F, P.handL.by + 0.6 * Math.sin(ph + 0.8));
       P.handL.spr.setRotation(0.09 * Math.sin(ph + 0.8) * F);
       P.handR.spr.setPosition(P.handR.bx * F, P.handR.by + 0.6 * Math.sin(ph + 0.8 + Math.PI));
-      P.handR.spr.setRotation((-0.09 * Math.sin(ph + 0.8) + (this.handBoost || 0)) * F);
+      P.handR.spr.setRotation(-0.09 * Math.sin(ph + 0.8) * F);
     }
+    // §65 ATTACK SWING (user: the old motion was "somehow weird"):
+    // the old swing only SPUN the hand sprite around its own centre
+    // (a boost that started at max and decayed — a windshield
+    // wiper). A real sword swing moves the hand along an ARC around
+    // a shoulder anchor on the body, with phased timing. This block
+    // drives this.armAngle (facing space: 0 = rest, negative =
+    // pulled back, positive = swept forward-down); the front hand's
+    // POSITION orbits the anchor and its rotation follows the orbit
+    // angle — and the worn weapon (§54) copies the hand, so the
+    // blade traces the same arc. Timeline (started by a_strike):
+    //   0–120 ms   ANTICIPATION: ease-out to −0.5, body leans back
+    //   120–280 ms SWING: accelerating ease-in, −0.5 → +1.6, body
+    //              leans in to +0.08 at the end — the orb launches
+    //              as the sweep completes (impact, see a_strike)
+    //   280–580 ms RECOVERY: ease-out back to the rest pose
+    if (this.atkStart != null) {
+      const e = t - this.atkStart;
+      let A = 0, lean = 0;
+      if (e < 120) {
+        const k = Math.max(0, e) / 120, q = 1 - (1 - k) * (1 - k);
+        A = -0.5 * q; lean = -0.06 * q;
+      } else if (e < 280) {
+        const k = (e - 120) / 160, q = k * k;
+        A = -0.5 + 2.1 * q; lean = -0.06 + 0.14 * q;
+      } else if (e < 580) {
+        const k = (e - 280) / 300, q = 1 - Math.pow(1 - k, 3);
+        A = 1.6 * (1 - q); lean = 0.08 * (1 - q);
+      } else this.atkStart = null;
+      this.armAngle = A;
+      if (this.atkStart != null) {
+        const hand = F > 0 ? P.handR : P.handL;
+        // Shoulder anchor: inside the body's front half at hand
+        // height. The hand's rest offset from the anchor is purely
+        // horizontal, so rotating that offset by A traces the arc.
+        const ax = Math.abs(hand.bx) * 0.45, ay = hand.by;
+        const r = Math.abs(hand.bx) - ax;
+        hand.spr.setPosition((ax + r * Math.cos(A)) * F, ay + r * Math.sin(A));
+        hand.spr.setRotation(A * F);
+        P.body.spr.setRotation(P.body.spr.rotation + lean * F);
+        // §70 ARM VARIANT (flag-gated, ships OFF): a simple doodle
+        // arm segment — crayon stroke ≈ hand width — connecting the
+        // shoulder anchor to the front hand for the whole swing.
+        if (this.armVariant && this.armGfx) {
+          const g = this.armGfx;
+          g.lineStyle(13, 0x3d2b1a, 1);
+          g.beginPath();
+          g.moveTo(ax * F, ay);
+          g.lineTo(hand.spr.x, hand.spr.y);
+          g.strokePath();
+        }
+      }
+    } else this.armAngle = 0;
     // Worn items (§54) ride the rig every frame: the weapon copies the
     // FRONT hand (right hand when facing right) — position, sway and
-    // the attack boost. §57 (user order): the upright art stands
+    // the §65 swing arc. §57 (user order): the upright art stands
     // vertically from the hand — the rig follows the hand ONLY, the
     // old +0.12 forward tilt is removed. The hat is glued
     // to the head by rotating its anchor offset with the body.
@@ -4336,18 +4432,14 @@ class Game extends Phaser.Scene {
     if (fromEnemy && charged) this.clearFoeCue();
     bm.acting = fromEnemy;
     if (!fromEnemy) {
-      // SWING SIGN (bug fix, user report 2026-12-10): Phaser rotation
-      // is clockwise-positive in screen space and the battle hero
-      // always faces RIGHT (faceSign forced to 1 in battle), so a
-      // forward chop toward the foe is POSITIVE — the hand/weapon
-      // sweep clockwise, tip arcing forward-down OUTSIDE the body's
-      // foe-side silhouette. The old -1.7 rotated the arm the other
-      // way, dragging the weapon across the hero's own body (he
-      // looked like he was hitting himself).
-      this.handBoost = 1.7;
-      this.tweens.add({ targets: this, handBoost: 0, duration: 420, ease: 'Quad.easeOut' });
+      // §65: start the phased sword-swing timeline in rigUpdate
+      // (anticipation 120 ms + accelerating sweep 160 ms). The ring
+      // cue below runs exactly that long (280 ms), so the orb
+      // launches as the sweep completes — impact — and everything
+      // downstream (projectile, burst, floater) keeps its timing.
+      this.atkStart = this.time.now;
       const ring = this.add.image(fromPt.x, fromPt.y, style === 'english' ? 'fx-ripple' : 'fx-ring').setDepth(41).setAlpha(0.84);
-      await this.tw({ targets: ring, alpha: 0, duration: 255, ease: 'Quad.easeIn' });
+      await this.tw({ targets: ring, alpha: 0, duration: 280, ease: 'Quad.easeIn' });
       ring.destroy();
     } else {
       this.burstAt(fromPt.x, fromPt.y, style, 8);
