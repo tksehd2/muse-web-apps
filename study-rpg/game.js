@@ -2495,7 +2495,7 @@ const worldCY = () => AY + 2 + ACTIVE_R - 72;
 // it is sampled WHOLE per segment and the engine works in the spec's
 // logical units). segPx = logical texture width = world length of
 // one repeat segment.
-const BAND = { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x9b9b9b };
+const BAND = { tex: 'band-final', segPx: 1280, depth: 132, fill: 0x9b9b9b };
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -2547,7 +2547,7 @@ class Game extends Phaser.Scene {
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
-    this.load.image('band-1280', A + 'band-1280.webp');
+    this.load.image('band-final', A + 'band-final.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     // Left-facing eraser body (§24): pre-rendered variant whose MONO
