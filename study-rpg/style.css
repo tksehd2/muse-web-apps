@@ -389,6 +389,15 @@ img.advance-cue {
 .merchant-gold { color: var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 800; }
 .shop-note { flex: 1; }
 
+/* §59: shop item DETAIL view + post-purchase equip prompt — plain
+   in-panel phase swaps (no modal), reusing the .skill card look. */
+.panel-body.shop-detail { display: grid; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
+.detail-card { cursor: default; }
+.detail-desc { font-size: 13px; line-height: 1.5; padding: 0 2px; }
+.detail-price { font-size: 14px; font-weight: 800; padding: 0 2px; }
+.panel-body.shop-confirm { display: grid; gap: 6px; align-content: start; padding: 3px; }
+.confirm-text { font-size: 15px; font-weight: 800; }
+
 /* title layer + character creation */
 #title-layer {
   position: absolute; inset: 0; z-index: 5; overflow: hidden;

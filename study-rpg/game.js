@@ -1465,7 +1465,8 @@ function gearButton(item, command, arg, title, detail, disabled = false) {
   // §57 (user order): in the SHOP purchase list the WEAPON art leans
   // diagonally (CSS rotates .buy-gear .gear-icon by -30deg); hats in
   // the shop and every instance in the equipment menu stay upright.
-  return `<button type="button" class="skill gear-card${command === 'buy-gear' && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
+  // (§59 renamed the list command to 'view-gear'; same shop instance.)
+  return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture('add')}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>
   </button>`;
@@ -1732,25 +1733,82 @@ function makePanels() {
       }).join('')}</div>`, `${button('前', 'skill-page', { arg: page - 1, disabled: page === 0 })}
       <span class="caption">${page + 1}/${last + 1}</span>${button('次', 'skill-page', { arg: page + 1, disabled: page === last })}`);
     },
-    skillShop(state, subject, bought) {
+    skillShop(state, subject) {
+      // §59 (user order): tapping an item opens its DETAIL view —
+      // nothing in the list buys (or is disabled) any more; owned
+      // and unaffordable items stay tappable so their detail can be
+      // read (the かう choice inside is what gets disabled).
       const items = SKILLS.filter(skill => skill.subject === subject).map(skill => {
         const owned = hasSkill(state, skill.id);
         const detail = `${skillValue(skill)} ・ ${owned ? 'もっている' : `${skill.price}G`}`;
-        return skillButton(skill, 'buy-skill', skill.id, detail, false, owned || state.gold < skill.price);
+        return skillButton(skill, 'view-skill', skill.id, detail);
       }).join('');
-      purchaseList(subject, items, state.gold, bought ? `${SKILL_BY_ID[bought].name}を かったよ！` : '');
+      purchaseList(subject, items, state.gold, '');
     },
-    gearShop(state, slot, bought) {
+    gearShop(state, slot) {
       // §54: 'armor' sells HEAD families only — the body families
       // (vest/raincoat) left the stock when the body slot was abolished.
+      // §59: rows open the DETAIL view ('view-gear'), never buy.
       const items = GEAR.filter(item => slot === 'armor'
         ? item.slot === 'head'
         : item.slot === slot).map(item => {
         const owned = hasGear(state, item.id);
-        return gearButton(item, 'buy-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
-          gearDescription(item), owned || state.gold < item.price);
+        return gearButton(item, 'view-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
+          gearDescription(item));
       }).join('');
-      purchaseList(slot, items, state.gold, bought ? `${GEAR_BY_ID[bought].name}を かったよ！` : '');
+      purchaseList(slot, items, state.gold, '');
+    },
+    // §59 (user order): the item DETAIL view — name, price, grade
+    // (gear) and the existing description strings (gearDescription
+    // for gear; skillValue + subject/element labels for skills).
+    // かう confirms the purchase, やめる returns to the list; an
+    // owned item shows its state and offers no かう choice.
+    shopDetail(state, kind, id) {
+      if (kind === 'skill') {
+        const skill = SKILL_BY_ID[id];
+        const owned = hasSkill(state, skill.id);
+        const elementId = SUBJECTS[skill.subject].element;
+        const element = ELEMENTS[elementId];
+        const poor = !owned && state.gold < skill.price;
+        content.innerHTML = panel(null, `<div class="panel-body shop-detail">
+          <div class="skill detail-card" style="--accent:${element.accent}">
+            <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
+            <small>${icon('element', elementId, element.label)}${html(skillValue(skill))}</small>
+          </div>
+          <p class="detail-desc">${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
+          <p class="detail-price">${owned ? 'もっている' : `${skill.price}G`}</p>
+          ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
+        </div>`, owned
+          ? `<span class="caption">もっている わざだよ</span>${button('やめる', 'detail-back')}`
+          : `${button('やめる', 'detail-back')}${button('かう', 'detail-buy', { primary: true, disabled: poor })}`);
+        return;
+      }
+      const item = GEAR_BY_ID[id];
+      const owned = hasGear(state, item.id);
+      const worn = state.equipped[item.slot] === item.id;
+      const poor = !owned && state.gold < item.price;
+      const color = item.color.toString(16).padStart(6, '0');
+      content.innerHTML = panel(null, `<div class="panel-body shop-detail">
+        <div class="skill gear-card detail-card" style="--accent:#${color}">
+          <span class="icon" aria-hidden="true">${icon('gear', item.family)}</span><span class="label">${html(item.name)}</span>
+          <small>${html(GEAR_SLOTS[item.slot])} ・ グレード${item.grade}</small>
+        </div>
+        <p class="detail-desc">${html(gearDescription(item))}</p>
+        <p class="detail-price">${owned ? 'もっている' : `${item.price}G`}</p>
+        ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
+      </div>`, owned
+        ? `<span class="caption">${worn ? 'つけている そうびだよ' : 'もっている そうびだよ'}</span>${button('やめる', 'detail-back')}`
+        : `${button('やめる', 'detail-back')}${button('かう', 'detail-buy', { primary: true, disabled: poor })}`);
+    },
+    // §59: after a purchase the shop asks whether to equip right
+    // away — そうびする equips gear on the spot, or opens the
+    // loadout for a skill; あとで returns to the shop list.
+    shopConfirm(state, kind, id) {
+      const name = kind === 'skill' ? SKILL_BY_ID[id]?.name : GEAR_BY_ID[id]?.name;
+      content.innerHTML = panel(null, `<div class="panel-body shop-confirm">
+        <p class="confirm-text">${html(name)}を かったよ！</p>
+        <p class="caption">いますぐ そうびする？</p>
+      </div>`, `${button('あとで', 'confirm-later')}${button('そうびする', 'confirm-equip', { primary: true })}`);
     },
     equipment(state) {
       // §54: the menu shows weapon + head only — no body (clothes) slot.
@@ -1900,6 +1958,12 @@ let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame 
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
+// §59: the item shown in the shop detail / post-purchase confirm
+// views, and the post-purchase skill detour flag — while set,
+// slotting a skill in the loadout returns to the shop list instead
+// of staying in the menu loadout.
+let shopItem = null;
+let shopDetour = false;
 let selectedDecor = null;
 let worldReady = false, waitingToOpen = false;
 const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
@@ -1913,7 +1977,9 @@ const menuButton = document.querySelector('#open-menu');
 // anywhere else) it is the plain menu button again.
 // Shop close morph (§54, user order): the same morph while a shop is
 // open — the button shows the drawn ✕ with data-cmd 'close-shop'
-// (both shop phases dispatch it to enterWorld); reverts on close.
+// (all shop phases dispatch it to enterWorld); reverts on close.
+// §59: the detail and post-purchase confirm phases are shop phases
+// too, so the ✕ closes the shop cleanly from mid-flow.
 // Menu close morph (§58, user order): the same morph while the MENU
 // or any of its submenus is open — the button shows the drawn ✕
 // with data-cmd 'close-menu', which closes the WHOLE menu stack
@@ -1921,7 +1987,7 @@ const menuButton = document.querySelector('#open-menu');
 const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics'];
 const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
-  const shop = phase === 'gear-shop' || phase === 'skill-shop';
+  const shop = phase === 'gear-shop' || phase === 'skill-shop' || phase === 'shop-detail' || phase === 'shop-confirm';
   const menuOpen = MENU_STACK.includes(phase);
   const quit = quiz || shop || menuOpen;
   menuButton.classList.toggle('quiz-quit', quit);
@@ -2090,6 +2156,9 @@ async function revealAdventure() {
 
 function enterWorld(area = false) {
   stopHold();
+  // §59: leaving for the field abandons any shop flow state.
+  shopItem = null;
+  shopDetour = false;
   setPhase('world');
   ensureWorldLoop();
   ui.world(mapName(), bridge.target());
@@ -2527,6 +2596,13 @@ const showReview = () => {
 function setSkill(id) {
   if (!equipSkill(state, slot, id)) return;
   persist();
+  // §59: slotting from the post-purchase detour returns to the
+  // shop list; the menu flow stays in the loadout as before.
+  if (shopDetour) {
+    shopDetour = false;
+    backToShopList();
+    return;
+  }
   showLoadout();
 }
 
@@ -2550,20 +2626,66 @@ function openShop(role) {
   }
 }
 
-function buySkill(id) {
-  if (SKILL_BY_ID[id]?.subject !== shopRole || !purchaseSkill(state, id)) return;
-  bridge.sound('coin');
-  persist();
-  ui.skillShop(state, shopRole, id);
+// §59 (user order): the shop purchase flow — list rows open the
+// DETAIL view first (viewShopItem); かう there performs the actual
+// purchase (detailBuy, the old instant-buy guards unchanged) and
+// lands on the equip prompt; そうびする equips gear immediately
+// (confirmEquip) or, for a skill, opens the loadout detour.
+const shopKind = () => shopRole === 'armor' ? 'gear' : SHOP_ROLES[shopRole]?.type;
+
+function viewShopItem(id) {
+  if (shopKind() === 'skill') {
+    if (SKILL_BY_ID[id]?.subject !== shopRole) return;
+  } else {
+    const itemSlot = GEAR_BY_ID[id]?.slot;
+    const inShop = shopRole === 'armor' ? itemSlot === 'head' : itemSlot === shopRole;
+    if (!inShop) return;
+  }
+  shopItem = id;
+  setPhase('shop-detail');
+  ui.shopDetail(state, shopKind(), id);
 }
 
-function buyGear(id) {
-  const slot = GEAR_BY_ID[id]?.slot;
-  const inShop = shopRole === 'armor' ? slot === 'head' : slot === shopRole;
-  if (!inShop || !purchaseGear(state, id)) return;
+function backToShopList() {
+  shopItem = null;
+  if (shopKind() === 'skill') {
+    setPhase('skill-shop');
+    ui.skillShop(state, shopRole);
+  } else {
+    setPhase('gear-shop');
+    ui.gearShop(state, shopRole);
+  }
+}
+
+function detailBuy() {
+  const id = shopItem;
+  if (!id) return;
+  if (shopKind() === 'skill') {
+    if (SKILL_BY_ID[id]?.subject !== shopRole || !purchaseSkill(state, id)) return;
+  } else {
+    const itemSlot = GEAR_BY_ID[id]?.slot;
+    const inShop = shopRole === 'armor' ? itemSlot === 'head' : itemSlot === shopRole;
+    if (!inShop || !purchaseGear(state, id)) return;
+  }
   bridge.sound('coin');
   persist();
-  ui.gearShop(state, shopRole, id);
+  setPhase('shop-confirm');
+  ui.shopConfirm(state, shopKind(), id);
+}
+
+function confirmEquip() {
+  const id = shopItem;
+  if (!id) return;
+  if (shopKind() === 'skill') {
+    shopDetour = true;
+    showLoadout();
+    return;
+  }
+  if (!setGear(state, GEAR_BY_ID[id]?.slot, id)) return;
+  state.hp = Math.min(state.hp, playerMaxHp(state));
+  bridge.world.updateEquipment();
+  persist();
+  backToShopList();
 }
 
 function showEquipment() {
@@ -2638,8 +2760,12 @@ const commands = {
   'character-create': { 'title-back': showTitle },
   world: { move: tapMove, interact: useAction, 'open-menu': showMenu },
   talk: { 'talk-next': nextTalk },
-  'skill-shop': { 'buy-skill': buySkill, 'close-shop': () => enterWorld() },
-  'gear-shop': { 'buy-gear': buyGear, 'close-shop': () => enterWorld() },
+  'skill-shop': { 'view-skill': viewShopItem, 'close-shop': () => enterWorld() },
+  'gear-shop': { 'view-gear': viewShopItem, 'close-shop': () => enterWorld() },
+  // §59: mid-flow phases — ✕ (close-shop) exits the shop cleanly
+  // from every step; the loadout detour keeps its menu ✕ (below).
+  'shop-detail': { 'detail-buy': detailBuy, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
+  'shop-confirm': { 'confirm-equip': confirmEquip, 'confirm-later': backToShopList, 'close-shop': () => enterWorld() },
   // §58: no step-back commands in the menu stack anymore (the
   // もどる buttons are deleted) — 'close-menu' (the morphed toolbar
   // ✕) closes the whole stack to the world from any depth.
@@ -2730,7 +2856,7 @@ window.addEventListener('keydown', event => {
     else if (phase === 'defense') cancelDefenseQuiz();
     // §58: Escape mirrors the toolbar ✕ — anywhere in the menu
     // stack it closes the whole stack to the world (no step-back).
-    else if (phase === 'talk' || MENU_STACK.includes(phase) || phase === 'skill-shop' || phase === 'gear-shop') enterWorld();
+    else if (phase === 'talk' || MENU_STACK.includes(phase) || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm') enterWorld();
     else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'world') showMenu();
   }
