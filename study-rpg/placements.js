@@ -18,12 +18,16 @@
 //
 // ENTRY FIELDS:
 //   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' |
-//            'skill-fire' | 'skill-water' | 'skill-grass'
+//            'skill-fire' | 'skill-water' | 'skill-grass' | 'clinic'
 //            (the sprite: tree → prop-tree; buildings' texture keys
 //            equal their type names. All buildings are authored to
 //            fit a 256×256 box, §44/§45. The three skill shops are
 //            one per element, each in its element's point colour:
-//            fire #ff9267 / water #70c8fc / grass #a5e487.)
+//            fire #ff9267 / water #70c8fc / grass #a5e487. The
+//            'clinic' is the recovery point (§46): ONE common design
+//            on every planet — interacting fully restores HP. Its
+//            interaction target is derived from this entry by the
+//            engine, so moving the deg moves sprite AND trigger.)
 //   deg:     position as an ANGLE IN DEGREES around the planet.
 //            Convention: 0° is the TOP of the planet (the point that
 //            sits at the hero's anchor when the world rotation is 0).
@@ -38,8 +42,10 @@
 //            (e.g. a house whose door sits on the other side).
 //
 // FIXED POINTS the layout respects (do not cover them):
-//   ichichome: spawn ≈ 89.7°, tape tower ≈ 95.1° (keep its zone clear)
-//   north-bank: tape tower ≈ 44.0°
+//   ichichome: spawn s=1584 (≈74.3°), tape tower s=1680 (≈78.8°)
+//   north-bank: tape tower / arrival s=240 (≈16.9°)
+//   (§43 radius change made the older degree figures stale; the
+//   s values are the authoritative ones — deg = s / R in radians.)
 // =====================================================================
 
 const PLACEMENTS = {
@@ -47,6 +53,10 @@ const PLACEMENTS = {
     back: [
       { type: 'house', deg: 15 },
       { type: 'tree',  deg: 39.6 },
+      // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
+      // (s=1584) and clear of the tape tower (s=1680): no visual or
+      // trigger-range overlap with either.
+      { type: 'clinic', deg: 62 },
       { type: 'house', deg: 130 },
       { type: 'tree',  deg: 152.8 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
@@ -76,6 +86,10 @@ const PLACEMENTS = {
   'north-bank': {
     back: [
       { type: 'tree',  deg: 19.1 },
+      // Recovery clinic (§46): s≈640 — a short walk RIGHT of the
+      // tape/arrival point (s=240), clear of the tape's trigger
+      // range and of the tree at 19.1° (s≈272).
+      { type: 'clinic', deg: 45 },
       { type: 'house', deg: 110 },
       { type: 'tree',  deg: 149.0 },
       { type: 'house', deg: 300, flip: true },

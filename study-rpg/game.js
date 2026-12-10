@@ -872,12 +872,12 @@ function stepResident(npc, player, dt) {
 // chosen so it is reachable on the arc / in the room (doors included).
 // ---------------------------------------------------------------------
 const TARGET_RANGE = { door: 1.7, talk: 1.7, foe: 1.7, chest: 1.6, merchant: 1.8,
-  decorate: 1.6, exit: 1.7, tape: 1.7 };
+  decorate: 1.6, exit: 1.7, tape: 1.7, clinic: 1.7 };
 
 // Type priority when several targets are in range (user order): foes first,
 // signs last — nearest wins only within the same priority class. Interactions
 // are proximity-only: no facing gates (there is no up/down input any more).
-const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2,
+const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2, clinic: 2,
   merchant: 3, chest: 4, decorate: 4 };
 function targetPriority(t) {
   return TARGET_PRIORITY[t.kind] ?? 6;
@@ -1004,6 +1004,13 @@ const FIELD_TYPES = Object.freeze({
   tape: {
     label: 'テープで 移動する', icon: 'travel', markerHeight: 27,
     run: (target, context) => context.travelTape(target),
+  },
+  // Recovery point (§46): one common clinic design on every planet
+  // (sprite + trigger both come from the 'clinic' entry in
+  // placements.js). Interacting fully restores HP.
+  clinic: {
+    label: 'HPを かいふくする', icon: 'heal', markerHeight: 27,
+    run: (target, context) => context.healAtClinic(),
   },
 });
 
@@ -1300,7 +1307,7 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
   `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
-const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate']);
+const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
 const DIALOGUE_STEP_MS = 32;
@@ -1775,6 +1782,16 @@ const persist = () => {
 };
 const mapName = () => roomFor(state.map)?.house.title ?? PLANET_BY_ID[state.planet]?.name ?? '豊洲一丁目';
 const runFieldAction = makeFieldRunner();
+// Clinic interaction targets (§46): derived from the SAME placements.js
+// entries that place the sprites, so the trigger can never drift from
+// the building. One target per 'clinic' entry on the given planet.
+function clinicTargets(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  return (cfg?.back ?? []).filter(e => e.type === 'clinic')
+    .map(e => ({ id: `clinic-${planetId}`, kind: 'clinic', planet: planetId,
+      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+}
 function currentTarget() {
   if (state.map === 'street') {
     const cands = [
@@ -1782,6 +1799,7 @@ function currentTarget() {
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
       ...TAPES.filter(t => t.planet === state.planet),
+      ...clinicTargets(state.planet),
     ];
     return pickFieldTarget(cands, state.s, state.facing);
   }
@@ -1805,6 +1823,15 @@ const fieldContext = {
     enterWorld(true);
   },
   showDialogue(value) { dialogue = value; showTalk(); },
+  healAtClinic() {
+    const wasFull = state.hp >= playerMaxHp(state);
+    state.hp = playerMaxHp(state);
+    persist();
+    dialogue = { name: 'クリニック', cursor: 0, lines: [wasFull
+      ? 'HPは まんたんだよ。 げんきに ぼうけん しよう！'
+      : 'おつかれさま！ HPが すっかり かいふくしたよ！'] };
+    showTalk();
+  },
   floatAt: (target, text) => bridge.world.float(target, text),
   worldEffect: (effect, target) => effect(SCENE, target),
   fieldChanged() {
@@ -2545,7 +2572,7 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
@@ -2556,7 +2583,7 @@ class Game extends Phaser.Scene {
     this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
     ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
      'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
-    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest']
+    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
@@ -2644,7 +2671,8 @@ class Game extends Phaser.Scene {
         if (state.map === 'street') {
           const P = PLANET_BY_ID[state.planet];
           return [...residents.filter(n => n.planet === state.planet),
-            ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet)]
+            ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet),
+            ...clinicTargets(state.planet)]
             .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
         }
         const room = roomFor(state.map);
@@ -3029,9 +3057,11 @@ class Game extends Phaser.Scene {
     // longer be baked into a disc image — the terrain is a repeating
     // band texture, so anything drawn into it would repeat around the
     // planet. Every field object is a placed sprite instead.
-    // (Interiors stay frozen: buildings are VISUAL ONLY — nobody can
-    // enter; the room/shop/housing code stays intact but unreachable,
-    // and street door targets stay out of the candidate set, §22.)
+    // (Interiors stay frozen: buildings cannot be ENTERED — the
+    // room/shop/housing code stays intact but unreachable, and street
+    // door targets stay out of the candidate set, §22. The one field
+    // action a building carries is the clinic's heal, §46 — its
+    // target is derived from placements.js, see clinicTargets.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
@@ -3050,7 +3080,7 @@ class Game extends Phaser.Scene {
       || { back: [], front: [] };
     const texFor = e => e.type === 'tree'
       ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
-      : e.type;   // buildings ('house'/'weapon-a'/'weapon-b'/'skill-fire'/'skill-water'/'skill-grass'): texture key == type name
+      : e.type;   // buildings ('house'/'weapon-a'/'weapon-b'/'skill-fire'/'skill-water'/'skill-grass'/'clinic'): texture key == type name
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
@@ -3066,7 +3096,11 @@ class Game extends Phaser.Scene {
     //     (width 149 at 2 up, 226 of 256 at 5 up); 15 ≈ the old
     //     30-at-538px scaled to the 256 box, cutting the dome where
     //     it is ~90% wide with the whole rounded tip buried.
-    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, house: 15 };
+    //   clinic: 10 (§46) — flat base like the shops (opaque width
+    //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
+    //     the A-sign's leg tip is the only thing below the base line
+    //     and buries with the rest.
+    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, house: 15, clinic: 10 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
