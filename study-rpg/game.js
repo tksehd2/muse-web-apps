@@ -2477,27 +2477,21 @@ const surfR = () => ACTIVE_R - 2;
 // centre is a CONSTANT — the planet still only rotates in place
 // (§23 law holds at any radius).
 const worldCY = () => AY + 2 + ACTIVE_R - 72;
-// Band textures (§38, user spec 2026-12-10): the §36 spiral is
+// Band texture (§39, user decision 2026-12-10): the §36 spiral is
 // replaced by a SINGLE ring whose texture IS the full visible
 // cross-section — surface line at the picture's top edge, tones
-// darkening to its bottom edge. Textures are spec-drawn originals
-// (image model, installed byte-for-byte; the generator emits its
-// 10:1 output at 4960x496, so each texture is sampled WHOLE per
-// segment and the engine works in the spec's logical units — the
-// sampling is isotropic, fossils keep their drawn proportions).
-// Variants (compare in §38; select with ?band=A|B|C, default A):
-//   A: 1600x160 art at depth 160   B: 1280x128 art at depth 128
-//   C: 1280x128 art at depth 132   (vertical stretch +3.125%, measured)
-// segPx = logical texture width = world length of one repeat segment.
-const BAND_VARIANTS = {
-  A: { tex: 'band-1600', segPx: 1600, depth: 160, fill: 0x805336 },
-  B: { tex: 'band-1280', segPx: 1280, depth: 128, fill: 0x6f3e21 },
-  C: { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x6f3e21 },
-};
-const BAND_PARAM = (typeof location !== 'undefined' && location.search)
-  ? new URLSearchParams(location.search).get('band') : null;
-const BAND_KEY = BAND_VARIANTS[BAND_PARAM] ? BAND_PARAM : 'A';
-const BAND = BAND_VARIANTS[BAND_KEY];
+// darkening to its bottom edge. The method is settled: the 1280x128
+// spec texture displayed at depth 132 (vertical stretch +3.125%,
+// measured in §38 at ≈1.07 sy/sx). At exactly depth 128 a ~6-unit
+// sliver of background could show under the land; depth 132 closes
+// it, and the fill circle (the texture's own bottom tone) covers any
+// remainder so the land reads continuous to the stage bottom.
+// The texture is a spec-drawn original (image model, installed
+// byte-for-byte; the generator emits its 10:1 output at 4960x496, so
+// it is sampled WHOLE per segment and the engine works in the spec's
+// logical units). segPx = logical texture width = world length of
+// one repeat segment.
+const BAND = { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x6f3e21 };
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -2549,7 +2543,6 @@ class Game extends Phaser.Scene {
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
-    this.load.image('band-1600', A + 'band-1600.webp');
     this.load.image('band-1280', A + 'band-1280.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
@@ -2903,7 +2896,7 @@ class Game extends Phaser.Scene {
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
 
-  // §38 terrain builder: ONE ring (annulus) per planet — outer radius
+  // §39 terrain builder: ONE ring (annulus) per planet — outer radius
   // R, inner radius R − BAND.depth. The band texture is sampled WHOLE:
   // V spans the full picture (v=0 outer = surface line at the top edge,
   // v=1 inner = darkest bottom edge), and U repeats via geometry
