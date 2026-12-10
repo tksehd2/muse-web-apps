@@ -183,11 +183,11 @@ p, h1, h2, h3 { margin: 0; }
   font-size: clamp(15px, 5.2vw, 27px); font-size: clamp(15px, 5.6cqw, 27px);
 }
 .defense-quiz .question.one-line { white-space: nowrap; font-size: clamp(16px, 5.2vw, 30px); }
-/* §51: during a quiz the toolbar menu button morphs into the quit
-   button — the menu icon hides, the ✕ glyph shows. */
-.toolbar-quit-glyph { display: none; font-size: 21px; font-weight: 800; line-height: 1; }
+/* §51 (+addendum): during a quiz the toolbar menu button morphs into
+   the quit button — the menu icon hides, the drawn ✕ icon shows. */
+.toolbar-quit-icon { display: none; }
 .toolbar-button.quiz-quit .toolbar-icon { display: none; }
-.toolbar-button.quiz-quit .toolbar-quit-glyph { display: block; }
+.toolbar-button.quiz-quit .toolbar-quit-icon { display: block; }
 /* Choices are a LIST, not a grid (user order): single column, full-width
    rows sized to their CONTENT (auto rows, min 44px tap target). The list
    scrolls internally if it outgrows the panel — rows never compress.
