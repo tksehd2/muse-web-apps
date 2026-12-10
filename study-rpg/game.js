@@ -584,6 +584,12 @@ const SHOP_ROLES = Object.freeze({
     wares: ['skill-petal', 'skill-bloom'] },
 });
 
+// Extra shop labels for roles that are not interior merchants.
+// 'armor' (§47) is the field weapon-b shop: it combines the original
+// ぼうし (head) and ふく (body) merchants into one armour shop — see
+// FIELD_SHOP_ROLES below.
+const SHOP_LABELS = Object.freeze({ armor: 'ぼうぐ' });
+
 function makeShop(id, staff) {
   const furniture = [], targets = [];
   for (const [role, { x, y }] of Object.entries(SHOP_ROLES)) {
@@ -981,8 +987,10 @@ const FIELD_TYPES = Object.freeze({
     run: (target, context) => context.startBattle(target),
   },
   merchant: {
-    label: target => `${SHOP_ROLES[target.role].label}を みる`,
-    icon: 'merchant', markerHeight: 27,
+    label: target => `${SHOP_ROLES[target.role]?.label ?? SHOP_LABELS[target.role] ?? target.role}を みる`,
+    // Field shops (§47) carry their own per-shop icon; interior
+    // merchants fall back to the generic merchant glyph.
+    icon: target => target.shopIcon ?? 'merchant', markerHeight: 27,
     run: (target, context) => context.openShop(target.role),
   },
   decorate: {
@@ -1020,7 +1028,8 @@ function fieldPresentation(target, types = FIELD_TYPES) {
   const type = typeOf(target, types);
   if (!type) return { label: 'アクション', icon: 'idle', markerHeight: 26 };
   const label = typeof type.label === 'function' ? type.label(target) : type.label;
-  return { label, icon: type.icon ?? target.kind, markerHeight: target.markerHeight ?? type.markerHeight ?? 26 };
+  const icon = typeof type.icon === 'function' ? type.icon(target) : (type.icon ?? target.kind);
+  return { label, icon, markerHeight: target.markerHeight ?? type.markerHeight ?? 26 };
 }
 
 function fieldVisual(target, state, now, types = FIELD_TYPES) {
@@ -1307,7 +1316,8 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
   `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
-const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal']);
+const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal',
+  'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
 const DIALOGUE_STEP_MS = 32;
@@ -1380,7 +1390,7 @@ function makePanels() {
   function purchaseList(role, items, gold, note) {
     const previous = content.querySelector('.merchant-list');
     const y = previous?.dataset.merchant === role ? previous.scrollTop : 0;
-    content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role].label)}">
+    content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role]?.label ?? SHOP_LABELS[role] ?? role)}">
       <div class="skills shop-list merchant-list" data-merchant="${role}">${items}</div>
       <div class="footer merchant-footer"><span class="caption shop-note" role="status">${html(note)}</span>
         <span class="merchant-gold" aria-label="所持金">${gold}G</span>
@@ -1617,7 +1627,9 @@ function makePanels() {
       purchaseList(subject, items, state.gold, bought ? `${SKILL_BY_ID[bought].name}を かったよ！` : '');
     },
     gearShop(state, slot, bought) {
-      const items = GEAR.filter(item => item.slot === slot).map(item => {
+      const items = GEAR.filter(item => slot === 'armor'
+        ? (item.slot === 'head' || item.slot === 'body')
+        : item.slot === slot).map(item => {
         const owned = hasGear(state, item.id);
         return gearButton(item, 'buy-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
           gearDescription(item), owned || state.gold < item.price);
@@ -1792,6 +1804,33 @@ function clinicTargets(planetId) {
     .map(e => ({ id: `clinic-${planetId}`, kind: 'clinic', planet: planetId,
       s: (e.deg ?? 0) * Math.PI / 180 * R }));
 }
+// Field shop mapping (§47, user order: shops live in the world — no
+// interiors — and open on proximity + A exactly like the old interior
+// merchants). The original game splits its merchants by slot/subject:
+// gear — weapon （ぶき） / head （ぼうし） / body （ふく）; skills — math /
+// english / japanese. The field has TWO weapon-shop buildings, so:
+//   weapon-a -> 'weapon' (the ぶき merchant: swords & rods)
+//   weapon-b -> 'armor'  (ぼうぐ: the ぼうし + ふく merchants combined —
+//                         its building carries a shield emblem)
+// and the three skill shops map one-to-one onto their subjects.
+const FIELD_SHOP_ROLES = Object.freeze({
+  'weapon-a': 'weapon',
+  'weapon-b': 'armor',
+  'skill-fire': 'math',
+  'skill-water': 'english',
+  'skill-grass': 'japanese',
+});
+// Shop interaction targets (§47): derived from the SAME placements.js
+// entries that place the sprites (the clinicTargets pattern), so a
+// trigger can never drift from its building.
+function shopTargets(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  return (cfg?.back ?? []).filter(e => Object.hasOwn(FIELD_SHOP_ROLES, e.type))
+    .map(e => ({ id: `shop-${e.type}-${planetId}`, kind: 'merchant',
+      role: FIELD_SHOP_ROLES[e.type], shopIcon: e.type, planet: planetId,
+      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+}
 function currentTarget() {
   if (state.map === 'street') {
     const cands = [
@@ -1800,6 +1839,7 @@ function currentTarget() {
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
       ...TAPES.filter(t => t.planet === state.planet),
       ...clinicTargets(state.planet),
+      ...shopTargets(state.planet),
     ];
     return pickFieldTarget(cands, state.s, state.facing);
   }
@@ -2280,6 +2320,14 @@ function setSkill(id) {
 }
 
 function openShop(role) {
+  // 'armor' (§47): the field armour shop — not an interior SHOP_ROLES
+  // merchant, it reuses the gear-shop panel over head+body slots.
+  if (role === 'armor') {
+    shopRole = role;
+    setPhase('gear-shop');
+    ui.gearShop(state, role);
+    return;
+  }
   if (!Object.hasOwn(SHOP_ROLES, role)) return;
   shopRole = role;
   if (SHOP_ROLES[role].type === 'skill') {
@@ -2299,7 +2347,9 @@ function buySkill(id) {
 }
 
 function buyGear(id) {
-  if (GEAR_BY_ID[id]?.slot !== shopRole || !purchaseGear(state, id)) return;
+  const slot = GEAR_BY_ID[id]?.slot;
+  const inShop = shopRole === 'armor' ? (slot === 'head' || slot === 'body') : slot === shopRole;
+  if (!inShop || !purchaseGear(state, id)) return;
   bridge.sound('coin');
   persist();
   ui.gearShop(state, shopRole, id);
@@ -2583,7 +2633,8 @@ class Game extends Phaser.Scene {
     this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
     ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
      'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
-    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal']
+    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
@@ -2672,7 +2723,7 @@ class Game extends Phaser.Scene {
           const P = PLANET_BY_ID[state.planet];
           return [...residents.filter(n => n.planet === state.planet),
             ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet),
-            ...clinicTargets(state.planet)]
+            ...clinicTargets(state.planet), ...shopTargets(state.planet)]
             .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
         }
         const room = roomFor(state.map);
@@ -3058,10 +3109,11 @@ class Game extends Phaser.Scene {
     // band texture, so anything drawn into it would repeat around the
     // planet. Every field object is a placed sprite instead.
     // (Interiors stay frozen: buildings cannot be ENTERED — the
-    // room/shop/housing code stays intact but unreachable, and street
-    // door targets stay out of the candidate set, §22. The one field
-    // action a building carries is the clinic's heal, §46 — its
-    // target is derived from placements.js, see clinicTargets.)
+    // room/housing code stays intact but unreachable, and street door
+    // targets stay out of the candidate set, §22. Buildings instead
+    // carry their actions on the FIELD: the clinic's heal (§46) and
+    // the shops' merchant panels (§47) — both targets are derived
+    // from placements.js, see clinicTargets / shopTargets.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
@@ -3397,7 +3449,9 @@ class Game extends Phaser.Scene {
 
   // Interaction icon (user order): the bubble floats above the PLAYER's
   // head and shows the nearest target's action — never above NPC/foe/object
-  // heads. No target in range -> no bubble.
+  // heads. No target in range -> no bubble. (§47: the marker art itself
+  // is a speech-bubble frame holding the target's glyph — "…" for
+  // talk-class targets, whose own glyph is already a bubble.)
   updateMarker(t) {
     if (phase !== 'world' || !this.parts) { this.marker.setVisible(false); return; }
     const target = bridge.target();
