@@ -1474,8 +1474,17 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
   // (§59 renamed the list command to 'view-gear'; same shop instance.)
   // §83 ADD (user order): the unequip row (equip-gear with no item)
   // carries a minus-in-circle; an empty slot row keeps the plus.
+  // §87 (user order): the SHOP list shows the item's ACTUAL image —
+  // the worn equip sprite (assets/equip-{family}.png), not the
+  // separate icon-gear-* drawing (different art: blue cap vs the
+  // mustard cap actually worn). Skill rows already show the actual
+  // art (icon-skill-* is the same drawing as the in-battle
+  // wicon-skill-*, at full resolution).
+  const art = item && command === 'view-gear'
+    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}.png" alt="">`
+    : item ? icon('gear', item.family) : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
-    <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture(command === 'equip-gear' ? 'minus' : 'add')}</span><span class="label">${html(title)}</span>
+    <span class="icon" aria-hidden="true">${art}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}
   </button>`;
 }
@@ -1837,6 +1846,13 @@ function makePanels() {
     // neither もっている/つけている nor おかねが たりないよ;
     // the UI already shows the state without words (owned →
     // equip pair instead of buy; poor → disabled buy button).
+    // §87 (user order): the detail view is NOT a repeat of the list
+    // row — large ACTUAL item image on the LEFT, item name
+    // immediately right of the image with the grade at the end of
+    // that same row, description on the next row. Gear shows the
+    // worn equip sprite; skills show their icon art (the actual
+    // in-battle drawing). Skill tier rides in the grade position
+    // as グレード{tier+1}. Buttons keep the §84 bottom-anchored Y.
     shopDetail(state, kind, id) {
       if (kind === 'skill') {
         const skill = SKILL_BY_ID[id];
@@ -1845,11 +1861,11 @@ function makePanels() {
         const element = ELEMENTS[elementId];
         const poor = !owned && state.gold < skill.price;
         content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
-          <div class="skill detail-card" style="--accent:${element.accent}">
-            <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
-            <small>${icon('element', elementId, element.label)}${html(skillValue(skill))}</small>
+          <div class="item-detail" style="--accent:${element.accent}">
+            <span class="detail-art" aria-hidden="true">${icon('skill', skill.id)}</span>
+            <div class="detail-head"><span class="detail-name">${html(skill.name)}</span><span class="detail-grade">グレード${skill.tier + 1}</span></div>
+            <p class="detail-desc">${icon('element', elementId, element.label)}${html(skillValue(skill))} ・ ${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
           </div>
-          <p class="detail-desc">${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
         </div>`, owned
           ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
           : confirmActions(button(`${skill.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
@@ -1860,11 +1876,11 @@ function makePanels() {
       const poor = !owned && state.gold < item.price;
       const color = item.color.toString(16).padStart(6, '0');
       content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
-        <div class="skill gear-card detail-card" style="--accent:#${color}">
-          <span class="icon" aria-hidden="true">${icon('gear', item.family)}</span><span class="label">${html(item.name)}</span>
-          <small>${html(GEAR_SLOTS[item.slot])} ・ グレード${item.grade}</small>
+        <div class="item-detail" style="--accent:#${color}">
+          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}.png" alt=""></span>
+          <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade">グレード${item.grade}</span></div>
+          <p class="detail-desc">${html(GEAR_SLOTS[item.slot])} ・ ${html(gearDescription(item))}</p>
         </div>
-        <p class="detail-desc">${html(gearDescription(item))}</p>
       </div>`, owned
         ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
         : confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));

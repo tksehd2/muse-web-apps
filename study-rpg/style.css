@@ -453,10 +453,32 @@ img.advance-cue {
 .shop-note { flex: 1; }
 
 /* §59: shop item DETAIL view + post-purchase equip prompt — plain
-   in-panel phase swaps (no modal), reusing the .skill card look. */
+   in-panel phase swaps (no modal).
+   §87 (user order): shop-list gear rows show the ACTUAL worn equip
+   sprite (tall weapons / wide hats), so the shop icon box is
+   bigger than the menu's; the detail view is its own layout —
+   large actual image left (spanning both rows), name right of it
+   with the grade at that row's end, description on the next row. */
+.merchant-list .gear-card .icon { width: 46px; height: 46px; }
+.merchant-list .gear-card .icon img { width: 44px; height: 44px; object-fit: contain; }
 .panel-body.shop-detail { display: grid; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
-.detail-card { cursor: default; }
-.detail-desc { font-size: 13px; line-height: 1.5; padding: 0 2px; }
+.item-detail {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px;
+  padding: 12px; background: var(--panel); color: var(--text);
+  border: 3px solid var(--ink); border-left: 6px solid var(--accent);
+  border-radius: 12px 5px 13px 6px / 6px 13px 5px 12px;
+}
+.detail-art { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; min-height: 104px; }
+.detail-art img { width: 100px; height: 100px; object-fit: contain; }
+.detail-head {
+  grid-column: 2; grid-row: 1; display: flex; align-items: baseline;
+  justify-content: space-between; gap: 10px; min-width: 0;
+}
+.detail-name { font-size: clamp(18px, 5vw, 23px); font-weight: 800; line-height: 1.2; }
+.detail-grade { color: var(--gold); font-size: 13px; font-weight: 800; white-space: nowrap; }
+.detail-desc { grid-column: 2; grid-row: 2; font-size: 13px; line-height: 1.55; }
+.detail-desc .element-icon { width: 15px; height: 15px; vertical-align: -2px; margin-right: 3px; }
 .panel-body.shop-confirm { display: grid; gap: 6px; align-content: start; padding: 3px; }
 .confirm-text { font-size: 15px; font-weight: 800; }
 /* §82: equip-result beat — the message sits centred in the panel
