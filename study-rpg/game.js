@@ -3128,10 +3128,12 @@ class Game extends Phaser.Scene {
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
-    // §78: backdrop is image-model-drawn white graph paper (the old
-    // code-synthesized paper-bg is deleted). Cropped to 11x11 whole
-    // cells, edges on cell boundaries; displayed so cells = 32 world px.
-    this.load.image('paper-bg', A + 'paper-bg-drawn.webp');
+    // §80: backdrop is the user's own supplied photo of slightly crumpled
+    // white graph paper (faint pale-blue grid), toned down 18% toward white
+    // so it sits behind the foreground — the §78 drawn grid read too sharp.
+    // Cropped to 66x51 whole cells, edges on cell boundaries; displayed at
+    // uniform scale so cells are ~32 world px.
+    this.load.image('paper-bg', A + 'paper-bg-crumpled.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     // Left-facing eraser body (§24): pre-rendered variant whose MONO
@@ -3157,7 +3159,7 @@ class Game extends Phaser.Scene {
   create() {
     this.W = VIEW_W; this.H = VIEW_H;
     this.AX = AX; this.AY = AY;
-    // Fixed paper backdrop: drawn graph-paper tiles (§78), scrollFactor 0,
+    // Fixed paper backdrop: crumpled graph-paper tiles (§80), scrollFactor 0,
     // laid out by fitCamera()/layoutPaper() to cover the view at any
     // aspect — no void ever shows.
     this.paperTiles = [this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10)];
@@ -4282,15 +4284,16 @@ class Game extends Phaser.Scene {
     if (this.paperTiles) this.layoutPaper();
   }
 
-  // Cover the visible area with drawn graph-paper tiles (scrollFactor 0,
-  // centered on the view). The tile is an 11x11-cell crop of the drawn
-  // sheet (1474x1451 source px, measured pitch 134.0x131.9) displayed at
-  // 354.7x349.2 world px so cells are 32 world px (32.25x31.75 measured,
-  // the sheet's own 1.6% pitch anisotropy). Alternate tiles are mirrored
-  // (flipX/flipY) so grid lines and paper grain close at every seam.
+  // Cover the visible area with crumpled graph-paper tiles (scrollFactor 0,
+  // centered on the view). The tile is a 66x51-cell crop of the user's
+  // photo (1173x924 source px, measured pitch 17.77x18.12) displayed at
+  // uniform scale 1.783 = 2091.5x1647.5 world px so cells are ~32 world px
+  // (31.7x32.3; the photo's own ~2% pitch anisotropy, never stretched).
+  // Alternate tiles are mirrored (flipX/flipY) so grid lines and creases
+  // close at every seam.
   layoutPaper() {
     const cam = this.cameras.main;
-    const TW = 354.7, TH = 349.2;
+    const TW = 2091.5, TH = 1647.5;
     const nx = Math.max(1, Math.ceil(cam.width / TW));
     const ny = Math.max(1, Math.ceil(cam.height / TH));
     const need = nx * ny;
