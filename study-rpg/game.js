@@ -2006,6 +2006,12 @@ function makePanels() {
     message(title, text) {
       content.innerHTML = panel(title, `<p class="panel-body plain-message" role="status">${html(text)}</p>`);
     },
+    // §93 (user order): quiz CORRECT feedback is ONLY a big
+    // 「せいかい！」 — no verbose explanation text (attack and
+    // defense quizzes alike). Wrong-answer feedback is unchanged.
+    correctFeedback() {
+      content.innerHTML = panel(null, '<div class="panel-body correct-feedback" role="status">せいかい！</div>');
+    },
     // §91 (user design decision): the battle result plays IN THE
     // GAME VIEW (arena.resultWin / resultLose) — the panel carries
     // NO summary text, it just stays clean while the beats play.
@@ -2524,6 +2530,13 @@ function lockedBattle(label, message) {
   ui.message(label, message);
 }
 
+// §93 (user order): correct-answer feedback — big 「せいかい！」
+// only, no explanation sentence.
+function lockedCorrect() {
+  setPhase('resolving');
+  ui.correctFeedback();
+}
+
 async function submitAttack(index) {
   const selected = quiz.options[index];
   if (selected === undefined) return;
@@ -2544,16 +2557,16 @@ async function submitAttack(index) {
   if (skill.kind === 'heal') {
     const { amount, critical, gearBonus } = healingFor(skill, state);
     // §52: no word callout for the crit — the arena shows it (burst).
-    lockedBattle('自分のターン', `正解！ ${skill.name}！${gearBonus ? ' そうびで かいふくアップ！' : ''}`);
+    // §93: correct feedback is only the big 「せいかい！」.
+    lockedCorrect();
     await bridge.arena.heal(amount, critical, gearBonus);
     state.hp += amount;
   } else {
     const { weak, critical, damage, instant, gearBonus, braced } = playerHitFor(skill, battle, state);
     // §52: the よわて/クリティカル word annotation is REMOVED — shake,
     // glam particles and the floater's colour carry the crit/weak now.
-    // (Result flow and the other notes stay untouched per user order.)
-    lockedBattle('自分のターン', instant ? 'そうびの わざで いちげき！' :
-      `正解！ ${skill.name}！${gearBonus ? ' そうびで ダメージアップ！' : ''}${braced ? ' あいてが もちこたえた！' : ''}`);
+    // §93: correct feedback is only the big 「せいかい！」.
+    lockedCorrect();
     await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant });
     battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
     bridge.arena.showEnemyHp(battle.hp);
@@ -2641,8 +2654,10 @@ async function submitGuard(index) {
   cancelAnimationFrame(guardFrame);
   ui.hideDefense();
   if (selected === activeQuiz.answer) {
-    lockedBattle('あいての ターン', 'バリアで こうげきを ふせごう！');
-    await bridge.arena.guard(() => lockedBattle('あいての ターン', 'ダメージなし！'), incoming);
+    // §93: defense correct feedback is only the big 「せいかい！」
+    // (held through the guard animation; no explanation text).
+    lockedCorrect();
+    await bridge.arena.guard(() => lockedCorrect(), incoming);
     showBattle();
     return;
   }
@@ -2682,8 +2697,9 @@ async function winBattle() {
   reward.decor = awardDecor(state.housing);
   persist();
   // §91: win presentation in the game view (title / EXP / gold /
-  // decor beats, tap skips), panel stays clean, then back to the
-  // field exactly as before.
+  // decor beats), panel stays clean. §92: no auto-advance — the
+  // final state holds until one tap, then back to the field
+  // exactly as before.
   setPhase('result');
   ui.resultBlank();
   await bridge.arena.resultWin(reward);
@@ -3072,8 +3088,8 @@ const commands = {
   'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
   defense: { 'guard-answer': arg => submitGuard(Number(arg)), 'quiz-quit': cancelDefenseQuiz },
   'battle-note': { 'after-note': continueBattle },
-  // §91: no result command — the game-view beats auto-play (tap
-  // skips, handled in the click listener) and return on their own.
+  // §91/§92: no result command — the game-view beats play, then
+  // the final state holds until one tap (click listener below).
 };
 
 ui.game.addEventListener('submit', event => {
@@ -3095,8 +3111,8 @@ ui.game.addEventListener('click', event => {
     finishEquipBeat();
     return;
   }
-  // §91: tapping anywhere during the battle-result beats skips to
-  // the end (the arena sequence resolves and the field returns).
+  // §92: tapping during the battle-result beats fast-forwards to
+  // the final state and holds; tapping while held exits.
   if (phase === 'result') {
     bridge.arena.skipResult();
     return;
@@ -5012,9 +5028,14 @@ class Game extends Phaser.Scene {
   // defeat burst → 「かった！」 title on the drawn starburst +
   // confetti + hero victory jump/swing → EXP floater → level-up
   // beat → gold count-up → decor drop pop; lose: darken +
-  // 「まけた…」 + hero slump. No panel summary. Tap anywhere skips
-  // (a_skipResult); each beat races its tween against resultWait so
-  // a skip resolves immediately and cleanup destroys the objects.
+  // 「まけた…」 + hero slump. No panel summary.
+  // §92 (user order): the result does NOT auto-advance. When the
+  // beats finish, the final state HOLDS until the player taps
+  // once. A tap DURING the beats fast-forwards to that final
+  // state and holds there; the next tap exits. Each beat races
+  // its tween against resultWait so a fast-forward resolves
+  // immediately, and every beat still creates its objects (at
+  // their final state) so the held frame is complete.
   resultWait(ms) {
     return new Promise(resolve => {
       const t0 = performance.now();
@@ -5025,12 +5046,52 @@ class Game extends Phaser.Scene {
       tick();
     });
   }
-  a_skipResult() { this.resultSkip = true; return Promise.resolve(); }
+  a_skipResult() {
+    // Tap while holding → exit. Tap during beats → fast-forward.
+    if (this.resultHoldResolve) {
+      const resolve = this.resultHoldResolve;
+      this.resultHoldResolve = null;
+      resolve();
+    } else {
+      this.resultSkip = true;
+    }
+    return Promise.resolve();
+  }
+  // Hold the final result state until the next tap (§92).
+  resultHold() {
+    this.resultBeat = 'hold';
+    return new Promise(resolve => { this.resultHoldResolve = resolve; });
+  }
+  // Snap every result object (and the hero) to its final state so
+  // the held frame is stable whether the beats played out or were
+  // fast-forwarded by a tap.
+  snapResultFinal() {
+    for (const o of this.resultObjs ?? []) {
+      this.tweens.killTweensOf(o);
+      o.setAlpha(o.getData('finalAlpha') ?? 1);
+      o.setScale(o.getData('popScale') ?? 1);
+    }
+    if (this.resultKind === 'win' && this.battleMode?.fx) {
+      this.tweens.killTweensOf(this.battleMode.fx);
+      this.battleMode.fx.alpha = 0.03;
+      this.battleMode.fx.dy = 8;
+    }
+    this.atkStart = null;
+    if (this.charFx) {
+      this.tweens.killTweensOf(this.charFx);
+      this.charFx.dy = this.resultHeroFinal?.dy ?? 0;
+    }
+    if (this.char) {
+      this.tweens.killTweensOf(this.char);
+      this.char.setScale(1, this.resultHeroFinal?.scaleY ?? 1);
+    }
+  }
   resultObj(obj) { (this.resultObjs ??= []).push(obj); return obj; }
   cleanupResultFx() {
     for (const o of this.resultObjs ?? []) { this.tweens.killTweensOf(o); o.destroy(); }
     this.resultObjs = [];
     this.resultFx = null;
+    this.resultHoldResolve = null;
     if (this.charFx) this.charFx.dy = 0;
     if (this.char) this.char.setScale(1);
   }
@@ -5041,8 +5102,13 @@ class Game extends Phaser.Scene {
     }).setOrigin(0.5).setDepth(47));
   }
   resultPop(obj, ms = 300) {
+    // Fast-forwarding (§92): land straight on the final state.
+    if (this.resultSkip) {
+      obj.setScale(obj.getData('popScale') ?? 1).setAlpha(obj.getData('finalAlpha') ?? 1);
+      return Promise.resolve();
+    }
     return Promise.race([
-      this.tw({ targets: obj, scale: obj.getData('popScale') ?? 1, alpha: 1, duration: ms, ease: 'Back.easeOut' }),
+      this.tw({ targets: obj, scale: obj.getData('popScale') ?? 1, alpha: obj.getData('finalAlpha') ?? 1, duration: ms, ease: 'Back.easeOut' }),
       this.resultWait(ms + 60),
     ]);
   }
@@ -5052,6 +5118,9 @@ class Game extends Phaser.Scene {
     // §49 addendum: foe HUD hides in the SAME frame as the burst.
     this.hud.setVisible(false);
     this.resultSkip = false;
+    this.resultHoldResolve = null;
+    this.resultKind = 'win';
+    this.resultHeroFinal = { dy: 0, scaleY: 1 };
     this.resultObjs = [];
     this.resultFx = {};
     const cam = this.cameras.main;
@@ -5064,7 +5133,9 @@ class Game extends Phaser.Scene {
     await this.resultWait(240);
     // Beat 1: 「かった！」 on the drawn starburst + confetti +
     // hero victory motion (jump ×2 + §65 swing, rig parts only).
-    if (!this.resultSkip) {
+    // Objects are created even when fast-forwarding (§92) — they
+    // land at their final state; only the flourishes are skipped.
+    {
       this.resultBeat = 'title';
       const bw = Math.min(520, cam.width * 0.94);
       const banner = this.resultObj(this.add.image(cx, 272, 'fx-victory-burst')
@@ -5074,22 +5145,24 @@ class Game extends Phaser.Scene {
         .setScale(0.3).setAlpha(0);
       this.resultFx.banner = banner;
       this.resultFx.title = title;
-      // Coloured PAPER CONFETTI (stationery world, §48/§49: 36 bits).
-      if (this.fxConfetti) {
-        for (const c of [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487]) {
-          this.fxConfetti.setParticleTint(c);
-          this.fxConfetti.explode(9, cx, 240);
+      if (!this.resultSkip) {
+        // Coloured PAPER CONFETTI (stationery world, §48/§49: 36 bits).
+        if (this.fxConfetti) {
+          for (const c of [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487]) {
+            this.fxConfetti.setParticleTint(c);
+            this.fxConfetti.explode(9, cx, 240);
+          }
         }
+        this.atkStart = this.time.now;
+        this.tw({ targets: this.charFx, dy: -44, duration: 240, yoyo: true, repeat: 1, ease: 'Quad.easeOut' })
+          .then(() => { this.charFx.dy = 0; });
       }
-      this.atkStart = this.time.now;
-      this.tw({ targets: this.charFx, dy: -44, duration: 240, yoyo: true, repeat: 1, ease: 'Quad.easeOut' })
-        .then(() => { this.charFx.dy = 0; });
       await Promise.all([this.resultPop(banner, 320), this.resultPop(title, 320)]);
     }
     // Reward lines stack under the title and stay up to the end.
     let y = 440;
     // Beat 2: EXP floater.
-    if (!this.resultSkip) {
+    {
       this.resultBeat = 'exp';
       const label = this.resultText(cx, y, `+${exp} EXP`, 34, '#1d7a4d', '#eafff2')
         .setScale(0.4).setAlpha(0);
@@ -5099,16 +5172,19 @@ class Game extends Phaser.Scene {
     }
     y += 54;
     // Beat 3: level-up flash + sparkle ring around the hero.
-    if (levelUp && !this.resultSkip) {
+    if (levelUp) {
       this.resultBeat = 'levelup';
-      const hero = this.heroScreen();
-      const ring = this.resultObj(this.add.image(hero.x, hero.y - 82, 'fx-barrier')
-        .setDepth(43).setTint(0xffd166).setAlpha(0).setScale(0.72));
-      this.resultFx.levelRing = ring;
-      this.tw({ targets: ring, alpha: 0.95, scale: 1.05, duration: 200, ease: 'Back.easeOut' })
-        .then(() => this.tw({ targets: ring, alpha: 0, scale: 1.15, duration: 420, ease: 'Sine.easeIn' }));
-      if (this.fxStar) { this.fxStar.setParticleTint(0xffd166); this.fxStar.explode(18, hero.x, hero.y - 82); }
-      if (this.fxSpark) { this.fxSpark.setParticleTint(0xfff3b0); this.fxSpark.explode(16, hero.x, hero.y - 82); }
+      if (!this.resultSkip) {
+        const hero = this.heroScreen();
+        const ring = this.resultObj(this.add.image(hero.x, hero.y - 82, 'fx-barrier')
+          .setDepth(43).setTint(0xffd166).setAlpha(0).setScale(0.72));
+        ring.setData('finalAlpha', 0);
+        this.resultFx.levelRing = ring;
+        this.tw({ targets: ring, alpha: 0.95, scale: 1.05, duration: 200, ease: 'Back.easeOut' })
+          .then(() => this.tw({ targets: ring, alpha: 0, scale: 1.15, duration: 420, ease: 'Sine.easeIn' }));
+        if (this.fxStar) { this.fxStar.setParticleTint(0xffd166); this.fxStar.explode(18, hero.x, hero.y - 82); }
+        if (this.fxSpark) { this.fxSpark.setParticleTint(0xfff3b0); this.fxSpark.explode(16, hero.x, hero.y - 82); }
+      }
       const label = this.resultText(cx, y, 'レベルアップ！', 40, '#b8860b', '#fff6dd')
         .setScale(0.4).setAlpha(0);
       this.resultFx.levelLabel = label;
@@ -5117,22 +5193,25 @@ class Game extends Phaser.Scene {
       y += 56;
     }
     // Beat 4: gold count-up with coin sparkles.
-    if (!this.resultSkip) {
+    {
       this.resultBeat = 'gold';
-      const label = this.resultText(cx, y, '+0G', 36, '#b8860b', '#fff6dd')
+      const label = this.resultText(cx, y, this.resultSkip ? `+${gold}G` : '+0G', 36, '#b8860b', '#fff6dd')
         .setScale(0.4).setAlpha(0);
       this.resultFx.goldLabel = label;
-      if (this.fxSpark) { this.fxSpark.setParticleTint(0xffd166); this.fxSpark.explode(14, cx, y); }
-      const counter = { v: 0 };
-      const count = this.tw({ targets: counter, v: gold, duration: 520, ease: 'Quad.easeOut',
-        onUpdate: () => { if (label.active) label.setText(`+${Math.round(counter.v)}G`); } });
-      await Promise.all([this.resultPop(label, 260), Promise.race([count, this.resultWait(580)])]);
-      if (label.active) label.setText(`+${gold}G`);
+      if (!this.resultSkip) {
+        if (this.fxSpark) { this.fxSpark.setParticleTint(0xffd166); this.fxSpark.explode(14, cx, y); }
+        const counter = { v: 0 };
+        const count = this.tw({ targets: counter, v: gold, duration: 520, ease: 'Quad.easeOut',
+          onUpdate: () => { if (label.active) label.setText(`+${Math.round(counter.v)}G`); } });
+        await Promise.all([this.resultPop(label, 260), Promise.race([count, this.resultWait(580)])]);
+        if (label.active) label.setText(`+${gold}G`);
+      } else {
+        await this.resultPop(label, 260);
+      }
       y += 62;
     }
     // Beat 5: decor drop pop (icon + rarity/name).
     for (const id of decor ?? []) {
-      if (this.resultSkip) break;
       this.resultBeat = 'decor';
       const item = DECOR_BY_ID[id];
       if (!item) continue;
@@ -5146,13 +5225,14 @@ class Game extends Phaser.Scene {
       label.setOrigin(0, 0.5).x = cx - total / 2 + 84;
       this.resultFx.decorIcon = icon;
       this.resultFx.decorLabel = label;
-      if (this.fxSpark) { this.fxSpark.setParticleTint(0xd8b4fe); this.fxSpark.explode(12, icon.x, y); }
+      if (!this.resultSkip && this.fxSpark) { this.fxSpark.setParticleTint(0xd8b4fe); this.fxSpark.explode(12, icon.x, y); }
       await Promise.all([this.resultPop(icon, 300), this.resultPop(label, 300)]);
       await this.resultWait(200);
       y += 80;
     }
-    // Final hold so the full result reads, then clean up.
-    if (!this.resultSkip) await this.resultWait(480);
+    // §92: no auto-advance — hold the final state until one tap.
+    this.snapResultFinal();
+    await this.resultHold();
     this.resultBeat = 'done';
     this.cleanupResultFx();
   }
@@ -5161,6 +5241,9 @@ class Game extends Phaser.Scene {
     this.clearFoeCue();
     this.hud.setVisible(false);
     this.resultSkip = false;
+    this.resultHoldResolve = null;
+    this.resultKind = 'lose';
+    this.resultHeroFinal = { dy: 8, scaleY: 0.9 };
     this.resultObjs = [];
     this.resultFx = {};
     const cam = this.cameras.main;
@@ -5169,6 +5252,7 @@ class Game extends Phaser.Scene {
     // Game view darkens over everything but the title.
     const overlay = this.resultObj(this.add.rectangle(cx, VIEW_H / 2, cam.width + 120, cam.height + 120, 0x1c2430, 0)
       .setDepth(40));
+    overlay.setData('finalAlpha', 0.48);
     const title = this.resultText(cx, 300, 'まけた…', 58, '#dfe7ef', '#26313d')
       .setScale(0.7).setAlpha(0);
     this.resultFx.overlay = overlay;
@@ -5183,7 +5267,9 @@ class Game extends Phaser.Scene {
       ]),
       this.resultWait(520),
     ]);
-    if (!this.resultSkip) await this.resultWait(700);
+    // §92: no auto-advance — hold まけた… until one tap.
+    this.snapResultFinal();
+    await this.resultHold();
     this.resultBeat = 'done';
     this.cleanupResultFx();
   }
