@@ -337,6 +337,9 @@ img.area-dot { width: 17px; height: 17px; flex: 0 0 17px; border: 0; border-radi
 .head-info .element-icon { width: 16px; height: 16px; }
 .skill .icon { display: grid; place-items: center; width: 34px; height: 34px; }
 .skill .icon img { width: 29px; height: 29px; object-fit: contain; }
+/* §57 (user order): shop purchase-list item art leans diagonally;
+   the equipment menu and every other instance stay upright. */
+.skill.buy-gear .gear-icon { transform: rotate(-30deg); }
 .skill { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; }
 .skill .icon { grid-row: 1 / 3; }
 .skill .label { align-self: end; }

@@ -1445,7 +1445,10 @@ const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いり�
 
 function gearButton(item, command, arg, title, detail, disabled = false) {
   const color = item?.color.toString(16).padStart(6, '0') ?? '76978e';
-  return `<button type="button" class="skill gear-card" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
+  // §57 (user order): in the SHOP purchase list the WEAPON art leans
+  // diagonally (CSS rotates .buy-gear .gear-icon by -30deg); hats in
+  // the shop and every instance in the equipment menu stay upright.
+  return `<button type="button" class="skill gear-card${command === 'buy-gear' && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture('add')}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>
   </button>`;
@@ -2784,15 +2787,18 @@ const EPARTS = {
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 // Equip visuals (§54, user order): family-level art (grades share the
 // family look), generated via the icon pipeline and normalized to
-// native display size (work/normalize_equip.py). EQUIP_ORIGIN is the
-// GRIP point of each weapon as a fraction of its sprite — the sprite's
-// origin sits in the front hand and the hand draws OVER it at the grip
-// (settled rule). HAT_ORIGIN is each hat's seat point; HAT_ANCHOR is
+// native display size (work/normalize_equip.py). §57 (user order):
+// the weapons are redrawn UPRIGHT — tip up, grip at the bottom end
+// (work/normalize_equip2.py) — and EQUIP_ORIGIN is re-measured
+// bottom-centre: the grip band's centre, x taken from the bottom-most
+// rows so side ornaments (the lucky charm) can't pull it off-axis.
+// The sprite's origin sits in the front hand and the hand draws OVER
+// it at the grip (settled rule). HAT_ORIGIN is each hat's seat point; HAT_ANCHOR is
 // the distance from the body origin to that seat point along the body
 // axis, per hero (head top: pencil 151 / eraser 124 above the origin).
 const EQUIP_ORIGIN = {
-  'sword': [0.179, 0.802], 'fire-rod': [0.173, 0.809], 'water-rod': [0.189, 0.815],
-  'grass-rod': [0.159, 0.844], 'keen-sword': [0.199, 0.786], 'lucky-sword': [0.213, 0.781],
+  'sword': [0.469, 0.813], 'fire-rod': [0.500, 0.895], 'water-rod': [0.474, 0.892],
+  'grass-rod': [0.514, 0.889], 'keen-sword': [0.475, 0.792], 'lucky-sword': [0.477, 0.837],
 };
 const HAT_ORIGIN = { cap: [0.605, 0.653], band: [0.415, 0.472] };
 const HAT_ANCHOR = {
@@ -3196,13 +3202,15 @@ class Game extends Phaser.Scene {
     }
     // Worn items (§54) ride the rig every frame: the weapon copies the
     // FRONT hand (right hand when facing right) — position, sway and
-    // the attack boost — with a small forward tilt; the hat is glued
+    // the attack boost. §57 (user order): the upright art stands
+    // vertically from the hand — the rig follows the hand ONLY, the
+    // old +0.12 forward tilt is removed. The hat is glued
     // to the head by rotating its anchor offset with the body.
     const W = this.equipWeaponSpr;
     if (W && W.visible) {
       const hand = F > 0 ? P.handR.spr : P.handL.spr;
       W.setPosition(hand.x, hand.y);
-      W.setRotation(hand.rotation + 0.12 * F);
+      W.setRotation(hand.rotation);
       W.setFlipX(F < 0);
     }
     const H = this.equipHatSpr;
