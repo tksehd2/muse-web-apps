@@ -1830,8 +1830,10 @@ function makePanels() {
     // §59 (user order): the item DETAIL view — name, price, grade
     // (gear) and the existing description strings (gearDescription
     // for gear; skillValue + subject/element labels for skills).
-    // かう confirms the purchase, やめる returns to the list; an
-    // owned item shows its state and offers no かう choice.
+    // かう confirms the purchase, やめる returns to the list.
+    // §84 (user order): an OWNED item gets the same vertical
+    // layout as purchase — そうびする on top, やめる below, with
+    // the もっている/つけている caption above the buttons.
     shopDetail(state, kind, id) {
       if (kind === 'skill') {
         const skill = SKILL_BY_ID[id];
@@ -1839,7 +1841,7 @@ function makePanels() {
         const elementId = SUBJECTS[skill.subject].element;
         const element = ELEMENTS[elementId];
         const poor = !owned && state.gold < skill.price;
-        content.innerHTML = panel(null, `<div class="panel-body shop-detail">
+        content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
           <div class="skill detail-card" style="--accent:${element.accent}">
             <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
             <small>${icon('element', elementId, element.label)}${html(skillValue(skill))}</small>
@@ -1847,7 +1849,7 @@ function makePanels() {
           <p class="detail-desc">${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
           ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
         </div>`, owned
-          ? `<span class="caption">もっている わざだよ</span>${button('やめる', 'detail-back')}`
+          ? `<span class="caption">もっている わざだよ</span>${confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))}`
           : confirmActions(button(`${skill.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
       }
@@ -1856,7 +1858,7 @@ function makePanels() {
       const worn = state.equipped[item.slot] === item.id;
       const poor = !owned && state.gold < item.price;
       const color = item.color.toString(16).padStart(6, '0');
-      content.innerHTML = panel(null, `<div class="panel-body shop-detail">
+      content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
         <div class="skill gear-card detail-card" style="--accent:#${color}">
           <span class="icon" aria-hidden="true">${icon('gear', item.family)}</span><span class="label">${html(item.name)}</span>
           <small>${html(GEAR_SLOTS[item.slot])} ・ グレード${item.grade}</small>
@@ -1864,7 +1866,7 @@ function makePanels() {
         <p class="detail-desc">${html(gearDescription(item))}</p>
         ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
       </div>`, owned
-        ? `<span class="caption">${worn ? 'つけている そうびだよ' : 'もっている そうびだよ'}</span>${button('やめる', 'detail-back')}`
+        ? `<span class="caption">${worn ? 'つけている そうびだよ' : 'もっている そうびだよ'}</span>${confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))}`
         : confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
     },
     // §59: after a purchase the shop asks whether to equip right
@@ -1872,7 +1874,7 @@ function makePanels() {
     // loadout for a skill; あとで returns to the shop list.
     shopConfirm(state, kind, id) {
       const name = kind === 'skill' ? SKILL_BY_ID[id]?.name : GEAR_BY_ID[id]?.name;
-      content.innerHTML = panel(null, `<div class="panel-body shop-confirm">
+      content.innerHTML = panel(null, `<div class="panel-body shop-confirm shop-flow">
         <p class="confirm-text">${html(name)}を かったよ！</p>
         <p class="caption">いますぐ そうびする？</p>
       </div>`, confirmActions(button('そうびする', 'confirm-equip', { primary: true }), button('あとで', 'confirm-later')));
@@ -2864,6 +2866,19 @@ function shopSlotPick(arg) {
   showShopEquipped(`${name}を わざ${idx + 1}に そうびしたよ！`);
 }
 
+// §84 (user order): そうびする on an already-owned item's detail
+// view takes the exact post-purchase equip path (confirmEquip) —
+// skill → §76 slot-select → §82 result beat → shop list; gear →
+// equip immediately → §82 beat → shop list. Ownership is checked
+// here since this entry point is not preceded by a purchase.
+function detailEquip() {
+  const id = shopItem;
+  if (!id) return;
+  const owned = shopKind() === 'skill' ? hasSkill(state, id) : hasGear(state, id);
+  if (!owned) return;
+  confirmEquip();
+}
+
 function confirmEquip() {
   const id = shopItem;
   if (!id) return;
@@ -2954,7 +2969,7 @@ const commands = {
   'gear-shop': { 'view-gear': viewShopItem, 'close-shop': () => enterWorld() },
   // §59: mid-flow phases — ✕ (close-shop) exits the shop cleanly
   // from every step; the loadout detour keeps its menu ✕ (below).
-  'shop-detail': { 'detail-buy': detailBuy, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
+  'shop-detail': { 'detail-buy': detailBuy, 'detail-equip': detailEquip, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
   'shop-confirm': { 'confirm-equip': confirmEquip, 'confirm-later': backToShopList, 'close-shop': () => enterWorld() },
   // §76: slot-select — a slot tap equips + returns to the shop list;
   // ✕ (close-shop) returns to the shop list too (detour semantics).
