@@ -1832,8 +1832,11 @@ function makePanels() {
     // for gear; skillValue + subject/element labels for skills).
     // かう confirms the purchase, やめる returns to the list.
     // §84 (user order): an OWNED item gets the same vertical
-    // layout as purchase — そうびする on top, やめる below, with
-    // the もっている/つけている caption above the buttons.
+    // layout as purchase — そうびする on top, やめる below.
+    // §85 (user order): no status captions in the detail view —
+    // neither もっている/つけている nor おかねが たりないよ;
+    // the UI already shows the state without words (owned →
+    // equip pair instead of buy; poor → disabled buy button).
     shopDetail(state, kind, id) {
       if (kind === 'skill') {
         const skill = SKILL_BY_ID[id];
@@ -1847,15 +1850,13 @@ function makePanels() {
             <small>${icon('element', elementId, element.label)}${html(skillValue(skill))}</small>
           </div>
           <p class="detail-desc">${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
-          ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
         </div>`, owned
-          ? `<span class="caption">もっている わざだよ</span>${confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))}`
+          ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
           : confirmActions(button(`${skill.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
       }
       const item = GEAR_BY_ID[id];
       const owned = hasGear(state, item.id);
-      const worn = state.equipped[item.slot] === item.id;
       const poor = !owned && state.gold < item.price;
       const color = item.color.toString(16).padStart(6, '0');
       content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
@@ -1864,9 +1865,8 @@ function makePanels() {
           <small>${html(GEAR_SLOTS[item.slot])} ・ グレード${item.grade}</small>
         </div>
         <p class="detail-desc">${html(gearDescription(item))}</p>
-        ${poor ? '<p class="caption">おかねが たりないよ</p>' : ''}
       </div>`, owned
-        ? `<span class="caption">${worn ? 'つけている そうびだよ' : 'もっている そうびだよ'}</span>${confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))}`
+        ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
         : confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
     },
     // §59: after a purchase the shop asks whether to equip right
