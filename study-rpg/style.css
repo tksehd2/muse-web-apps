@@ -232,7 +232,12 @@ p, h1, h2, h3 { margin: 0; }
 }
 .choice:active { translate: 0 1px; background: var(--cream); }
 .choice:disabled { opacity: .5; cursor: default; }
-.skills { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+/* §89 (user report): rows must never compress below their content —
+   with many rows in a definite-height panel the implicit auto tracks
+   shrank to the 44px min-height, leaving the description on the row's
+   bottom border and the icon hanging below it. max-content tracks
+   size each row to its content; the list scrolls instead. */
+.skills { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 7px; }
 .skill {
   position: relative;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
@@ -400,7 +405,7 @@ img.area-dot { width: 17px; height: 17px; flex: 0 0 17px; border: 0; border-radi
    the equipment menu and every other instance stay upright. */
 .skill.buy-gear .gear-icon { transform: rotate(-30deg); }
 .skill { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; }
-.skill .icon { grid-column: 1; grid-row: 1 / 3; }
+.skill .icon { grid-column: 1; grid-row: 1 / 3; align-self: center; }
 .skill .label { grid-column: 2; grid-row: 1; }
 .skill small { grid-column: 2; grid-row: 2; }
 /* §86 ADD (user order): shop-list price at the row's right end,
@@ -461,6 +466,12 @@ img.advance-cue {
    with the grade at that row's end, description on the next row. */
 .merchant-list .gear-card .icon { width: 46px; height: 46px; }
 .merchant-list .gear-card .icon img { width: 44px; height: 44px; object-fit: contain; }
+/* §89 (user report): list rows get real breathing room — icon, name
+   and description all sit INSIDE the row. Merchant gear rows are
+   taller still: the §57 diagonal weapon art's bounding box is ~60px
+   tall (44px img at -30deg), so a 66px row contains it whole. */
+.merchant-list .skill, .shop-list .skill, .skill-library .skill { min-height: 54px; padding-block: 6px; }
+.merchant-list .gear-card { min-height: 66px; }
 .panel-body.shop-detail { display: grid; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
 .item-detail {
   display: grid; grid-template-columns: 104px minmax(0, 1fr);
