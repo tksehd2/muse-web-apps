@@ -460,7 +460,7 @@ img.advance-cue {
 .creation-form { margin-block: auto; display: grid; gap: clamp(4px, 1.5dvh, 13px); padding: 6px clamp(4px, 3vw, 18px); width: min(100%, 560px); justify-self: center; }
 .creation-form h1 { text-align: center; font-size: clamp(18px, 5vmin, 34px); }
 .creation-form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.creation-form legend, .creation-name { color: var(--accent); font-size: 13px; font-weight: 700; }
+.creation-form legend { color: var(--accent); font-size: 13px; font-weight: 700; }
 /* Creation choices are also a single-column list (user order). */
 .creation-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .creation-options.subjects { grid-template-columns: minmax(0, 1fr); }
@@ -475,8 +475,6 @@ img.advance-cue {
 .creation-option input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
 .creation-option .skill-icon { width: 26px; height: 26px; }
 .creation-portrait { width: 44px; height: 52px; flex: none; object-fit: contain; object-position: bottom center; }
-.creation-name { display: grid; gap: 2px; }
-.creation-name input { width: 100%; min-height: 38px; padding: 4px 9px; border: 3px solid var(--ink); border-radius: 9px 4px 10px 5px / 5px 10px 4px 9px; background: var(--panel); color: var(--text); font-size: 16px; font-weight: 600; }
 #title-layer.title-opening { clip-path: circle(var(--iris-r, 0px) at var(--iris-x, 50%) var(--iris-y, 50%)); background: transparent; }
 .title-opening :is(.title-heading, .title-actions) { opacity: 0; transition: opacity 110ms ease; }
 .title-opening .title-avatar { opacity: .24; }

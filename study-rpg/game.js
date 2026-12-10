@@ -149,10 +149,14 @@ const spawn = Object.freeze({ map: 'street', x: 10, y: 8, facing: 'up' });
 function freshSave(subject = null, identity = {}) {
   const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
   const starter = starterSubject ? SUBJECTS[starterSubject].starter : null;
+  // NO NAME INPUT (§75, user order): the heroes have fixed names —
+  // the save's name is DERIVED from the appearance (APPEARANCE_LABELS),
+  // never entered by the player.
+  const appearance = APPEARANCES.includes(identity.appearance) ? identity.appearance : 'pencil';
   return {
     version: 3, ...spawn, hp: maxHp(1), level: 1, exp: 0, gold: 0, steps: 0,
-    name: cleanHeroName(identity.name) || DEFAULT_NAME,
-    appearance: APPEARANCES.includes(identity.appearance) ? identity.appearance : 'pencil',
+    name: APPEARANCE_LABELS[appearance],
+    appearance,
     starterSubject, ownedSkills: starter ? [starter] : [], loadout: [starter, null, null, null],
     ownedGear: [], equipped: emptyGear(),
     housing: newHousing(),
@@ -187,10 +191,13 @@ function readSave(storage) {
     // Legacy saves stored the hero as 'male'/'female'; map them onto the two
     // protagonists so an old save never silently drops the player to pencil.
     const legacyAppearance = { male: 'pencil', female: 'eraser' }[saved.appearance];
+    const appearance = APPEARANCES.includes(saved.appearance) ? saved.appearance
+      : legacyAppearance ?? initial.appearance;
+    // §75: existing saves too — the displayed name derives from the
+    // appearance; the stored player-entered name is ignored.
     const state = { ...initial, ...saved, ownedGear, equipped, housing: housingFrom(saved.housing),
-      name: cleanHeroName(saved.name) || DEFAULT_NAME,
-      appearance: APPEARANCES.includes(saved.appearance) ? saved.appearance
-        : legacyAppearance ?? initial.appearance };
+      name: APPEARANCE_LABELS[appearance],
+      appearance };
     state.hp = Math.min(state.hp, playerMaxHp(state));
     return state;
   } catch {
@@ -517,15 +524,10 @@ function nearestHome(homes, owned, point) {
 // hero-identity.js — appearance choices replaced by the two protagonists
 // (user design: 연필군/지우개짱 replace the old male/female characters)
 // =====================================================================
-const DEFAULT_NAME = 'ぼうけんしゃ';
 const APPEARANCES = ['pencil', 'eraser'];
 const APPEARANCE_LABELS = Object.freeze({ pencil: 'えんぴつくん', eraser: 'けしごむちゃん' });
+// (DEFAULT_NAME / cleanHeroName removed in §75 — names are fixed.)
 
-function cleanHeroName(value) {
-  if (typeof value !== 'string') return '';
-  const name = value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim();
-  return Array.from(name).slice(0, 12).join('');
-}
 
 // =====================================================================
 // dialogue.js (ported verbatim)
@@ -1425,8 +1427,8 @@ const guardTitle = (id = '', sub = '') => `<h2 class="guard-emblem"${id ? ` id="
   <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span class="guard-text"><span class="guard-main">ガードチャンス！</span>${sub ? `<span class="guard-sub">${sub}</span>` : ''}</span></h2>`;
 
 function skillButton(skill, command, arg, detail, weak = false, disabled = false) {
-  if (!skill) return command === 'slot'
-    ? `<button type="button" class="skill empty-skill" data-cmd="slot" data-arg="${arg}"><span class="icon" aria-hidden="true">${uiPicture('add')}</span><span class="label">あきわく</span><small>${html(detail)}</small></button>`
+  if (!skill) return command === 'slot' || command === 'shop-slot'
+    ? `<button type="button" class="skill empty-skill" data-cmd="${command}" data-arg="${arg}"><span class="icon" aria-hidden="true">${uiPicture('add')}</span><span class="label">あきわく</span><small>${html(detail)}</small></button>`
     : `<div class="skill empty-skill" aria-hidden="true"><span class="icon">${uiPicture('empty')}</span><span class="label">あきわく</span></div>`;
   const elementId = SUBJECTS[skill.subject].element;
   const element = ELEMENTS[elementId];
@@ -1560,7 +1562,6 @@ function makePanels() {
             <input type="radio" name="appearance" value="${id}"${appearance === id ? ' checked' : ''}>
             <span>${titleArt(id)}${APPEARANCE_LABELS[id]}</span></label>`).join('')}
         </div></fieldset>
-        <label class="creation-name">なまえ<input type="text" name="name" maxlength="12" autocomplete="off" required></label>
         <fieldset><legend>すきな かもく</legend><div class="creation-options subjects">${starters}</div></fieldset>
         <p class="title-status" role="status"></p>
         <div class="footer">${button('もどる', 'title-back')}<button type="submit" class="action primary">ぼうけんを はじめる</button></div>
@@ -1748,6 +1749,17 @@ function makePanels() {
       content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map((id, i) =>
         skillButton(SKILL_BY_ID[id], 'slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[id]?.subject]?.label ?? ''}`)).join('')}</div>`,
       `<span class="caption">入れかえる場所をえらぼう</span>`);
+    },
+    // §76 (user order): post-purchase skill equip goes DIRECTLY to
+    // this slot-select screen — the just-bought skill is pre-selected
+    // (named in the footer); tapping a slot equips it there at once.
+    // Slots where the swap would leave no attack skill are disabled
+    // (canEquipSkill / nextLoadout semantics, same as the menu flow).
+    shopSlotSelect(state, id) {
+      const skill = SKILL_BY_ID[id];
+      content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map((cur, i) =>
+        skillButton(SKILL_BY_ID[cur], 'shop-slot', i, `${i + 1}番　${SUBJECTS[SKILL_BY_ID[cur]?.subject]?.label ?? ''}`, false, !canEquipSkill(state, i, id))).join('')}</div>`,
+      `<span class="caption">${html(skill?.name ?? '')}を セットする場所をえらぼう</span>`);
     },
     pickSkill(state, slot, page) {
       const owned = SKILLS.filter(skill => hasSkill(state, skill.id));
@@ -1986,7 +1998,7 @@ let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame 
 // Phases that count as "during battle" for battle-scoped UI (§66).
 const BATTLE_PHASES = new Set(['battle', 'attack-quiz', 'resolving', 'defense-intro', 'defense', 'battle-note', 'result']);
 // Shop phases for the adaptive toolbar (§67).
-const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm']);
+const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm', 'shop-slot']);
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
@@ -2035,7 +2047,7 @@ const trackMenuStack = next => {
 };
 const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
-  const shop = phase === 'gear-shop' || phase === 'skill-shop' || phase === 'shop-detail' || phase === 'shop-confirm';
+  const shop = phase === 'gear-shop' || phase === 'skill-shop' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-slot';
   const menuOpen = MENU_STACK.includes(phase);
   const quit = quiz || shop || menuOpen;
   menuButton.classList.toggle('quiz-quit', quit);
@@ -2169,12 +2181,12 @@ function openCharacterCreator() {
 
 function createCharacter(form) {
   const data = new FormData(form);
-  const name = cleanHeroName(data.get('name')), appearance = data.get('appearance');
-  if (!name || !APPEARANCES.includes(appearance)) {
-    ui.titleStatus('なまえと みためを えらんでね。');
+  const appearance = data.get('appearance');
+  if (!APPEARANCES.includes(appearance)) {
+    ui.titleStatus('みためを えらんでね。');
     return;
   }
-  const initial = freshSave(data.get('subject'), { name, appearance });
+  const initial = freshSave(data.get('subject'), { appearance });
   if (!initial.starterSubject) return;
   Object.assign(state, initial);
   initRuntimePosition();
@@ -2737,12 +2749,29 @@ function detailBuy() {
   ui.shopConfirm(state, shopKind(), id);
 }
 
+// §76 (user order): a bought skill's そうびする opens the SLOT
+// SELECT directly (skill pre-selected) — not the general loadout /
+// skill-change flow. Tapping a slot equips immediately (equipSkill
+// = nextLoadout swap semantics) and returns to the shop list; the
+// ✕ (close-shop) also returns to the shop list. The menu's normal
+// わざの入れかえ flow (loadout -> choose-skill -> setSkill) is
+// unchanged, and its shopDetour return path stays as it was.
+const showShopSlotSelect = () => {
+  setPhase('shop-slot');
+  ui.shopSlotSelect(state, shopItem);
+};
+function shopSlotPick(arg) {
+  const idx = Number(arg);
+  if (!equipSkill(state, idx, shopItem)) return;
+  persist();
+  backToShopList();
+}
+
 function confirmEquip() {
   const id = shopItem;
   if (!id) return;
   if (shopKind() === 'skill') {
-    shopDetour = true;
-    showLoadout();
+    showShopSlotSelect();
     return;
   }
   if (!setGear(state, GEAR_BY_ID[id]?.slot, id)) return;
@@ -2830,6 +2859,9 @@ const commands = {
   // from every step; the loadout detour keeps its menu ✕ (below).
   'shop-detail': { 'detail-buy': detailBuy, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
   'shop-confirm': { 'confirm-equip': confirmEquip, 'confirm-later': backToShopList, 'close-shop': () => enterWorld() },
+  // §76: slot-select — a slot tap equips + returns to the shop list;
+  // ✕ (close-shop) returns to the shop list too (detour semantics).
+  'shop-slot': { 'shop-slot': shopSlotPick, 'close-shop': backToShopList },
   // AMEND (2026-12-10): 'close-menu' (the morphed toolbar ✕) is
   // menuBack in every menu-stack phase — one step back inside the
   // stack; only the menu top (stack root) closes to the world.
@@ -2922,6 +2954,7 @@ window.addEventListener('keydown', event => {
     // Escape mirrors the toolbar ✕: talk/shop phases exit to the
     // world; the menu stack pops one level (root closes).
     else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm') enterWorld();
+    else if (phase === 'shop-slot') backToShopList();
     else if (MENU_STACK.includes(phase)) menuBack();
     else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'world') showMenu();
@@ -2990,11 +3023,21 @@ const PARTS = {
   handR: { key: 'phandR', x: 50.2, y: -84.2, ox: 0.5, oy: 0.5 },
   // Feet re-anchored (§25): bottom edge of the foot sprite (measured
   // opaque bounds) sits at +2 relative to the char origin = planted.
-  footL: { key: 'pfootL', x: -20.2, y: -8.5,  ox: 0.5, oy: 0.5 },
-  footR: { key: 'pfootR', x: 27.5, y: -9.0,  ox: 0.5, oy: 0.5 },
+  // §75B: both feet are ONE drawn ㄴ sprite (38x30, opaque x 7-30 /
+  // y 0-29, stem at the back, toe native RIGHT; work/
+  // normalize_pencil_foot.py) — bottom edge at +2 -> y = -13 for
+  // both; x stance unchanged (opaque centre ~ frame centre).
+  footL: { key: 'pfootL', x: -20.2, y: -13.0, ox: 0.5, oy: 0.5 },
+  footR: { key: 'pfootR', x: 27.5, y: -13.0, ox: 0.5, oy: 0.5 },
 };
 const EPARTS = {
-  body:  { key: 'ebody',  x: 0.0, y: -28.8, ox: 0.5, oy: 1.0 },
+  // Body lowered (§74, user ruling): the drawn foot stems stopped
+  // ~9 units short of the body, so the legs read as detached. The
+  // FEET stay exactly grounded (§25 anchors untouched); the body
+  // drops 11 units (-28.8 -> -17.8) so both stem tops tuck 2-3
+  // units BEHIND the body's bottom edge (body renders on top) —
+  // placement only: no drawn lines, no sprite redraws.
+  body:  { key: 'ebody',  x: 0.0, y: -17.8, ox: 0.5, oy: 1.0 },
   handL: { key: 'ehandL', x: -56.5, y: -70.1, ox: 0.5, oy: 0.5 },
   handR: { key: 'ehandR', x: 55.6, y: -70.1, ox: 0.5, oy: 0.5 },
   // Feet re-anchored (§25): the eraser feet floated 4-5px above the
@@ -3002,18 +3045,10 @@ const EPARTS = {
   footL: { key: 'efootL', x: -18.3, y: -9.5,  ox: 0.5, oy: 0.5 },
   footR: { key: 'efootR', x: 18.9, y: -10.8,  ox: 0.5, oy: 0.5 },
 };
-// ARM LINES (§71, user order): shoulder points in body space —
-// |x| out from the body's bottom-centre origin toward each side,
-// y up from that origin — placed INSIDE the silhouette (the lines
-// render under the body, so the shoulder end is covered) and a few
-// px above the hands' rest line. Colour/weight match the eraser's
-// leg stems (sampled from part-eraser-footL/R: ~2px, near-black
-// ~(24,23,22) core).
-const SHOULDER = {
-  pencil: { x: 20, y: -74 },
-  eraser: { x: 27, y: -47 },
-};
-const ARM_LINE = { width: 2.5, color: 0x181716 };
+// §71 arm lines REMOVED (§73, user ruling 2026-12-10): code-drawn
+// lines are NOT allowed, full stop. The rig is back to detached
+// hands exactly as pre-§71 — no Graphics line pass, no ARM_LINE,
+// no SHOULDER. (§72 feet-direction stays: it only flips sprites.)
 const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 // Equip visuals (§54, user order): family-level art (grades share the
 // family look), generated via the icon pipeline and normalized to
@@ -3356,13 +3391,6 @@ class Game extends Phaser.Scene {
     // all the front HAND at the grip — draws over it.
     this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
     this.char.add(this.equipWeaponSpr);
-    // ARMS (§71, user order): single thin lines shoulder→hand for
-    // BOTH hands, always present like the legs. One Graphics object
-    // added here — before the parts — so the lines render UNDER the
-    // body (bringToTop below) and UNDER the hands; redrawn per frame
-    // at the end of rigUpdate. (The §70 thick-segment probe is gone.)
-    this.armGfx = this.add.graphics();
-    this.char.add(this.armGfx);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
       const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy);
@@ -3429,7 +3457,6 @@ class Game extends Phaser.Scene {
     const P = this.parts;
     if (!P) return;
     const F = this.faceSign;
-    if (this.armGfx) this.armGfx.clear();   // §71: arm lines redrawn at the end of rigUpdate
     if (moving) {
       const ph = this.walkPhase;
       P.footL.spr.setPosition((P.footL.bx + 3.2 * Math.sin(ph)) * F, P.footL.by - 2.1 * Math.max(0, Math.sin(ph)));
@@ -3459,10 +3486,18 @@ class Game extends Phaser.Scene {
     // changes. footL's toe is native-LEFT and footR's native-RIGHT
     // (front-view pair, §68), so footL flips opposite to footR.
     // Idle keeps the §68 applyFacing stance (this block is
-    // moving-only). Pencil feet are symmetric ovals — no toe
-    // direction — so they are deliberately not touched.
+    // moving-only).
     if (moving && state.appearance === 'eraser') {
       P.footL.spr.setFlipX(F > 0);
+      P.footR.spr.setFlipX(F < 0);
+    }
+    // §75B: the pencil's feet are now the SAME single ㄴ sprite
+    // (toe native RIGHT) in both slots, so while moving BOTH flip
+    // identically — native facing right, flipped facing left —
+    // both toes in the travel direction, exactly like the eraser.
+    // Idle keeps the generic §68 pattern (mirrored stance).
+    if (moving && state.appearance === 'pencil') {
+      P.footL.spr.setFlipX(F < 0);
       P.footR.spr.setFlipX(F < 0);
     }
     // §65 ATTACK SWING (user: the old motion was "somehow weird"):
@@ -3535,27 +3570,6 @@ class Game extends Phaser.Scene {
       H.setFlipX(F < 0);
       const o = HAT_ORIGIN[this.equipHatFam];
       H.setOrigin(o[0], o[1]);
-    }
-    // ARM LINES (§71, user order — correction of §70): BOTH arms,
-    // ALL states (idle / walk / attack), drawn as one thin stroke
-    // apiece, leg-stem style. Shoulder end: the per-hero SHOULDER
-    // offset rotated with the body sprite around its origin, so it
-    // follows body position and tilt exactly; hand end: each hand's
-    // centre, read AFTER all positioning above (sway, bob, and the
-    // §65 swing orbit) — so the lines stay connected at both ends
-    // in every frame. armGfx sits under body + hands (see makeChar).
-    if (this.armGfx) {
-      const b = P.body.spr, sh = SHOULDER[state.appearance] ?? SHOULDER.pencil;
-      const cos = Math.cos(b.rotation), sin = Math.sin(b.rotation);
-      const g = this.armGfx;
-      g.lineStyle(ARM_LINE.width, ARM_LINE.color, 1);
-      for (const [part, side] of [[P.handL, -1], [P.handR, 1]]) {
-        const ox = sh.x * side * F, oy = sh.y;
-        g.beginPath();
-        g.moveTo(b.x + ox * cos - oy * sin, b.y + ox * sin + oy * cos);
-        g.lineTo(part.spr.x, part.spr.y);
-        g.strokePath();
-      }
     }
   }
 
