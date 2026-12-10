@@ -2479,8 +2479,12 @@ const surfR = () => ACTIVE_R - 2;
 const worldCY = () => AY + 2 + ACTIVE_R - 72;
 // Band texture (§39, user decision 2026-12-10): the §36 spiral is
 // replaced by a SINGLE ring whose texture IS the full visible
-// cross-section — surface line at the picture's top edge, tones
-// darkening to its bottom edge. The method is settled: the 1280x128
+// cross-section — surface line at the picture's top edge, strata
+// running to its bottom edge. §40 (user spec 2026-12-10) replaced
+// the art with the final 3-strata tile: light-brown wood-grain top,
+// dark-brown doodle middle, grey stone + fossils bottom; BAND.fill
+// is re-sampled from the new art's bottom (stone) tone. The method
+// is settled: the 1280x128
 // spec texture displayed at depth 132 (vertical stretch +3.125%,
 // measured in §38 at ≈1.07 sy/sx). At exactly depth 128 a ~6-unit
 // sliver of background could show under the land; depth 132 closes
@@ -2491,7 +2495,7 @@ const worldCY = () => AY + 2 + ACTIVE_R - 72;
 // it is sampled WHOLE per segment and the engine works in the spec's
 // logical units). segPx = logical texture width = world length of
 // one repeat segment.
-const BAND = { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x6f3e21 };
+const BAND = { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x9b9b9b };
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -3001,15 +3005,40 @@ class Game extends Phaser.Scene {
     // Terrain architecture (§34, user-designed): decorations can no
     // longer be baked into a disc image — the terrain is a repeating
     // band texture, so anything drawn into it would repeat around the
-    // planet. PHASE 1 keeps the field BARE: only functional objects
-    // exist as sprites on the back-ring layer — the hero and the tape
-    // towers. Prop assets are untouched on disk for a later phase.
-    // (Interiors stay frozen: buildings are not rendered, nobody can
-    // enter; the room/shop/housing code stays intact but unreachable.)
+    // planet. Every field object is a placed sprite instead.
+    // (Interiors stay frozen: buildings are VISUAL ONLY — nobody can
+    // enter; the room/shop/housing code stays intact but unreachable,
+    // and street door targets stay out of the candidate set, §22.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
       const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
       addObj(spr, t.s, 'tape', { target: t });
     });
+    // Object placement (§41, user order): ALL placement is read from
+    // the data file placements.js (the PLACEMENTS global, loaded
+    // before this script) — per planet, split into back/front lists.
+    // Back-layer objects go into worldC (behind the hero — the layer
+    // action objects live on); front-layer objects go into frontC
+    // (they pass in front of the hero — decoration only). Positions
+    // are DEGREES around the planet (convention documented in
+    // placements.js): th = deg in radians, base on the rim at
+    // surfR(), upright against the surface — the same rigid
+    // container transform as everything else.
+    const placeCfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS && PLACEMENTS[planet.id])
+      || { back: [], front: [] };
+    const texFor = e => e.type === 'tree'
+      ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
+      : e.type;   // 'house' / 'shop': texture key == type name
+    const placeOne = (e, layer) => {
+      const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
+      if (e.flip) spr.setFlipX(true);
+      const th = (e.deg ?? 0) * Math.PI / 180, r = surfR();
+      spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
+      spr.setRotation(th);
+      (layer === 'front' ? this.frontC : this.worldC).add(spr);
+      this.streetObjs.push({ spr, s: th * ACTIVE_R, kind: 'decor', layer, type: e.type });
+    };
+    (placeCfg.back ?? []).forEach(e => placeOne(e, 'back'));
+    (placeCfg.front ?? []).forEach(e => placeOne(e, 'front'));
     // Resident sprites live in the world container too (same rigid
     // transform as the disc): destroy the previous planet's set or
     // they leak as frozen floaters.
