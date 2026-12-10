@@ -2989,10 +2989,15 @@ const EQUIP_ORIGIN = {
   'sword': [0.469, 0.813], 'fire-rod': [0.500, 0.895], 'water-rod': [0.474, 0.892],
   'grass-rod': [0.514, 0.889], 'keen-sword': [0.475, 0.792], 'lucky-sword': [0.477, 0.837],
 };
-const HAT_ORIGIN = { cap: [0.605, 0.653], band: [0.415, 0.472] };
+// CAP ROUND 2 (parent verdict): the cap art is redrawn with a tall
+// PLUMP dome and its canvas is padded so the dome's seat point sits at
+// the frame's horizontal centre (work/normalize_hat_cap_round2.py) —
+// origin x = 0.500 by construction, so flipX mirrors exactly and the
+// seat can never shift toward the back of the head.
+const HAT_ORIGIN = { cap: [0.500, 0.995], band: [0.500, 0.371] };
 const HAT_ANCHOR = {
-  cap: { pencil: 141, eraser: 116 },
-  band: { pencil: 121, eraser: 94 },
+  cap: { pencil: 139, eraser: 112 },
+  band: { pencil: 139, eraser: 112 },
 };
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
@@ -3408,22 +3413,16 @@ class Game extends Phaser.Scene {
       const d = HAT_ANCHOR[this.equipHatFam][state.appearance];
       H.setPosition(b.x + d * Math.sin(b.rotation), b.y - d * Math.cos(b.rotation));
       H.setRotation(b.rotation);
-      // The hat art is drawn left-oriented (cap brim points left, band
-      // knot sits right = the back of a left-facing head), so hats
-      // mirror the opposite way to the weapon: flip when facing RIGHT.
-      H.setFlipX(F > 0);
-      // MIRROR FIX (user phone report, 2026-12-10): Phaser's flip
-      // pivots at the frame centre, so the seat point's content
-      // offset does NOT mirror with facing — the cap (origin x
-      // 0.605, content centre ~8.7px left of the seat) sat ~8px
-      // behind the head facing right (correct) but the same ~8px
-      // toward the FACE facing left (misplaced). Mirroring the
-      // origin x in the unflipped (left-facing) case makes the
-      // content offset the exact negative, so placement relative
-      // to the head is the mirror in both facings; the approved
-      // right-facing geometry is untouched.
+      // TRUE SIDE PROFILES (§68): both hats are now drawn facing
+      // RIGHT — cap brim to the right; band knot/tails at the left,
+      // which is the back of a right-facing head. They carry no text
+      // or asymmetric markings, so they flip with facing like the
+      // weapon. The §63 origin-mirror is reverted: origins are plain
+      // seat points again (cap: centre of the dome's base line; band:
+      // centre of the strip's lower edge).
+      H.setFlipX(F < 0);
       const o = HAT_ORIGIN[this.equipHatFam];
-      H.setOrigin(F > 0 ? o[0] : 1 - o[0], o[1]);
+      H.setOrigin(o[0], o[1]);
     }
   }
 

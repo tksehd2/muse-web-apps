@@ -289,6 +289,15 @@ p, h1, h2, h3 { margin: 0; }
   align-content: start; gap: 6px; min-height: 0;
 }
 .menu-actions .action { min-height: 42px; font-size: 14px; }
+/* §64 (user order): the 探検メニュー label is vertically CENTRED in
+   the title row — the global .panel-head aligns items on the baseline,
+   which left the label sitting off-centre against the sound icon
+   button beside it. Centre the row's items for the town menu and
+   tighten the label's line box so its visual centre is the row
+   centre (= the icon button's centre). */
+.town-menu .panel-head { align-items: center; }
+.town-menu .panel-head .section-name { line-height: 1; }
+.town-menu .menu-top-actions { align-items: center; }
 
 .listview { grid-template-rows: min-content minmax(0, 1fr) min-content; }
 .list-body { overflow-y: auto; align-content: start; padding: 3px; min-height: 0; }
