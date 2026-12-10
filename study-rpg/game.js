@@ -3023,12 +3023,12 @@ const PARTS = {
   handR: { key: 'phandR', x: 50.2, y: -84.2, ox: 0.5, oy: 0.5 },
   // Feet re-anchored (§25): bottom edge of the foot sprite (measured
   // opaque bounds) sits at +2 relative to the char origin = planted.
-  // §75B: both feet are ONE drawn ㄴ sprite (38x30, opaque x 7-30 /
-  // y 0-29, stem at the back, toe native RIGHT; work/
-  // normalize_pencil_foot.py) — bottom edge at +2 -> y = -13 for
-  // both; x stance unchanged (opaque centre ~ frame centre).
-  footL: { key: 'pfootL', x: -20.2, y: -13.0, ox: 0.5, oy: 0.5 },
-  footR: { key: 'pfootR', x: 27.5, y: -13.0, ox: 0.5, oy: 0.5 },
+  // §75B ㄴ feet ROLLED BACK (§77, user 2026-12-10): the pencil's
+  // pointed tip means ㄴ legs can't attach — original plain oval
+  // feet restored (27x23 / 28x22 from work/feet-backup/*-pre75,
+  // §75A white fill included) with their original anchors.
+  footL: { key: 'pfootL', x: -20.2, y: -8.5, ox: 0.5, oy: 0.5 },
+  footR: { key: 'pfootR', x: 27.5, y: -9.0, ox: 0.5, oy: 0.5 },
 };
 const EPARTS = {
   // Body lowered (§74, user ruling): the drawn foot stems stopped
@@ -3099,11 +3099,15 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
+    ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
+    // §78: backdrop is image-model-drawn white graph paper (the old
+    // code-synthesized paper-bg is deleted). Cropped to 11x11 whole
+    // cells, edges on cell boundaries; displayed so cells = 32 world px.
+    this.load.image('paper-bg', A + 'paper-bg-drawn.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     // Left-facing eraser body (§24): pre-rendered variant whose MONO
@@ -3129,9 +3133,9 @@ class Game extends Phaser.Scene {
   create() {
     this.W = VIEW_W; this.H = VIEW_H;
     this.AX = AX; this.AY = AY;
-    // Fixed paper backdrop: 2048x2048 graph-paper tiles, scrollFactor 0,
-    // laid out by fitCamera()/layoutPaper() to cover the EXPANDed view at
-    // any aspect — no void ever shows.
+    // Fixed paper backdrop: drawn graph-paper tiles (§78), scrollFactor 0,
+    // laid out by fitCamera()/layoutPaper() to cover the view at any
+    // aspect — no void ever shows.
     this.paperTiles = [this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10)];
     this.makeFxTextures();
     // Trilinear filtering + mipmaps on every texture (anti-shimmer).
@@ -3165,12 +3169,17 @@ class Game extends Phaser.Scene {
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
     this.makeFxEmitters();
+    // §77 (user screenshot 2026-12-10): faceSign MUST exist before
+    // makeChar — it ran first, so initial part flips/positions were
+    // computed from undefined (both feet unflipped = pigeon-toed at
+    // game start; idle never re-applies flips, only movement does).
+    this.faceSign = state.facing === 'left' ? -1 : 1;
     this.makeChar();
+    this.applyFacing(); // belt-and-braces: stance correct frame one
     this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
     this.makeBattleHud();
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
-    this.faceSign = state.facing === 'left' ? -1 : 1;
     this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
@@ -3491,15 +3500,9 @@ class Game extends Phaser.Scene {
       P.footL.spr.setFlipX(F > 0);
       P.footR.spr.setFlipX(F < 0);
     }
-    // §75B: the pencil's feet are now the SAME single ㄴ sprite
-    // (toe native RIGHT) in both slots, so while moving BOTH flip
-    // identically — native facing right, flipped facing left —
-    // both toes in the travel direction, exactly like the eraser.
-    // Idle keeps the generic §68 pattern (mirrored stance).
-    if (moving && state.appearance === 'pencil') {
-      P.footL.spr.setFlipX(F < 0);
-      P.footR.spr.setFlipX(F < 0);
-    }
+    // §75B pencil ㄴ-foot flip branch REMOVED (§77 rollback): the
+    // pencil is back on its original symmetric oval feet — no toe
+    // direction, no flip control needed.
     // §65 ATTACK SWING (user: the old motion was "somehow weird"):
     // the old swing only SPUN the hand sprite around its own centre
     // (a boost that started at max and decayed — a windshield
@@ -4255,26 +4258,30 @@ class Game extends Phaser.Scene {
     if (this.paperTiles) this.layoutPaper();
   }
 
-  // Cover the visible area with 2048x2048 paper tiles (scrollFactor 0,
-  // centered on the view). Under COVER the game size never exceeds the
-  // 1280x720 reference, so a single tile always covers it; the grid
-  // logic stays as a safety net for any size. Tiles abut at 2048px
-  // multiples and the 32px grid pitch divides 2048, so the graph
-  // paper stays seamless and undistorted across seams.
+  // Cover the visible area with drawn graph-paper tiles (scrollFactor 0,
+  // centered on the view). The tile is an 11x11-cell crop of the drawn
+  // sheet (1474x1451 source px, measured pitch 134.0x131.9) displayed at
+  // 354.7x349.2 world px so cells are 32 world px (32.25x31.75 measured,
+  // the sheet's own 1.6% pitch anisotropy). Alternate tiles are mirrored
+  // (flipX/flipY) so grid lines and paper grain close at every seam.
   layoutPaper() {
     const cam = this.cameras.main;
-    const T = 2048;
-    const nx = Math.max(1, Math.ceil(cam.width / T));
-    const ny = Math.max(1, Math.ceil(cam.height / T));
+    const TW = 354.7, TH = 349.2;
+    const nx = Math.max(1, Math.ceil(cam.width / TW));
+    const ny = Math.max(1, Math.ceil(cam.height / TH));
     const need = nx * ny;
     while (this.paperTiles.length < need) {
       this.paperTiles.push(this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10));
     }
-    const x0 = cam.width / 2 - (nx - 1) * T / 2;
-    const y0 = cam.height / 2 - (ny - 1) * T / 2;
+    const x0 = cam.width / 2 - (nx - 1) * TW / 2;
+    const y0 = cam.height / 2 - (ny - 1) * TH / 2;
     this.paperTiles.forEach((img, i) => {
       if (i >= need) { img.setVisible(false); return; }
-      img.setVisible(true).setPosition(x0 + (i % nx) * T, y0 + Math.floor(i / nx) * T);
+      const col = i % nx, row = Math.floor(i / nx);
+      img.setVisible(true)
+        .setDisplaySize(TW, TH)
+        .setFlip(col % 2 === 1, row % 2 === 1)
+        .setPosition(x0 + col * TW, y0 + row * TH);
     });
   }
 
