@@ -206,11 +206,33 @@ p, h1, h2, h3 { margin: 0; }
 .choice:disabled { opacity: .5; cursor: default; }
 .skills { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
 .skill {
+  position: relative;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
   min-height: 44px; padding: 3px 9px; text-align: left; cursor: pointer; color: var(--text);
   border: 3px solid var(--ink); border-left: 6px solid var(--accent);
   border-radius: 10px 4px 11px 5px / 5px 11px 4px 10px;
   background: var(--panel);
+}
+/* §53: weak-effective skill (battle select only) — element-coloured
+   glowing border + a twinkling doodle star badge in the corner.
+   Icon/FX language only; no text hint. */
+.skill.weak-skill { animation: weak-glow 1.6s ease-in-out infinite; }
+@keyframes weak-glow {
+  0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 0 9px 1px var(--accent); }
+  50% { box-shadow: 0 0 0 2px var(--accent), 0 0 17px 5px var(--accent); }
+}
+.weak-badge {
+  position: absolute; top: 2px; right: 5px; width: 23px; height: 23px;
+  pointer-events: none; animation: weak-twinkle 1.15s ease-in-out infinite;
+}
+.weak-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
+@keyframes weak-twinkle {
+  0%, 100% { transform: scale(1) rotate(-8deg); }
+  50% { transform: scale(1.22) rotate(10deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skill.weak-skill, .weak-badge { animation: none; }
+  .skill.weak-skill { box-shadow: 0 0 0 2px var(--accent), 0 0 12px 3px var(--accent); }
 }
 .skill .label { font-size: clamp(12px, 4vw, 18px); line-height: 1.18; }
 .skill small { color: var(--accent); font-size: 10px; line-height: 1.1; }

@@ -1419,9 +1419,14 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
     : `<div class="skill empty-skill" aria-hidden="true"><span class="icon">${uiPicture('empty')}</span><span class="label">あきわく</span></div>`;
   const elementId = SUBJECTS[skill.subject].element;
   const element = ELEMENTS[elementId];
-  return `<button type="button" class="skill" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
+  // §53 (user order): weakness is communicated by ICON + GLOW, never
+  // text — a weak-effective skill in the battle select gets a
+  // sparkling star badge (assets/icon-weak.png, model-drawn) and an
+  // element-coloured glowing border (CSS .weak-skill, --accent is
+  // already the element colour). The ×1.5 text hint stays removed.
+  return `<button type="button" class="skill${weak ? ' weak-skill' : ''}" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
-    <small>${icon('element', elementId, element.label)}${html(detail)}</small>
+    <small>${icon('element', elementId, element.label)}${html(detail)}</small>${weak ? '<span class="weak-badge" aria-hidden="true"><img src="assets/icon-weak.png" alt="" draggable="false"></span>' : ''}
   </button>`;
 }
 
@@ -3946,9 +3951,9 @@ class Game extends Phaser.Scene {
   updateBattleHud() { this.drawMeter(); }
   arenaCall(name, ...args) { const m = this['a_' + name]; return m ? m.apply(this, args) : Promise.resolve(); }
   tw(config) { return new Promise(resolve => this.tweens.add({ ...config, onComplete: resolve })); }
-  bFloat(x, y, value, color = '#fff0ac') {
+  bFloat(x, y, value, color = '#fff0ac', scale = 1) {
     const label = this.add.text(x, y, value, {
-      fontFamily: 'sans-serif', color, fontSize: '19px', fontStyle: 'bold', stroke: '#27313e', strokeThickness: 4,
+      fontFamily: 'sans-serif', color, fontSize: `${Math.round(19 * scale)}px`, fontStyle: 'bold', stroke: '#27313e', strokeThickness: Math.round(4 * scale),
     }).setOrigin(0.5).setDepth(45);
     this.tw({ targets: label, y: y - 26, alpha: 0, delay: 340, duration: 490 }).then(() => label.destroy());
   }
@@ -4082,8 +4087,15 @@ class Game extends Phaser.Scene {
       await this.tw({ targets: bm.fx, dx: recoil, duration: 100, yoyo: true });
       bm.fx.dx = 0;
     }
+    // §53 (user order): the damage FLOATER carries the weakness/crit
+    // signal (no word callouts) — weak hits float ~1.4x in the
+    // striking element's colour; crits float gold and larger;
+    // weak+crit floats gold at the largest size. Normal hits keep
+    // the original colour chain and size.
+    const floatScale = critical && weak ? 1.8 : critical ? 1.5 : weak ? 1.4 : 1;
     this.bFloat(toPt.x, toPt.y - 20, instant ? 'いちげき！' : `−${amount}`,
-      critical ? '#ffde91' : weak ? '#a8fff4' : gearBonus ? '#bcf4db' : fromEnemy ? '#ffc1a3' : '#fff0a0');
+      critical ? '#ffde91' : weak ? (ELEMENTS[SUBJECTS[subject]?.element]?.accent ?? '#a8fff4') : gearBonus ? '#bcf4db' : fromEnemy ? '#ffc1a3' : '#fff0a0',
+      floatScale);
     bm.acting = false;
   }
   a_showEnemyHp(hp) {
