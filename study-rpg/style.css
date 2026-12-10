@@ -471,7 +471,9 @@ img.advance-cue {
    taller still: the §57 diagonal weapon art's bounding box is ~60px
    tall (44px img at -30deg), so a 66px row contains it whole. */
 .merchant-list .skill, .shop-list .skill, .skill-library .skill { min-height: 54px; padding-block: 6px; }
-.merchant-list .gear-card { min-height: 66px; }
+/* §90 (user order): skill-shop rows match the gear-shop row size —
+   every merchant (shop) row is 66px, skill and gear alike. */
+.merchant-list .skill { min-height: 66px; }
 .panel-body.shop-detail { display: grid; gap: 8px; align-content: start; overflow-y: auto; padding: 3px; }
 .item-detail {
   display: grid; grid-template-columns: 104px minmax(0, 1fr);
