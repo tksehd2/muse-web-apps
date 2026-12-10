@@ -2477,26 +2477,27 @@ const surfR = () => ACTIVE_R - 2;
 // centre is a CONSTANT — the planet still only rotates in place
 // (§23 law holds at any radius).
 const worldCY = () => AY + 2 + ACTIVE_R - 72;
-// Band source (§36, user-confirmed division of labour): ONE spec-drawn
-// source texture (4144x592, image model, installed byte-for-byte). ALL
-// cutting/pasting/assembly happens AT RUNTIME in the engine via UVs —
-// no derived/cut image files exist. Measured on the source (see §36):
-// a pale wash occupies the outer ~60 columns on each side, so sampling
-// insets U to columns [64, 4080] (segment width 4016 art-px); the five
-// strip boundary rows [111, 240, 365, 494] give each strip's V range
-// and its radial depth (art-px = world units, density 1:1).
-const BAND_TEX = 'band-source';
-const BAND_U0 = 64 / 4144, BAND_U1 = 4080 / 4144;
-const BAND_SEG_PX = 4016;              // sampled width of one strip segment
-const BAND_STRIPS = [                  // top (surface) -> bottom (deep)
-  { v0: 0 / 592,   v1: 111 / 592, h: 111 },
-  { v0: 111 / 592, v1: 240 / 592, h: 129 },
-  { v0: 240 / 592, v1: 365 / 592, h: 125 },
-  { v0: 365 / 592, v1: 494 / 592, h: 129 },
-  { v0: 494 / 592, v1: 592 / 592, h: 98 },
-];
-const BAND_DEPTH = 700;                // total wound depth budget (world units)
-const BAND_FILL = 0x7d4623;            // deepest strip's mean tone (measured)
+// Band textures (§38, user spec 2026-12-10): the §36 spiral is
+// replaced by a SINGLE ring whose texture IS the full visible
+// cross-section — surface line at the picture's top edge, tones
+// darkening to its bottom edge. Textures are spec-drawn originals
+// (image model, installed byte-for-byte; the generator emits its
+// 10:1 output at 4960x496, so each texture is sampled WHOLE per
+// segment and the engine works in the spec's logical units — the
+// sampling is isotropic, fossils keep their drawn proportions).
+// Variants (compare in §38; select with ?band=A|B|C, default A):
+//   A: 1600x160 art at depth 160   B: 1280x128 art at depth 128
+//   C: 1280x128 art at depth 132   (vertical stretch +3.125%, measured)
+// segPx = logical texture width = world length of one repeat segment.
+const BAND_VARIANTS = {
+  A: { tex: 'band-1600', segPx: 1600, depth: 160, fill: 0x805336 },
+  B: { tex: 'band-1280', segPx: 1280, depth: 128, fill: 0x6f3e21 },
+  C: { tex: 'band-1280', segPx: 1280, depth: 132, fill: 0x6f3e21 },
+};
+const BAND_PARAM = (typeof location !== 'undefined' && location.search)
+  ? new URLSearchParams(location.search).get('band') : null;
+const BAND_KEY = BAND_VARIANTS[BAND_PARAM] ? BAND_PARAM : 'A';
+const BAND = BAND_VARIANTS[BAND_KEY];
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -2548,7 +2549,8 @@ class Game extends Phaser.Scene {
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'shop', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
-    this.load.image('band-source', A + 'band-source.webp');
+    this.load.image('band-1600', A + 'band-1600.webp');
+    this.load.image('band-1280', A + 'band-1280.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     // Left-facing eraser body (§24): pre-rendered variant whose MONO
@@ -2901,92 +2903,43 @@ class Game extends Phaser.Scene {
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
 
-  // §36 terrain builder: the source's five stacked strips are
-  // UNFOLDED into one long line (strip1 + strip2 + ... end to end) and
-  // that line is WOUND around the planet in turns (user's sampling
-  // model). Construction is per angle column: at column angle a, turn t
-  // of the roll carries line position s = (a + 2PI*t) * rMid, so the
-  // radial stack at every angle is successive segments of the line —
-  // the surface darkens along the walk (line length) and with depth
-  // (turns), fossils keep their drawn size (density 1:1 on both axes),
-  // and every angle has a full stack (no holes). All of it is runtime
-  // UV work on the single source texture; the file is never cut.
-  // Returns { mesh, inner } — inner = deepest wound radius (fill size).
-  makeSpiral(R) {
-    const NC = 360;                        // angle columns (1-degree steps)
+  // §38 terrain builder: ONE ring (annulus) per planet — outer radius
+  // R, inner radius R − BAND.depth. The band texture is sampled WHOLE:
+  // V spans the full picture (v=0 outer = surface line at the top edge,
+  // v=1 inner = darkest bottom edge), and U repeats via geometry
+  // segments — round(circumference / segPx) segments, each mapping the
+  // texture's full width once, so no GPU wrap mode is needed and the
+  // only join is the texture's own drawn edge continuity. Columns per
+  // segment are equal (120), so no quad ever spans a segment boundary.
+  // Returns { mesh, inner } — inner = ring's inner radius (fill size).
+  makeRing(R) {
     const TAU = Math.PI * 2;
-    const stripAt = s => {
-      const idx = Math.floor(s / BAND_SEG_PX) % BAND_STRIPS.length;
-      return (idx + BAND_STRIPS.length) % BAND_STRIPS.length;
-    };
-    // Radial stack at one angle: layers from the surface down.
-    const colStack = a => {
-      const layers = [];
-      let D = 0, t = 0;
-      while (D < BAND_DEPTH + 130) {       // one extra layer: seam use
-        let j = stripAt((a + TAU * t) * (R - D));
-        let h = BAND_STRIPS[j].h;
-        const s = (a + TAU * t) * (R - D - h / 2);
-        j = stripAt(s);
-        h = BAND_STRIPS[j].h;
-        layers.push({ rOut: R - D, rIn: R - D - h, j, s });
-        D += h; t++;
-      }
-      return layers;
-    };
-    const stacks = [];
-    for (let i = 0; i < NC; i++) stacks.push(colStack((i / NC) * TAU));
-    // Closing column (angle 2PI) is the SAME physical column as angle
-    // 0, relabelled one turn later: radii from stack 0, line positions
-    // from stack 0's next-turn layers.
-    const s0 = stacks[0];
-    const closing = s0.slice(0, -1).map((layer, L) => ({
-      rOut: layer.rOut, rIn: layer.rIn,
-      j: s0[L + 1].j, s: s0[L + 1].s,
-    }));
-    stacks.push(closing);
-    let inner = R;
-    stacks.forEach(st => st.forEach(l => { if (l.rIn < inner) inner = l.rIn; }));
-
+    const segs = Math.max(1, Math.round((TAU * R) / BAND.segPx));
+    const CPS = 120;                       // angle columns per segment
+    const NC = segs * CPS;
+    const rOut = R, rIn = R - BAND.depth;
     const verts = [], uvs = [], idx = [];
     let vi = 0;
-    const pushVert = (c, a) => {
-      const so = Math.sin(a), co = Math.cos(a);
-      verts.push(c.rOut * so, -c.rOut * co, c.rIn * so, -c.rIn * co);
-      let frac = (c.s % BAND_SEG_PX) / BAND_SEG_PX;
-      if (frac < 0) frac += 1;
-      const u = BAND_U0 + (BAND_U1 - BAND_U0) * frac;
-      uvs.push(u, BAND_STRIPS[c.j].v0, u, BAND_STRIPS[c.j].v1);
-    };
-    const maxLayers = Math.max(...stacks.map(s => s.length));
-    for (let L = 0; L < maxLayers; L++) {
-      for (let i = 0; i < NC; i++) {
-        const c0 = stacks[i][L], c1 = stacks[i + 1][L];
-        if (!c0 || !c1) continue;
-        // U-wrap inside the strip segment: let u run slightly past
-        // BAND_U1 instead of jumping back (a full-width smear over one
-        // column would result); the overshoot samples a few columns of
-        // the pale edge, which reads as a soft join for one column.
-        let c1u = c1;
-        const f0 = ((c0.s % BAND_SEG_PX) + BAND_SEG_PX) % BAND_SEG_PX;
-        const f1 = ((c1.s % BAND_SEG_PX) + BAND_SEG_PX) % BAND_SEG_PX;
-        if (f1 < f0 - BAND_SEG_PX / 2) {
-          c1u = { ...c1, s: c1.s + BAND_SEG_PX };
-        }
-        pushVert(c0, (i / NC) * TAU);
-        pushVert(c1u, ((i + 1) / NC) * TAU);
-        idx.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
-        vi += 4;
-      }
+    for (let i = 0; i < NC; i++) {
+      const a0 = (i / NC) * TAU, a1 = ((i + 1) / NC) * TAU;
+      const u0 = (i % CPS) / CPS, u1 = u0 + 1 / CPS;
+      const s0 = Math.sin(a0), c0 = Math.cos(a0);
+      const s1 = Math.sin(a1), c1 = Math.cos(a1);
+      verts.push(
+        rOut * s0, -rOut * c0, rIn * s0, -rIn * c0,
+        rOut * s1, -rOut * c1, rIn * s1, -rIn * c1);
+      uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
+      idx.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
+      vi += 4;
     }
-    const mesh = this.add.mesh(0, 0, BAND_TEX, null, verts, uvs, idx);
+    const mesh = this.add.mesh(0, 0, BAND.tex, null, verts, uvs, idx);
     // Phaser 3.60 Mesh defaults hideCCW=true and its renderer skips
     // CCW faces; in y-down space the whole ring is CCW, so without
     // this the terrain is culled entirely (probes 3–5: structurally
     // perfect mesh, zero pixels). Render both windings.
     mesh.hideCCW = false;
     this.setMeshCam(mesh);
-    return { mesh, inner };
+    return { mesh, inner: rIn };
   }
 
   // Mesh camera calibration (§34, measured in probes 10–13 — do not
@@ -3010,18 +2963,18 @@ class Game extends Phaser.Scene {
     if (this.ringFill) { this.ringFill.destroy(); this.ringFill = null; }
     if (this.frontRing) { this.frontRing.destroy(); this.frontRing = null; }
     const R = planet.R ?? BASE_R;
-    // Flat deep fill behind the wound roll: the planet core is NEVER
-    // visible (planets are larger than the screen) — this only
-    // guarantees no hole can ever show below/behind the roll.
-    const back = this.makeSpiral(R);
+    // Flat deep fill behind the ring: the planet core is NEVER visible
+    // (planets are larger than the screen) — this only guarantees no
+    // hole can ever show below/behind the ring.
+    const back = this.makeRing(R);
     const g = this.add.graphics();
-    g.fillStyle(BAND_FILL, 1);
+    g.fillStyle(BAND.fill, 1);
     g.fillCircle(0, 0, back.inner + 24);
     this.worldC.add(g);
     this.ringFill = g;
     this.ringMesh = back.mesh;
     this.worldC.add(this.ringMesh);
-    this.frontRing = this.makeSpiral(R).mesh;
+    this.frontRing = this.makeRing(R).mesh;
     // Fresh random rotation PHASE offset for the FRONT ring on every
     // planet build (§25): the front pattern never aligns with the back
     // ring's. A constant child rotation — the ring still rotates at
