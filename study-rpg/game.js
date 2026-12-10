@@ -830,6 +830,49 @@ function bootResidents(save) {
   return list;
 }
 
+// ---------------------------------------------------------------------
+// Field foes (§48): stationery-world monsters placed by placements.js
+// 'foe' entries — sprite AND trigger derive from the same entry (the
+// clinicTargets / shopTargets pattern). ENEMY SIZE CLASSES (user):
+// 소 = 80% of the player (~150 units) ≈ 120 tall, 중 = 100% ≈ 150,
+// 대 = 150% ≈ 225. The stapler is 소가. Stats are TEST values
+// (modelled on the original Lv1 leaf foe: hp36 / power5 / gold7 /
+// exp6) — flagged as such in PORT_REPORT §48.
+// Rig: 2 parts cut from ONE generated original (work/cut_stapler.py,
+// reassembly 0 missing px). The arm pivots on the rear hinge
+// (canvas px, final 240×116 canvas) for the 딸깍 click/slam.
+// ---------------------------------------------------------------------
+const FOE_TYPES = Object.freeze({
+  stapler: {
+    kind: 'foe', name: 'ホチくん', element: 'grass', subject: 'japanese',
+    battlePlan: { cycle: ['strong-hit'] },
+    level: 1, hp: 36, power: 5, gold: 7, exp: 6, interval: 1100,
+    sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
+    rig: Object.freeze({ canvas: [240, 116], hinge: [13.1, 90.6], clickRad: 0.09 }),
+  },
+});
+const FOE_SINK = 5;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 puts the plate's drawn bottom within ~2px of the feet's depth; the battle foe uses this same sink + tangent rotation (see foe update)
+
+function bootFoes(save) {
+  const list = [];
+  if (typeof PLACEMENTS === 'undefined' || !PLACEMENTS) return list;
+  for (const [planetId, cfg] of Object.entries(PLACEMENTS)) {
+    const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+    (cfg?.back ?? []).filter(e => e.type === 'foe').forEach((e, i) => {
+      const type = FOE_TYPES[e.foe];
+      if (!type) return;
+      const id = `foe-${e.foe}-${planetId}-${i}`;
+      const homeS = wrapS((e.deg ?? 0) * Math.PI / 180 * R);
+      const half = (e.range ?? 6) * Math.PI / 180 * R;
+      list.push({ ...type, id, planet: planetId, foeType: e.foe,
+        s: homeS, homeS, patrolS: [homeS - half, homeS + half],
+        patrolDir: 1, moving: false, alerted: false,
+        hidden: (save.defeated[id] ?? 0) > save.steps });
+    });
+  }
+  return list;
+}
+
 const arcFromTiles = (planet, x) => (x - planet.left + 0.5) * TILEPX;
 
 function patrolStep(npc, speed, dt) {
@@ -1747,6 +1790,7 @@ function makePanels() {
 const ui = makePanels();
 const state = readSave(window.localStorage);
 const residents = bootResidents(state);
+const foes = bootFoes(state);
 initRuntimePosition();
 if (state.hp <= 0) {
   applyHomeRespawn(state);
@@ -1836,6 +1880,7 @@ function currentTarget() {
     const cands = [
       // No door targets outdoors: interiors are frozen (see buildStreet).
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
+      ...foes.filter(f => f.planet === state.planet && !f.hidden),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
       ...TAPES.filter(t => t.planet === state.planet),
       ...clinicTargets(state.planet),
@@ -1962,7 +2007,7 @@ function ensureWorldLoop() {
     const dt = Math.min(50, Math.max(0, now - worldLoopLast)) / 1000;
     worldLoopLast = now;
     updatePlayerMotion(dt);
-    if (state.map === 'street') updateResidents(dt);
+    if (state.map === 'street') { updateResidents(dt); updateFoes(dt); }
     syncSaveCoords();
     const t = currentTarget();
     if (t !== lastTargetShown) { lastTargetShown = t; ui.updateWorld(t); }
@@ -2023,6 +2068,25 @@ function updateResidents(dt) {
       continue;
     }
     if (stepResident(npc, player, dt) === 'contact') { startBattle(npc); return; }
+  }
+}
+
+// Field foes (§48): patrol a small arc around their placement point
+// (the stapler ambles 딸깍 — the rig animation itself is scene-side).
+// Defeated foes respawn under the original rule (steps-based), same
+// as resident foes.
+function updateFoes(dt) {
+  for (const foe of foes) {
+    if (foe.hidden) {
+      if ((state.defeated[foe.id] ?? 0) <= state.steps &&
+          (state.planet !== foe.planet || wrapDist(state.s, foe.homeS) > TILEPX * 0.6)) {
+        foe.hidden = false; foe.s = foe.homeS; foe.alerted = false;
+      }
+      continue;
+    }
+    foe.moving = false;
+    if (foe.planet !== state.planet || state.map !== 'street') continue;
+    patrolStep(foe, TILEPX / (foe.interval / 1000) * SPEED_SCALE, dt);
   }
 }
 
@@ -2286,9 +2350,18 @@ async function returnToTown() {
   ui.message('豊洲一丁目', '探検にもどるよ。');
   await transition();
   if (!battle.won) {
-    applyHomeRespawn(state);
-    state.hp = playerMaxHp(state);
-    persist();
+    // Lose (§48, user order): respawn at the CURRENT planet's clinic
+    // at full HP (the housing home-respawn is superseded outdoors).
+    const clinic = clinicTargets(state.planet)[0];
+    if (clinic) {
+      state.map = 'street';
+      state.s = wrapS(clinic.s + 48);
+      state.hp = playerMaxHp(state);
+      persist();
+    } else if (applyHomeRespawn(state)) {
+      state.hp = playerMaxHp(state);
+      persist();
+    }
   }
   scenes.close();
   battle = null;
@@ -2623,6 +2696,7 @@ class Game extends Phaser.Scene {
     const A = 'assets/';
     ['paper-bg', 'disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
@@ -2636,6 +2710,7 @@ class Game extends Phaser.Scene {
     ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
+    ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
       .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
@@ -2681,6 +2756,7 @@ class Game extends Phaser.Scene {
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
+    this.makeFxEmitters();
     this.makeChar();
     this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
     this.makeBattleHud();
@@ -2722,6 +2798,7 @@ class Game extends Phaser.Scene {
         if (state.map === 'street') {
           const P = PLANET_BY_ID[state.planet];
           return [...residents.filter(n => n.planet === state.planet),
+            ...foes.filter(f => f.planet === state.planet),
             ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet),
             ...clinicTargets(state.planet), ...shopTargets(state.planet)]
             .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
@@ -2754,6 +2831,13 @@ class Game extends Phaser.Scene {
       gg.fillStyle(0x7ec3ff, 1); gg.fillTriangle(5, 0, 9, 8, 1, 8); gg.fillCircle(5, 9, 4.4);
     });
     tex('fx-leaf', 16, 12, (gg) => { gg.fillStyle(0x86d95e, 1); gg.fillEllipse(8, 6, 15, 9); });
+    // Magic orb (§48): a soft white glow ball, tinted per element at
+    // runtime (FX texture — the doodle ART particles are p-* below).
+    tex('fx-orb', 40, 40, (gg) => {
+      gg.fillStyle(0xffffff, 0.30); gg.fillCircle(20, 20, 19);
+      gg.fillStyle(0xffffff, 0.85); gg.fillCircle(20, 20, 12);
+      gg.fillStyle(0xffffff, 1); gg.fillCircle(17, 17, 5);
+    });
     tex('fx-fire', 30, 38, (gg) => {
       gg.fillStyle(0xff8b3d, 1); gg.fillTriangle(15, 0, 27, 24, 3, 24); gg.fillCircle(15, 25, 11);
       gg.fillStyle(0xffd23d, 1); gg.fillTriangle(15, 12, 22, 26, 8, 26); gg.fillCircle(15, 27, 6);
@@ -2864,6 +2948,16 @@ class Game extends Phaser.Scene {
   makeParticles() {
     this.scrap = this.add.particles(0, 0, 'scrap', { speed: { min: 14, max: 58 }, angle: { min: 195, max: 345 }, alpha: { start: 0.95, end: 0 }, lifespan: { min: 280, max: 640 }, gravityY: 70, emitting: false }).setDepth(3);
     this.dust = this.add.particles(0, 0, 'dust', { speed: { min: 8, max: 32 }, angle: { min: 170, max: 370 }, alpha: { start: 0.5, end: 0 }, lifespan: { min: 300, max: 620 }, gravityY: -12, emitting: false }).setDepth(3);
+  }
+
+  // Doodle-particle emitters (§48 ADD): textures are tiny MODEL-DRAWN
+  // doodle sprites cut from one sheet (work/cut_particles.py) — star /
+  // sparkle / dot / paper-confetti. Counts kept modest for mobile.
+  makeFxEmitters() {
+    this.fxStar = this.add.particles(0, 0, 'p-star', { speed: { min: 40, max: 170 }, lifespan: { min: 300, max: 650 }, alpha: { start: 1, end: 0 }, scale: { start: 1, end: 0.4 }, emitting: false }).setDepth(44);
+    this.fxSpark = this.add.particles(0, 0, 'p-spark', { speed: { min: 12, max: 70 }, lifespan: { min: 260, max: 560 }, alpha: { start: 1, end: 0 }, scale: { start: 0.9, end: 0.3 }, emitting: false }).setDepth(44);
+    this.fxConfetti = this.add.particles(0, 0, 'p-confetti', { speed: { min: 90, max: 300 }, angle: { min: 200, max: 340 }, gravityY: 340, lifespan: { min: 700, max: 1200 }, rotate: { min: 0, max: 360 }, emitting: false }).setDepth(44);
+    this.fxTrail = this.add.particles(0, 0, 'p-dot', { speed: 6, lifespan: { min: 220, max: 380 }, alpha: { start: 0.85, end: 0 }, scale: { start: 0.9, end: 0.2 }, frequency: 34, emitting: false }).setDepth(42);
   }
 
   // ---------- character rig (parts at authored size, scale 1) ----------
@@ -3162,8 +3256,8 @@ class Game extends Phaser.Scene {
       (layer === 'front' ? this.frontC : this.worldC).add(spr);
       this.streetObjs.push({ spr, s: th * ACTIVE_R, kind: 'decor', layer, type: e.type });
     };
-    (placeCfg.back ?? []).forEach(e => placeOne(e, 'back'));
-    (placeCfg.front ?? []).forEach(e => placeOne(e, 'front'));
+    (placeCfg.back ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'back'));
+    (placeCfg.front ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'front'));
     // Resident sprites live in the world container too (same rigid
     // transform as the disc): destroy the previous planet's set or
     // they leak as frozen floaters.
@@ -3175,6 +3269,20 @@ class Game extends Phaser.Scene {
       if (tint) spr.setTint(tint);
       this.worldC.add(spr);
       this.residentObjs.set(npc.id, { npc, spr });
+    });
+    // Field foe rigs (§48): a container per foe — base part at the
+    // ground point + arm part whose ORIGIN is the rear hinge pixel,
+    // so rotating the arm pivots it exactly like the real hinge.
+    if (this.foeObjs) this.foeObjs.forEach(o => o.spr.destroy());
+    this.foeObjs = new Map();
+    foes.filter(f => f.planet === planet.id).forEach(foe => {
+      const [cw, chh] = foe.rig.canvas, [hx, hy] = foe.rig.hinge;
+      const spr = this.add.container(0, 0).setDepth(2);
+      const base = this.add.image(0, 0, foe.texBase).setOrigin(0.5, 1);
+      const arm = this.add.image(hx - cw / 2, hy - chh, foe.texArm).setOrigin(hx / cw, hy / chh);
+      spr.add([base, arm]);
+      this.worldC.add(spr);
+      this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
     });
   }
 
@@ -3286,7 +3394,7 @@ class Game extends Phaser.Scene {
     // restores the full-area render.
     if (this.cameras.main.width !== this.scale.width || this.cameras.main.height !== this.scale.height) this.fitCamera();
     const dt = Math.min(dtms, 50) / 1000;
-    const want = state.facing === 'left' ? -1 : state.facing === 'right' ? 1 : this.faceSign;
+    const want = this.battleMode ? 1 : state.facing === 'left' ? -1 : state.facing === 'right' ? 1 : this.faceSign;
     if (want !== this.faceSign) { this.faceSign = want; this.applyFacing(); }
     if (state.map === 'street') this.updateStreet(t, dt);
     else this.updateRoom(t, dt);
@@ -3349,7 +3457,7 @@ class Game extends Phaser.Scene {
     // (via polar, the same transform as everything else) — inside the
     // camera buffer the hero walks along the curve, feet planted on
     // the visible line at every offset.
-    const hp = this.polar(this.rs, surfR());
+    const hp = this.polar(this.battleMode ? this.battleMode.heroS : this.rs, surfR());
     let hx = hp.x;
     let hy = hp.y;
     if (this.travelAnim) {
@@ -3396,6 +3504,48 @@ class Game extends Phaser.Scene {
         }
         // No alert bubble above foe heads (user order): the interaction
         // icon lives above the PLAYER's head only (see updateMarker).
+      });
+    }
+    // Field foes (§48): same rigid container transform as every other
+    // object; the 딸깍 cycle creeps the arm down, SLAMS it shut
+    // (with a tiny spark burst at the hinge), then releases.
+    if (this.foeObjs) {
+      this.foeObjs.forEach(o => {
+        const foe = o.foe;
+        const inBattle = this.battleMode && this.battleMode.obj === o;
+        o.spr.setVisible(!foe.hidden || inBattle);
+        if (foe.hidden && !inBattle) return;
+        if (inBattle) {
+          const bm = this.battleMode;
+          // §48 addendum: SAME placement path as the field — tangent
+          // rotation (net screen angle = polar angle − phiD, exactly
+          // what worldC gives field objects) + FOE_SINK, so the base
+          // bottom follows the rim and rests on the hero's foot line.
+          // (Was: rotation 0 at surfR() — the level 240-wide plate
+          // crossed the curved rim, burying its left half ~9px.)
+          const p = this.polar(bm.sPx, surfR() - FOE_SINK);
+          o.spr.setPosition(p.x + bm.fx.dx, p.y + bm.fx.dy)
+            .setRotation(bm.sPx / ACTIVE_R - this.phiD);
+          o.spr.setAlpha(bm.fx.alpha);
+          o.spr.setScale(this.faceSign > 0 ? -1 : 1, 1);
+          return;
+        }
+        const th = foe.s / ACTIVE_R, rr = surfR() - FOE_SINK;
+        o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
+        o.spr.setRotation(th);
+        o.spr.setScale(foe.facing === 'left' ? -1 : 1, 1);
+        o.click += dt * (foe.moving ? 1.5 : 0.7);
+        const ph = o.click % 1, CR = o.clickRad;
+        const ang = ph < 0.72 ? (ph / 0.72) * CR * 0.4
+          : ph < 0.8 ? CR * 0.4 + ((ph - 0.72) / 0.08) * CR * 0.6
+          : (1 - (ph - 0.8) / 0.2) * CR;
+        o.arm.setRotation(ang);
+        if (o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
+          const jp = this.polar(foe.s - (foe.facing === 'left' ? -107 : 107), surfR() - FOE_SINK + 26);
+          this.fxSpark.setParticleTint(0xffe9a3);
+          this.fxSpark.explode(3, jp.x, jp.y);
+        }
+        o.prevPh = ph;
       });
     }
   }
@@ -3628,7 +3778,8 @@ class Game extends Phaser.Scene {
     this.meter = { fill: 1, lag: 1 };
   }
   enterBattle(foe) {
-    const obj = this.residentObjs ? this.residentObjs.get(foe.id) : null;
+    const obj = (this.foeObjs && this.foeObjs.get(foe.id)) ||
+      (this.residentObjs ? this.residentObjs.get(foe.id) : null);
     // The foe sprite normally lives in the rotating world container;
     // battle positions it in screen space, so lift it to the scene
     // root for the duration (exitBattle puts it back).
@@ -3637,9 +3788,15 @@ class Game extends Phaser.Scene {
       this.add.existing(obj.spr);
       obj.spr.setDepth(2);
     }
-    const dirSign = this.faceSign || 1;
+    // Battle staging (§48, user order): the background stays the
+    // CURRENT field frame; the PLAYER is repositioned LEFT on the rim
+    // and the FOE RIGHT, both grounded, ±GAP around the battle point.
+    // The camera rotation snaps to centre the battle point — the swap
+    // happens under the transition curtain.
+    const GAP = 230;
+    this.phiPx = (this.rs === null || this.rs === undefined) ? state.s : this.rs;
     this.battleMode = {
-      foe, obj, sPx: state.s + dirSign * 330,
+      foe, obj, centerS: state.s, heroS: state.s - GAP, sPx: state.s + GAP,
       fx: { dx: 0, dy: 0, alpha: 1 }, acting: false,
     };
     this.meter = { fill: foe.hp, lag: foe.hp };
@@ -3662,7 +3819,7 @@ class Game extends Phaser.Scene {
   foeScreen() {
     const bm = this.battleMode;
     const p = this.polar(bm.sPx, this.rAt(bm.sPx));
-    const foeH = bm.obj ? bm.obj.spr.height : 145;
+    const foeH = bm.obj ? (bm.obj.h ?? bm.obj.spr.height) : 145;
     return { x: p.x + bm.fx.dx, y: p.y + bm.fx.dy, top: p.y - foeH };
   }
   heroScreen() {
@@ -3699,6 +3856,10 @@ class Game extends Phaser.Scene {
     const art = { math: 'fx-burst-fire', english: 'fx-burst-water', japanese: 'fx-burst-leaf', guard: 'fx-burst-guard' }[style] || 'fx-hit';
     const impact = this.add.image(x, y, art).setDepth(42);
     this.tw({ targets: impact, alpha: 0, duration: 330, ease: 'Quad.easeOut' }).then(() => impact.destroy());
+    if (this.fxStar) {
+      this.fxStar.setParticleTint({ math: 0xff9267, english: 0x70c8fc, japanese: 0xa5e487, guard: 0xa8fff4 }[style] ?? 0xffe066);
+      this.fxStar.explode(Math.min(10, 4 + Math.round(amount / 3)), x, y);
+    }
     const pic = style === 'english' ? 'fx-droplet' : style === 'japanese' ? 'fx-leaf' : 'fx-spark';
     for (let i = 0; i < amount; i++) {
       const angle = i * Math.PI * 2 / amount + Math.random() * .25;
@@ -3708,11 +3869,31 @@ class Game extends Phaser.Scene {
         angle: particle.angle + 60, alpha: 0, duration: 250 + (i % 5) * 48, ease: 'Cubic.easeOut' }).then(() => particle.destroy());
     }
   }
-  async projectileFx(fromPt, toPt, style, fromEnemy, variant) {
-    const wave = variant === 'wave';
-    const art = wave ? 'fx-wave' : ({ math: 'fx-fire', english: 'fx-water', japanese: 'fx-leaf' }[style] || 'fx-hit');
-    const orb = this.add.image(fromPt.x, fromPt.y, art).setDepth(43).setFlipX(!fromEnemy);
-    await this.tw({ targets: orb, x: toPt.x, y: toPt.y, duration: 250, ease: 'Cubic.easeIn' });
+  // Magic orb (§48, user order): an element-coloured orb flies ALONG
+  // THE PLANET'S SURFACE ARC from attacker to defender — its path is
+  // polar(s, surfR + hover), so it hugs the ground curve (bulging a
+  // little mid-flight), trailing element-coloured doodle dots.
+  async projectileFx(fromPt, toPt, style, fromEnemy, variant, arcS) {
+    const bm = this.battleMode;
+    const el = fromEnemy ? bm?.foe.element : SUBJECTS[style]?.element;
+    const tint = { fire: 0xff9267, water: 0x70c8fc, grass: 0xa5e487 }[el] ?? 0xffe066;
+    const orb = this.add.image(fromPt.x, fromPt.y, 'fx-orb').setDepth(43).setTint(tint);
+    if (this.fxTrail) {
+      this.fxTrail.setParticleTint(tint);
+      this.fxTrail.startFollow(orb);
+      this.fxTrail.start();
+    }
+    if (arcS) {
+      const st = { k: 0 };
+      await this.tw({ targets: st, k: 1, duration: 470, ease: 'Sine.easeInOut', onUpdate: () => {
+        const s = arcS.s0 + (arcS.s1 - arcS.s0) * st.k;
+        const p = this.polar(s, surfR() + 56 + Math.sin(st.k * Math.PI) * 30);
+        orb.setPosition(p.x, p.y);
+      } });
+    } else {
+      await this.tw({ targets: orb, x: toPt.x, y: toPt.y, duration: 250, ease: 'Cubic.easeIn' });
+    }
+    if (this.fxTrail) { this.fxTrail.stop(); this.fxTrail.stopFollow(); }
     orb.destroy();
   }
   foePoint() { const f = this.foeScreen(); return { x: f.x, y: f.y - 80 }; }
@@ -3735,8 +3916,13 @@ class Game extends Phaser.Scene {
       ring.destroy();
     } else {
       this.burstAt(fromPt.x, fromPt.y, style, 8);
+      // The stapler foe SLAMS its arm shut as it attacks (딸깍).
+      if (bm.obj?.arm) {
+        this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, yoyo: true, ease: 'Quad.easeIn' });
+      }
     }
-    await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile);
+    await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile,
+      { s0: fromEnemy ? bm.sPx : bm.heroS, s1: fromEnemy ? bm.heroS : bm.sPx });
     const major = instant || critical || quake > 0;
     if (fromEnemy && quake && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.cameras.main.shake(155, quake, true);
@@ -3789,7 +3975,11 @@ class Game extends Phaser.Scene {
     repaint();
     this.positionFoeCue();
     this.foeCueTween = this.tweens.add({ targets: pulse, value: 1, duration: 530, repeat: -1, onUpdate: repaint });
-    if (this.battleMode.obj) this.battleMode.obj.spr.setTint(tint);
+    const bspr = this.battleMode.obj?.spr;
+    if (bspr) {
+      if (bspr.setTint) bspr.setTint(tint);
+      else bspr.list?.forEach(c => c.setTint && c.setTint(tint));   // rig containers tint per-part
+    }
     await wait(360);
   }
   clearFoeCue() {
@@ -3798,10 +3988,12 @@ class Game extends Phaser.Scene {
     this.foeCue = null; this.foeCueTween = null;
     // Restore the foe's BASE tint — clearTint() wiped the actor tint, so a
     // foe changed color between field and battle after its first charge.
-    if (this.battleMode?.obj) {
+    const ospr = this.battleMode?.obj?.spr;
+    if (ospr) {
       const base = ACTOR_TINT[this.battleMode.obj.npc.actor];
-      if (base !== undefined) this.battleMode.obj.spr.setTint(base);
-      else this.battleMode.obj.spr.clearTint();
+      const apply = c => { if (!c.setTint) return; if (base !== undefined) c.setTint(base); else c.clearTint(); };
+      if (ospr.setTint) apply(ospr);
+      else ospr.list?.forEach(apply);
     }
   }
   async a_recoverFoe(amount) {
@@ -3840,7 +4032,8 @@ class Game extends Phaser.Scene {
     const dx = fp.x - hp0.x, dy = fp.y - hp0.y;
     const k = radius / Math.max(radius, Math.hypot(dx, dy));
     const impact = { x: hp0.x + dx * k, y: hp0.y + dy * k };
-    await this.projectileFx(fp, impact, incoming.style || 'hit', true, incoming.projectile);
+    await this.projectileFx(fp, impact, incoming.style || 'hit', true, incoming.projectile,
+      { s0: this.battleMode.sPx, s1: this.battleMode.heroS + 46 });
     this.burstAt(impact.x, impact.y, 'guard', 28);
     this.bFloat(hp0.x, hp0.y - 20, '0', '#b7f9eb');
     onBlock();
@@ -3854,8 +4047,22 @@ class Game extends Phaser.Scene {
   async a_heal(amount, critical = false, gearBonus = 0) {
     const h = this.heroPoint();
     this.burstAt(h.x, h.y, 'guard', critical ? 34 : 20);
+    if (this.fxSpark) {
+      this.fxSpark.setParticleTint(0xc9ffa8);
+      this.fxSpark.explode(critical ? 16 : 11, h.x, h.y - 12);
+    }
     this.bFloat(h.x, h.y - 26, `＋${amount}`, '#d7ffab');
-    await this.tw({ targets: this.char, alpha: 0.72, duration: 180, yoyo: true });
+    // A soft orb circles the player once, rising (§48 heal staging).
+    const orb = this.add.image(h.x, h.y, 'fx-orb').setDepth(43).setTint(0xaef29a);
+    const st = { k: 0 };
+    await Promise.all([
+      this.tw({ targets: st, k: 1, duration: 520, onUpdate: () => {
+        const a = -Math.PI / 2 + st.k * Math.PI * 2;
+        orb.setPosition(h.x + Math.cos(a) * 42, h.y - 18 + Math.sin(a) * 30 - st.k * 30);
+      } }),
+      this.tw({ targets: this.char, alpha: 0.72, duration: 180, yoyo: true }),
+    ]);
+    orb.destroy();
     this.char.setAlpha(1);
   }
   a_showSkillIcon(id) {
@@ -3871,6 +4078,14 @@ class Game extends Phaser.Scene {
     this.clearFoeCue();
     const f = this.foePoint();
     this.burstAt(f.x, f.y, 'math', 24);
+    // Win (§48 ADD): a burst of coloured PAPER CONFETTI (stationery
+    // world) — 4 tint passes × 6 bits.
+    if (this.fxConfetti) {
+      for (const c of [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487]) {
+        this.fxConfetti.setParticleTint(c);
+        this.fxConfetti.explode(6, f.x, f.y - 26);
+      }
+    }
     this.bFloat(f.x, f.y - 16, `+${gold}G`);
     if (exp) this.bFloat(f.x - 50, f.y + 4, `+${exp} EXP`, '#bcf4db');
     await this.tw({ targets: this.battleMode.fx, alpha: 0.03, dy: 8, duration: 380 });

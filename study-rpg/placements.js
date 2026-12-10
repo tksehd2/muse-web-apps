@@ -18,7 +18,8 @@
 //
 // ENTRY FIELDS:
 //   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' |
-//            'skill-fire' | 'skill-water' | 'skill-grass' | 'clinic'
+//            'skill-fire' | 'skill-water' | 'skill-grass' | 'clinic' |
+//            'foe'
 //            (the sprite: tree → prop-tree; buildings' texture keys
 //            equal their type names. All buildings are authored to
 //            fit a 256×256 box, §44/§45. The three skill shops are
@@ -27,7 +28,10 @@
 //            'clinic' is the recovery point (§46): ONE common design
 //            on every planet — interacting fully restores HP. Its
 //            interaction target is derived from this entry by the
-//            engine, so moving the deg moves sprite AND trigger.)
+//            engine, so moving the deg moves sprite AND trigger.
+//            'foe' (§48): a field monster — extra fields below. Its
+//            sprite, patrol and battle trigger all derive from this
+//            entry too.)
 //   deg:     position as an ANGLE IN DEGREES around the planet.
 //            Convention: 0° is the TOP of the planet (the point that
 //            sits at the hero's anchor when the world rotation is 0).
@@ -40,6 +44,11 @@
 //            (prop-tree-gold). Omit for the normal green tree.
 //   flip:    (optional) true mirrors the sprite horizontally
 //            (e.g. a house whose door sits on the other side).
+//   foe:     ('foe' entries only) monster id in the engine's
+//            FOE_TYPES ('stapler').
+//   range:   ('foe' entries only, optional) patrol half-range in
+//            DEGREES around deg (default 6°). The foe ambles back
+//            and forth inside deg ± range.
 //
 // FIXED POINTS the layout respects (do not cover them):
 //   ichichome: spawn s=1584 (≈74.3°), tape tower s=1680 (≈78.8°)
@@ -57,6 +66,8 @@ const PLACEMENTS = {
       // (s=1584) and clear of the tape tower (s=1680): no visual or
       // trigger-range overlap with either.
       { type: 'clinic', deg: 62 },
+      // Field foe (§48): stapler (소가), patrols 94–106°.
+      { type: 'foe', foe: 'stapler', deg: 100, range: 6 },
       { type: 'house', deg: 130 },
       { type: 'tree',  deg: 152.8 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
@@ -75,6 +86,8 @@ const PLACEMENTS = {
       { type: 'skill-grass', deg: 227.5 },
       { type: 'house', deg: 245 },
       { type: 'tree',  deg: 271.7 },
+      // Field foe (§48): stapler (소가), patrols 294–306°.
+      { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
       { type: 'house', deg: 330, flip: true },
     ],
     front: [
@@ -92,6 +105,8 @@ const PLACEMENTS = {
       { type: 'clinic', deg: 45 },
       { type: 'house', deg: 110 },
       { type: 'tree',  deg: 149.0 },
+      // Field foe (§48): stapler (소가), patrols 202–218°.
+      { type: 'foe', foe: 'stapler', deg: 210, range: 8 },
       { type: 'house', deg: 300, flip: true },
     ],
     front: [
