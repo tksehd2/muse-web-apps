@@ -840,7 +840,9 @@ function bootResidents(save) {
 // exp6) — flagged as such in PORT_REPORT §48.
 // Rig: 2 parts cut from ONE generated original (work/cut_stapler.py,
 // reassembly 0 missing px). The arm pivots on the rear hinge
-// (canvas px, final 240×116 canvas) for the 딸깍 click/slam.
+// (canvas px, final 180×87 canvas — §49: scaled to 75% of the §48
+// 240×116 after the user played it and said "너무 커") for the
+// 딸깍 click/slam.
 // ---------------------------------------------------------------------
 const FOE_TYPES = Object.freeze({
   stapler: {
@@ -848,10 +850,19 @@ const FOE_TYPES = Object.freeze({
     battlePlan: { cycle: ['strong-hit'] },
     level: 1, hp: 36, power: 5, gold: 7, exp: 6, interval: 1100,
     sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
-    rig: Object.freeze({ canvas: [240, 116], hinge: [13.1, 90.6], clickRad: 0.09 }),
+    rig: Object.freeze({ canvas: [180, 87], hinge: [9.8, 68.0], clickRad: 0.09 }),
   },
 });
-const FOE_SINK = 5;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 puts the plate's drawn bottom within ~2px of the feet's depth; the battle foe uses this same sink + tangent rotation (see foe update)
+const FOE_SINK = 4;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 put the 240-wide plate's drawn bottom within ~2px of the feet's depth at the §48 size; §49 scales it with the sprite (5 × 0.75 ≈ 4) and re-measures. The battle foe uses this same sink + tangent rotation (see foe update)
+// 딸깍 click-spark anchor (§49 ADD, user): the sparks burst from the
+// stapler's MOUTH (front jaw / staple exit), NOT the rear hinge.
+// Canvas px (180×87): the arm's flat front underside spans x≈153–167
+// with its bottom at y≈56; at full slam (arm rotated clickRad about
+// the hinge) the jaw lands on the base top (y≈69) at x≈160. Anchor =
+// canvas (160, 70) → dx = 160 − 180/2 = +70 arc units from the foe's
+// ground centre (sign flips with facing), dy = 87 − 70 = 17 units
+// above the sprite's bottom edge.
+const FOE_MOUTH_DX = 70, FOE_MOUTH_DY = 17;
 
 function bootFoes(save) {
   const list = [];
@@ -2833,10 +2844,14 @@ class Game extends Phaser.Scene {
     tex('fx-leaf', 16, 12, (gg) => { gg.fillStyle(0x86d95e, 1); gg.fillEllipse(8, 6, 15, 9); });
     // Magic orb (§48): a soft white glow ball, tinted per element at
     // runtime (FX texture — the doodle ART particles are p-* below).
-    tex('fx-orb', 40, 40, (gg) => {
-      gg.fillStyle(0xffffff, 0.30); gg.fillCircle(20, 20, 19);
-      gg.fillStyle(0xffffff, 0.85); gg.fillCircle(20, 20, 12);
-      gg.fillStyle(0xffffff, 1); gg.fillCircle(17, 17, 5);
+    // §49: radius ×1.5 (user: "구슬은 1.5배 정도") — canvas 40→60,
+    // radii 19/12/5 → 28.5/18/7.5, so sprite AND glow grow together
+    // at full texel density (no runtime rescale). One texture serves
+    // the flight orb (both directions) and the heal orbit.
+    tex('fx-orb', 60, 60, (gg) => {
+      gg.fillStyle(0xffffff, 0.30); gg.fillCircle(30, 30, 28.5);
+      gg.fillStyle(0xffffff, 0.85); gg.fillCircle(30, 30, 18);
+      gg.fillStyle(0xffffff, 1); gg.fillCircle(25.5, 25.5, 7.5);
     });
     tex('fx-fire', 30, 38, (gg) => {
       gg.fillStyle(0xff8b3d, 1); gg.fillTriangle(15, 0, 27, 24, 3, 24); gg.fillCircle(15, 25, 11);
@@ -2952,12 +2967,20 @@ class Game extends Phaser.Scene {
 
   // Doodle-particle emitters (§48 ADD): textures are tiny MODEL-DRAWN
   // doodle sprites cut from one sheet (work/cut_particles.py) — star /
-  // sparkle / dot / paper-confetti. Counts kept modest for mobile.
+  // sparkle / dot / paper-confetti. §49 (user: "파티클은 좀 더
+  // 화려하게"): glamour via variety/density, with a sane mobile cap —
+  // no single emitter burst exceeds ~48 live particles.
   makeFxEmitters() {
     this.fxStar = this.add.particles(0, 0, 'p-star', { speed: { min: 40, max: 170 }, lifespan: { min: 300, max: 650 }, alpha: { start: 1, end: 0 }, scale: { start: 1, end: 0.4 }, emitting: false }).setDepth(44);
     this.fxSpark = this.add.particles(0, 0, 'p-spark', { speed: { min: 12, max: 70 }, lifespan: { min: 260, max: 560 }, alpha: { start: 1, end: 0 }, scale: { start: 0.9, end: 0.3 }, emitting: false }).setDepth(44);
     this.fxConfetti = this.add.particles(0, 0, 'p-confetti', { speed: { min: 90, max: 300 }, angle: { min: 200, max: 340 }, gravityY: 340, lifespan: { min: 700, max: 1200 }, rotate: { min: 0, max: 360 }, emitting: false }).setDepth(44);
-    this.fxTrail = this.add.particles(0, 0, 'p-dot', { speed: 6, lifespan: { min: 220, max: 380 }, alpha: { start: 0.85, end: 0 }, scale: { start: 0.9, end: 0.2 }, frequency: 34, emitting: false }).setDepth(42);
+    // Orb trail: §49 — frequency 34→17 ms (2× denser dots)…
+    this.fxTrail = this.add.particles(0, 0, 'p-dot', { speed: 6, lifespan: { min: 220, max: 380 }, alpha: { start: 0.85, end: 0 }, scale: { start: 0.9, end: 0.2 }, frequency: 17, emitting: false }).setDepth(42);
+    // …plus a sparse sparkle mixed into the same trail.
+    this.fxTrailSpark = this.add.particles(0, 0, 'p-spark', { speed: 4, lifespan: { min: 260, max: 460 }, alpha: { start: 0.9, end: 0 }, scale: { start: 0.8, end: 0.2 }, frequency: 110, emitting: false }).setDepth(42);
+    // Hit-burst dot ring (§49): narrow speed band so the dots leave
+    // the impact point as an expanding ring around the star burst.
+    this.fxRing = this.add.particles(0, 0, 'p-dot', { speed: { min: 100, max: 130 }, lifespan: { min: 300, max: 420 }, alpha: { start: 1, end: 0 }, scale: { start: 1.1, end: 0.25 }, emitting: false }).setDepth(44);
   }
 
   // ---------- character rig (parts at authored size, scale 1) ----------
@@ -3508,7 +3531,7 @@ class Game extends Phaser.Scene {
     }
     // Field foes (§48): same rigid container transform as every other
     // object; the 딸깍 cycle creeps the arm down, SLAMS it shut
-    // (with a tiny spark burst at the hinge), then releases.
+    // (with a tiny spark burst at the MOUTH — §49), then releases.
     if (this.foeObjs) {
       this.foeObjs.forEach(o => {
         const foe = o.foe;
@@ -3541,7 +3564,9 @@ class Game extends Phaser.Scene {
           : (1 - (ph - 0.8) / 0.2) * CR;
         o.arm.setRotation(ang);
         if (o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
-          const jp = this.polar(foe.s - (foe.facing === 'left' ? -107 : 107), surfR() - FOE_SINK + 26);
+          // §49 ADD: click sparks burst from the MOUTH (front jaw),
+          // not the rear hinge — anchor at the slam-closed jaw point.
+          const jp = this.polar(foe.s + (foe.facing === 'left' ? -FOE_MOUTH_DX : FOE_MOUTH_DX), surfR() - FOE_SINK + FOE_MOUTH_DY);
           this.fxSpark.setParticleTint(0xffe9a3);
           this.fxSpark.explode(3, jp.x, jp.y);
         }
@@ -3857,8 +3882,12 @@ class Game extends Phaser.Scene {
     const impact = this.add.image(x, y, art).setDepth(42);
     this.tw({ targets: impact, alpha: 0, duration: 330, ease: 'Quad.easeOut' }).then(() => impact.destroy());
     if (this.fxStar) {
-      this.fxStar.setParticleTint({ math: 0xff9267, english: 0x70c8fc, japanese: 0xa5e487, guard: 0xa8fff4 }[style] ?? 0xffe066);
-      this.fxStar.explode(Math.min(10, 4 + Math.round(amount / 3)), x, y);
+      const tint = { math: 0xff9267, english: 0x70c8fc, japanese: 0xa5e487, guard: 0xa8fff4 }[style] ?? 0xffe066;
+      this.fxStar.setParticleTint(tint);
+      // §49: star count ~2× the §48 rate (cap 20).
+      this.fxStar.explode(Math.min(20, 8 + Math.round(amount * 2 / 3)), x, y);
+      // §49: + a 12-dot ring around the burst (20 + 12 = 32 ≤ cap).
+      if (this.fxRing) { this.fxRing.setParticleTint(tint); this.fxRing.explode(12, x, y); }
     }
     const pic = style === 'english' ? 'fx-droplet' : style === 'japanese' ? 'fx-leaf' : 'fx-spark';
     for (let i = 0; i < amount; i++) {
@@ -3883,6 +3912,11 @@ class Game extends Phaser.Scene {
       this.fxTrail.startFollow(orb);
       this.fxTrail.start();
     }
+    if (this.fxTrailSpark) {
+      this.fxTrailSpark.setParticleTint(tint);
+      this.fxTrailSpark.startFollow(orb);
+      this.fxTrailSpark.start();
+    }
     if (arcS) {
       const st = { k: 0 };
       await this.tw({ targets: st, k: 1, duration: 470, ease: 'Sine.easeInOut', onUpdate: () => {
@@ -3894,9 +3928,10 @@ class Game extends Phaser.Scene {
       await this.tw({ targets: orb, x: toPt.x, y: toPt.y, duration: 250, ease: 'Cubic.easeIn' });
     }
     if (this.fxTrail) { this.fxTrail.stop(); this.fxTrail.stopFollow(); }
+    if (this.fxTrailSpark) { this.fxTrailSpark.stop(); this.fxTrailSpark.stopFollow(); }
     orb.destroy();
   }
-  foePoint() { const f = this.foeScreen(); return { x: f.x, y: f.y - 80 }; }
+  foePoint() { const f = this.foeScreen(); return { x: f.x, y: f.y - 60 }; }   // §49: aim height scales with the foe (80 × 0.75 at the 180×87 size)
   heroPoint() { const h = this.heroScreen(); return { x: h.x, y: h.y - 95 }; }
 
   async a_strike({ fromEnemy = false, subject = 'math', amount, weak = false, critical = false, gearBonus = 0, instant = false,
@@ -3919,6 +3954,17 @@ class Game extends Phaser.Scene {
       // The stapler foe SLAMS its arm shut as it attacks (딸깍).
       if (bm.obj?.arm) {
         this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, yoyo: true, ease: 'Quad.easeIn' });
+        // §49 ADD: when the slam lands, click sparks burst from the
+        // MOUTH (front jaw), not the hinge — same anchor as the
+        // patrol click, taken in container space (canvas (160,70) →
+        // local (+FOE_MOUTH_DX, −FOE_MOUTH_DY)) so the container's
+        // world matrix handles rotation/flip/fx offsets.
+        if (this.fxSpark) this.time.delayedCall(110, () => {
+          if (!this.battleMode || !bm.obj?.spr) return;
+          const mp = bm.obj.spr.getWorldTransformMatrix().transformPoint(FOE_MOUTH_DX, -FOE_MOUTH_DY, { x: 0, y: 0 });
+          this.fxSpark.setParticleTint(0xffe9a3);
+          this.fxSpark.explode(5, mp.x, mp.y);
+        });
       }
     }
     await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile,
@@ -4049,7 +4095,7 @@ class Game extends Phaser.Scene {
     this.burstAt(h.x, h.y, 'guard', critical ? 34 : 20);
     if (this.fxSpark) {
       this.fxSpark.setParticleTint(0xc9ffa8);
-      this.fxSpark.explode(critical ? 16 : 11, h.x, h.y - 12);
+      this.fxSpark.explode(critical ? 24 : 17, h.x, h.y - 12);   // §49: heal sparkles ×1.5 (was 16/11)
     }
     this.bFloat(h.x, h.y - 26, `＋${amount}`, '#d7ffab');
     // A soft orb circles the player once, rising (§48 heal staging).
@@ -4079,11 +4125,11 @@ class Game extends Phaser.Scene {
     const f = this.foePoint();
     this.burstAt(f.x, f.y, 'math', 24);
     // Win (§48 ADD): a burst of coloured PAPER CONFETTI (stationery
-    // world) — 4 tint passes × 6 bits.
+    // world) — 4 tint passes × 9 bits (§49: ×1.5, was ×6 → 36 total).
     if (this.fxConfetti) {
       for (const c of [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487]) {
         this.fxConfetti.setParticleTint(c);
-        this.fxConfetti.explode(6, f.x, f.y - 26);
+        this.fxConfetti.explode(9, f.x, f.y - 26);
       }
     }
     this.bFloat(f.x, f.y - 16, `+${gold}G`);
