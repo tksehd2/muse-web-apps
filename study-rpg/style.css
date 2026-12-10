@@ -440,6 +440,9 @@ img.advance-cue {
 .detail-price { font-size: 14px; font-weight: 800; padding: 0 2px; }
 .panel-body.shop-confirm { display: grid; gap: 6px; align-content: start; padding: 3px; }
 .confirm-text { font-size: 15px; font-weight: 800; }
+/* §82: equip-result beat — the message sits centred in the panel
+   zone for its ~900ms hold (tap anywhere skips to the shop list). */
+.panel-body.shop-equipped { align-content: center; text-align: center; cursor: pointer; }
 
 /* title layer + character creation */
 #title-layer {

@@ -1870,6 +1870,16 @@ function makePanels() {
         <p class="caption">いますぐ そうびする？</p>
       </div>`, `${button('あとで', 'confirm-later')}${button('そうびする', 'confirm-equip', { primary: true })}`);
     },
+    // §82 (user decision): after equipping from the shop, a brief
+    // equip-result message holds in the panel (~900ms beat, tap to
+    // skip) before returning to the shop list — so the player can
+    // tell the equip landed and where. In-panel phase swap, NOT a
+    // toast/popup/modal (same composition as the §59 confirm).
+    shopEquipped(message) {
+      content.innerHTML = panel(null, `<div class="panel-body shop-confirm shop-equipped">
+        <p class="confirm-text" role="status">${html(message)}</p>
+      </div>`);
+    },
     equipment(state) {
       // §54: the menu shows weapon + head only — no body (clothes) slot.
       const slots = Object.entries(GEAR_SLOTS).filter(([slot]) => slot !== 'body').map(([slot, label]) => {
@@ -2018,7 +2028,7 @@ let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame 
 // Phases that count as "during battle" for battle-scoped UI (§66).
 const BATTLE_PHASES = new Set(['battle', 'attack-quiz', 'resolving', 'defense-intro', 'defense', 'battle-note', 'result']);
 // Shop phases for the adaptive toolbar (§67).
-const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm', 'shop-slot']);
+const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm', 'shop-slot', 'shop-equipped']);
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
@@ -2028,6 +2038,12 @@ let shopRole;
 // of staying in the menu loadout.
 let shopItem = null;
 let shopDetour = false;
+// §82: the equip-result beat's auto-return timer (900ms); cleared
+// on skip-tap, ✕, or any return to the list / world.
+let shopEquipTimer = null;
+const cancelShopEquipBeat = () => {
+  if (shopEquipTimer !== null) { clearTimeout(shopEquipTimer); shopEquipTimer = null; }
+};
 let selectedDecor = null;
 let worldReady = false, waitingToOpen = false;
 const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
@@ -2067,7 +2083,7 @@ const trackMenuStack = next => {
 };
 const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
-  const shop = phase === 'gear-shop' || phase === 'skill-shop' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-slot';
+  const shop = SHOP_PHASES.has(phase);
   const menuOpen = MENU_STACK.includes(phase);
   const quit = quiz || shop || menuOpen;
   menuButton.classList.toggle('quiz-quit', quit);
@@ -2239,6 +2255,8 @@ async function revealAdventure() {
 function enterWorld(area = false) {
   stopHold();
   // §59: leaving for the field abandons any shop flow state.
+  // §82: and cancels a pending equip-result beat.
+  cancelShopEquipBeat();
   shopItem = null;
   shopDetour = false;
   setPhase('world');
@@ -2773,6 +2791,7 @@ function viewShopItem(id) {
 }
 
 function backToShopList() {
+  cancelShopEquipBeat();
   shopItem = null;
   if (shopKind() === 'skill') {
     setPhase('skill-shop');
@@ -2810,11 +2829,27 @@ const showShopSlotSelect = () => {
   setPhase('shop-slot');
   ui.shopSlotSelect(state, shopItem);
 };
+// §82 (user decision): equipping from the shop shows a brief
+// result message in the panel, then auto-returns to the shop list
+// after ~900ms. A tap during the beat skips straight to the list
+// (click handler); the toolbar ✕ closes the shop as usual. The
+// あとで path never comes here (straight back to the list).
+function showShopEquipped(message) {
+  cancelShopEquipBeat();
+  setPhase('shop-equipped');
+  ui.shopEquipped(message);
+  shopEquipTimer = setTimeout(() => {
+    shopEquipTimer = null;
+    if (phase === 'shop-equipped') backToShopList();
+  }, 900);
+}
+
 function shopSlotPick(arg) {
   const idx = Number(arg);
+  const name = SKILL_BY_ID[shopItem]?.name;
   if (!equipSkill(state, idx, shopItem)) return;
   persist();
-  backToShopList();
+  showShopEquipped(`${name}を わざ${idx + 1}に そうびしたよ！`);
 }
 
 function confirmEquip() {
@@ -2828,7 +2863,7 @@ function confirmEquip() {
   state.hp = Math.min(state.hp, playerMaxHp(state));
   bridge.world.updateEquipment();
   persist();
-  backToShopList();
+  showShopEquipped(`${GEAR_BY_ID[id].name}を そうびしたよ！`);
 }
 
 function showEquipment() {
@@ -2912,6 +2947,9 @@ const commands = {
   // §76: slot-select — a slot tap equips + returns to the shop list;
   // ✕ (close-shop) returns to the shop list too (detour semantics).
   'shop-slot': { 'shop-slot': shopSlotPick, 'close-shop': backToShopList },
+  // §82: equip-result beat — ✕ closes the shop as usual; any other
+  // tap skips to the list (handled in the click listener below).
+  'shop-equipped': { 'close-shop': () => enterWorld() },
   // AMEND (2026-12-10): 'close-menu' (the morphed toolbar ✕) is
   // menuBack in every menu-stack phase — one step back inside the
   // stack; only the menu top (stack root) closes to the world.
@@ -2960,6 +2998,13 @@ ui.game.addEventListener('submit', event => {
 });
 
 ui.game.addEventListener('click', event => {
+  // §82: tapping during the equip-result beat skips straight to
+  // the shop list — except the toolbar ✕, which closes the shop.
+  if (phase === 'shop-equipped') {
+    if (event.target.closest('button[data-cmd="close-shop"]')) enterWorld();
+    else backToShopList();
+    return;
+  }
   if (phase === 'decorate-home' && event.target.closest('#canvas-frame')) {
     editDecoration(bridge.world.tileAtClient(event.clientX, event.clientY));
     return;
@@ -3018,7 +3063,7 @@ window.addEventListener('keydown', event => {
     else if (phase === 'defense') cancelDefenseQuiz();
     // Escape mirrors the toolbar ✕: talk/shop phases exit to the
     // world; the menu stack pops one level (root closes).
-    else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm') enterWorld();
+    else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-equipped') enterWorld();
     else if (phase === 'shop-slot') backToShopList();
     else if (MENU_STACK.includes(phase)) menuBack();
     else if (phase === 'decorate-home') closeDecoration();
