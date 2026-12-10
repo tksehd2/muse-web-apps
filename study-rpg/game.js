@@ -1430,7 +1430,7 @@ function choices(quiz, command) {
 const guardTitle = (id = '', sub = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
   <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span class="guard-text"><span class="guard-main">ガードチャンス！</span>${sub ? `<span class="guard-sub">${sub}</span>` : ''}</span></h2>`;
 
-function skillButton(skill, command, arg, detail, weak = false, disabled = false) {
+function skillButton(skill, command, arg, detail, weak = false, disabled = false, price = null) {
   if (!skill) return command === 'slot' || command === 'shop-slot'
     ? `<button type="button" class="skill empty-skill" data-cmd="${command}" data-arg="${arg}"><span class="icon" aria-hidden="true">${uiPicture('add')}</span><span class="label">あきわく</span><small>${html(detail)}</small></button>`
     : `<div class="skill empty-skill" aria-hidden="true"><span class="icon">${uiPicture('empty')}</span><span class="label">あきわく</span></div>`;
@@ -1443,7 +1443,7 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
   // already the element colour). The ×1.5 text hint stays removed.
   return `<button type="button" class="skill${weak ? ' weak-skill' : ''}" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
-    <small>${icon('element', elementId, element.label)}${html(detail)}</small>${weak ? '<span class="weak-badge" aria-hidden="true"><img src="assets/icon-weak.png" alt="" draggable="false"></span>' : ''}
+    <small>${icon('element', elementId, element.label)}${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}${weak ? '<span class="weak-badge" aria-hidden="true"><img src="assets/icon-weak.png" alt="" draggable="false"></span>' : ''}
   </button>`;
 }
 
@@ -1466,7 +1466,7 @@ const battleSkillValue = (skill, battle, player) => {
   return `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${value}`;
 };
 
-function gearButton(item, command, arg, title, detail, disabled = false) {
+function gearButton(item, command, arg, title, detail, disabled = false, price = null) {
   const color = item?.color.toString(16).padStart(6, '0') ?? '76978e';
   // §57 (user order): in the SHOP purchase list the WEAPON art leans
   // diagonally (CSS rotates .buy-gear .gear-icon by -30deg); hats in
@@ -1476,7 +1476,7 @@ function gearButton(item, command, arg, title, detail, disabled = false) {
   // carries a minus-in-circle; an empty slot row keeps the plus.
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${item ? icon('gear', item.family) : uiPicture(command === 'equip-gear' ? 'minus' : 'add')}</span><span class="label">${html(title)}</span>
-    <small>${html(detail)}</small>
+    <small>${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}
   </button>`;
 }
 
@@ -1807,24 +1807,24 @@ function makePanels() {
       // nothing in the list buys (or is disabled) any more; owned
       // and unaffordable items stay tappable so their detail can be
       // read (the かう choice inside is what gets disabled).
-      const items = SKILLS.filter(skill => skill.subject === subject).map(skill => {
-        const owned = hasSkill(state, skill.id);
-        const detail = `${skillValue(skill)} ・ ${owned ? 'もっている' : `${skill.price}G`}`;
-        return skillButton(skill, 'view-skill', skill.id, detail);
-      }).join('');
+      // §86 ADD (user order): no もっている label on owned rows;
+      // the price sits at the row's right end (unowned only).
+      const items = SKILLS.filter(skill => skill.subject === subject).map(skill =>
+        skillButton(skill, 'view-skill', skill.id, skillValue(skill), false, false,
+          hasSkill(state, skill.id) ? null : skill.price)).join('');
       purchaseList(subject, items, state.gold, '');
     },
     gearShop(state, slot) {
       // §54: 'armor' sells HEAD families only — the body families
       // (vest/raincoat) left the stock when the body slot was abolished.
       // §59: rows open the DETAIL view ('view-gear'), never buy.
+      // §86 ADD (user order): same as the skill list — owned rows
+      // carry no label, price right-aligned on unowned rows.
       const items = GEAR.filter(item => slot === 'armor'
         ? item.slot === 'head'
-        : item.slot === slot).map(item => {
-        const owned = hasGear(state, item.id);
-        return gearButton(item, 'view-gear', item.id, `${item.name} ・ ${owned ? 'もっている' : `${item.price}G`}`,
-          gearDescription(item));
-      }).join('');
+        : item.slot === slot).map(item =>
+        gearButton(item, 'view-gear', item.id, item.name, gearDescription(item), false,
+          hasGear(state, item.id) ? null : item.price)).join('');
       purchaseList(slot, items, state.gold, '');
     },
     // §59 (user order): the item DETAIL view — name, price, grade
@@ -1884,8 +1884,10 @@ function makePanels() {
     // skip) before returning to the shop list — so the player can
     // tell the equip landed and where. In-panel phase swap, NOT a
     // toast/popup/modal (same composition as the §59 confirm).
-    shopEquipped(message) {
-      content.innerHTML = panel(null, `<div class="panel-body shop-confirm shop-equipped">
+    // §86 (user order): the same beat for equipping via the MENU
+    // （そうび / わざの入れかえ), returning to the menu screen.
+    equipResult(message) {
+      content.innerHTML = panel(null, `<div class="panel-body shop-confirm equip-result">
         <p class="confirm-text" role="status">${html(message)}</p>
       </div>`);
     },
@@ -2047,11 +2049,14 @@ let shopRole;
 // of staying in the menu loadout.
 let shopItem = null;
 let shopDetour = false;
-// §82: the equip-result beat's auto-return timer (900ms); cleared
-// on skip-tap, ✕, or any return to the list / world.
-let shopEquipTimer = null;
-const cancelShopEquipBeat = () => {
-  if (shopEquipTimer !== null) { clearTimeout(shopEquipTimer); shopEquipTimer = null; }
+// §82/§86: the equip-result beat's auto-return timer (900ms) and
+// where it returns to (shop list / menu screen); cleared on
+// skip-tap, ✕, or any return to the list / world.
+let equipBeatTimer = null;
+let equipBeatReturn = null;
+const cancelEquipBeat = () => {
+  if (equipBeatTimer !== null) { clearTimeout(equipBeatTimer); equipBeatTimer = null; }
+  equipBeatReturn = null;
 };
 let selectedDecor = null;
 let worldReady = false, waitingToOpen = false;
@@ -2076,7 +2081,7 @@ const menuButton = document.querySelector('#open-menu');
 // the previous menu screen; only at the menu top does it close the
 // menu entirely (menuBack, defined by the show* helpers below).
 // Every submenu's もどる row stays deleted.
-const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug', 'debug-reset'];
+const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug', 'debug-reset', 'menu-equipped'];
 // Stack-pop history of MENU_STACK phases: entering a submenu
 // pushes, revisiting an ancestor truncates (the programmatic
 // returns in equipGear/setSkill ride this), leaving the menu
@@ -2265,7 +2270,7 @@ function enterWorld(area = false) {
   stopHold();
   // §59: leaving for the field abandons any shop flow state.
   // §82: and cancels a pending equip-result beat.
-  cancelShopEquipBeat();
+  cancelEquipBeat();
   shopItem = null;
   shopDetour = false;
   setPhase('world');
@@ -2755,13 +2760,14 @@ function setSkill(id) {
   if (!equipSkill(state, slot, id)) return;
   persist();
   // §59: slotting from the post-purchase detour returns to the
-  // shop list; the menu flow stays in the loadout as before.
+  // shop list. §86: the menu flow shows the equip-result beat,
+  // then returns to the loadout.
   if (shopDetour) {
     shopDetour = false;
     backToShopList();
     return;
   }
-  showLoadout();
+  showMenuEquipped(`${SKILL_BY_ID[id].name}を わざ${slot + 1}に そうびしたよ！`, showLoadout);
 }
 
 function openShop(role) {
@@ -2805,7 +2811,7 @@ function viewShopItem(id) {
 }
 
 function backToShopList() {
-  cancelShopEquipBeat();
+  cancelEquipBeat();
   shopItem = null;
   if (shopKind() === 'skill') {
     setPhase('skill-shop');
@@ -2848,14 +2854,31 @@ const showShopSlotSelect = () => {
 // after ~900ms. A tap during the beat skips straight to the list
 // (click handler); the toolbar ✕ closes the shop as usual. The
 // あとで path never comes here (straight back to the list).
-function showShopEquipped(message) {
-  cancelShopEquipBeat();
-  setPhase('shop-equipped');
-  ui.shopEquipped(message);
-  shopEquipTimer = setTimeout(() => {
-    shopEquipTimer = null;
-    if (phase === 'shop-equipped') backToShopList();
+// §86 (user order): equipping via the MENU （そうび equipment menu,
+// わざの入れかえ loadout) shows the same beat, then returns to the
+// menu screen it came from (equipment / loadout). A tap (or ✕ /
+// Escape) during the menu beat skips straight back there.
+// Unequip （はずす) never comes here — equip only.
+function showEquipBeat(beatPhase, message, returnTo) {
+  cancelEquipBeat();
+  equipBeatReturn = returnTo;
+  setPhase(beatPhase);
+  ui.equipResult(message);
+  equipBeatTimer = setTimeout(() => {
+    equipBeatTimer = null;
+    if (phase === beatPhase) finishEquipBeat();
   }, 900);
+}
+function finishEquipBeat() {
+  const returnTo = equipBeatReturn;
+  cancelEquipBeat();
+  returnTo?.();
+}
+function showShopEquipped(message) {
+  showEquipBeat('shop-equipped', message, backToShopList);
+}
+function showMenuEquipped(message, returnTo) {
+  showEquipBeat('menu-equipped', message, returnTo);
 }
 
 function shopSlotPick(arg) {
@@ -2910,7 +2933,11 @@ function equipGear(id) {
   state.hp = Math.min(state.hp, playerMaxHp(state));
   bridge.world.updateEquipment();
   persist();
-  showEquipment();
+  // §86: equipping via the menu shows the result beat, then
+  // returns to the equipment menu. Unequip （はずす, no id) goes
+  // straight back with no beat.
+  if (!id) { showEquipment(); return; }
+  showMenuEquipped(`${GEAR_BY_ID[id].name}を そうびしたよ！`, showEquipment);
 }
 
 function openDecoration() {
@@ -3010,6 +3037,9 @@ const commands = {
   'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
   cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': menuBack },
   'choose-skill': { equip: setSkill, 'close-menu': menuBack },
+  // §86: menu equip-result beat — ✕ skips back to the menu screen
+  // it came from (any other tap likewise, click listener below).
+  'menu-equipped': { 'close-menu': finishEquipBeat },
   review: { 'note-page': arg => { page = Number(arg); showReview(); }, 'close-menu': menuBack },
   battle: { skill: chooseSkill },
   'attack-quiz': { answer: arg => submitAttack(Number(arg)), 'cancel-quiz': cancelAttackQuiz, 'quiz-quit': cancelAttackQuiz },
@@ -3027,9 +3057,14 @@ ui.game.addEventListener('submit', event => {
 ui.game.addEventListener('click', event => {
   // §82: tapping during the equip-result beat skips straight to
   // the shop list — except the toolbar ✕, which closes the shop.
+  // §86: the menu beat likewise skips back to its menu screen.
   if (phase === 'shop-equipped') {
     if (event.target.closest('button[data-cmd="close-shop"]')) enterWorld();
     else backToShopList();
+    return;
+  }
+  if (phase === 'menu-equipped') {
+    finishEquipBeat();
     return;
   }
   if (phase === 'decorate-home' && event.target.closest('#canvas-frame')) {
@@ -3092,6 +3127,9 @@ window.addEventListener('keydown', event => {
     // world; the menu stack pops one level (root closes).
     else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-equipped') enterWorld();
     else if (phase === 'shop-slot') backToShopList();
+    // §86: Escape during the menu equip beat skips back to its
+    // menu screen (not a menuBack pop — the beat is transient).
+    else if (phase === 'menu-equipped') finishEquipBeat();
     else if (MENU_STACK.includes(phase)) menuBack();
     else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'world') showMenu();
@@ -3263,6 +3301,9 @@ class Game extends Phaser.Scene {
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
+    // §86 ADD: guard-success barrier — model-drawn doodle ring
+    // (assets/fx-barrier.png, 216x216 authored display size).
+    this.load.image('fx-barrier', A + 'fx-barrier.png');
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
       .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
@@ -3435,7 +3476,6 @@ class Game extends Phaser.Scene {
     tex('fx-burst-water', 92, 92, burst(0x6fc3ff));
     tex('fx-burst-leaf', 92, 92, burst(0x86d95e));
     tex('fx-burst-guard', 92, 92, burst(0xa8fff4));
-    tex('fx-barrier', 120, 120, (gg) => { gg.lineStyle(5, 0xa8fff4, 0.85); gg.strokeCircle(60, 60, 54); });
     tex('fx-health-track', 52, 18, (gg, w, h) => { gg.fillStyle(0x243640, 1); gg.fillRoundedRect(0, 0, w, h, 5); });
     tex('fx-health-fill', 46, 8, (gg, w, h) => { gg.fillStyle(0x7ee787, 1); gg.fillRect(0, 0, w, h); });
     tex('fx-health-lag', 46, 8, (gg, w, h) => { gg.fillStyle(0xfff3b0, 1); gg.fillRect(0, 0, w, h); });
@@ -4793,8 +4833,10 @@ class Game extends Phaser.Scene {
     }
     return Promise.resolve();
   }
-  // §52 guard success = a shield-blue particle RING + burst around
-  // the hero (replaces the fx-barrier sprite pop in a_guard).
+  // §52 guard success particles (shield-blue ring + burst). §86 ADD
+  // (user order): the particle ring alone did not read as a shield,
+  // so a_guard ALSO pops the light-blue doodle barrier ring around
+  // the hero — particles stay as the impact celebration.
   guardRingFx(x, y) {
     if (this.fxRing) { this.fxRing.setParticleTint(0x9be8f5); this.fxRing.explode(18, x, y); }
     if (this.fxStar) { this.fxStar.setParticleTint(0xa8fff4); this.fxStar.explode(14, x, y); }
@@ -4813,24 +4855,35 @@ class Game extends Phaser.Scene {
     if (!this.battleMode) return;
     const caption = this.a_guardLabel(true);
     const hp0 = this.heroPoint();
-    const radius = 34;
-    // §52: the fx-barrier sprite pop is gone — a brief beat, then the
-    // success is celebrated with particles (guardRingFx) instead.
-    await wait(145);
+    const hero = this.heroScreen();
+    // §86 ADD (user order): restore the clear light-blue shield
+    // around the player on guard success — the §52 particle ring
+    // alone read as sparkles, not a barrier. The doodle ring pops
+    // in around the hero BEFORE the orb arrives, the orb strikes
+    // the ring's edge, then the ring fades after the block.
+    const center = { x: hero.x, y: hero.y - 82 };
+    const radius = 96;   // ring edge (216 sprite, band inside ~108)
+    const shield = this.add.image(center.x, center.y, 'fx-barrier')
+      .setDepth(43).setAlpha(0).setScale(0.72);
+    this.guardShield = shield;   // probe/verify handle
+    await this.tw({ targets: shield, alpha: 0.95, scale: 1, duration: 180, ease: 'Back.easeOut' });
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
     const fp = this.foePoint();
     this.burstAt(fp.x, fp.y, incoming.style || 'hit', 8);
-    const dx = fp.x - hp0.x, dy = fp.y - hp0.y;
+    const dx = fp.x - center.x, dy = fp.y - center.y;
     const k = radius / Math.max(radius, Math.hypot(dx, dy));
-    const impact = { x: hp0.x + dx * k, y: hp0.y + dy * k };
+    const impact = { x: center.x + dx * k, y: center.y + dy * k };
     await this.projectileFx(fp, impact, incoming.style || 'hit', true, incoming.projectile,
       { s0: this.battleMode.sPx, s1: this.battleMode.heroS + 46 });
     this.burstAt(impact.x, impact.y, 'guard', 28);
-    this.guardRingFx(hp0.x, hp0.y);
+    this.guardRingFx(center.x, center.y);
     this.bFloat(hp0.x, hp0.y - 20, '0', '#b7f9eb');
     onBlock();
-    await caption;
+    await Promise.all([caption,
+      this.tw({ targets: shield, alpha: 0, scale: 1.07, duration: 340, ease: 'Sine.easeIn' })]);
+    shield.destroy();
+    if (this.guardShield === shield) this.guardShield = null;
     this.battleMode.acting = false;
   }
   async a_heal(amount, critical = false, gearBonus = 0) {
