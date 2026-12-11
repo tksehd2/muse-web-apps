@@ -373,8 +373,8 @@ const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とて�
 // (LEGACY_GEAR_IDS). vest/raincoat stay inert legacy body data.
 // §140: dragon-sword art made opaque; -4/-2 filenames bust cache.
 const HAT_IDS = new Set(['yellow-cap','snapback','baseball-cap','army-cap','fedora','beanie','straw-hat','wizard-hat','afro-wig','crown-hat','helmet']); // §143 head slot need not be only hats (wig etc. fine); §145 hood dropped
-const gearArtVer = id => HAT_IDS.has(id) ? '-12' : id === 'dragon-sword' ? '-4' : '-3'; // §141 uniform spec; §145 hats lowered in-image, -12
-const wiconGearVer = id => id==='army-cap' ? '-4' : ['wizard-hat','afro-wig','helmet'].includes(id) ? '-3' : ['dragon-sword','beanie'].includes(id) ? '-2' : '';
+const gearArtVer = id => ['straw-hat','wizard-hat'].includes(id) ? '-13' : HAT_IDS.has(id) ? '-12' : id === 'dragon-sword' ? '-4' : '-3'; // §141 uniform spec; §145 hats lowered in-image, -12; §146 straw/wizard redrawn, -13
+const wiconGearVer = id => ['army-cap','wizard-hat'].includes(id) ? '-4' : ['afro-wig','helmet'].includes(id) ? '-3' : ['dragon-sword','beanie','straw-hat'].includes(id) ? '-2' : '';
 const FAMILIES = [
   { id: 'wood-sword', slot: 'weapon', effect: 'attack', grade: 1, name: 'きのつるぎ', price: 10, color: 0xc9a06a, desc: 'きで できた つるぎ。れんしゅうに ぴったり。' },
   { id: 'magic-rod', slot: 'weapon', effect: 'attack', grade: 1, name: 'まほうのつえ', price: 15, color: 0xff8358, desc: 'さきっぽに ひが ともる まほうの つえ。' },
