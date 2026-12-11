@@ -2543,8 +2543,11 @@ function chooseSkill(id) {
 
 // §98 (user feedback): battle panel messages hold long enough to
 // read — the enemy-turn message 1.5s (user-specified; it flashed
-// by in 215ms), the others ~900ms. Holds run before / alongside
-// the following animation — animations themselves are not slowed.
+// by in 215ms), the others ~900ms. §100 (user order): the enemy
+// message and the enemy's movement START TOGETHER — the 1.5s is
+// the beat, and progression (defense quiz / player turn) waits
+// for the message to finish AND the action to complete, whichever
+// runs longer. Animations themselves are not slowed.
 const BATTLE_MSG_MS = 900;
 const ENEMY_MSG_MS = 1500;
 function lockedBattle(label, message) {
@@ -2608,13 +2611,21 @@ async function submitAttack(index) {
 
   const incoming = prepareEnemyTurn(battle);
   lockedBattle('相手のターン', incoming.message);
-  await wait(ENEMY_MSG_MS);
   if (incoming.defenseSubject && rollDefense(state)) {
     persist();
+    // §100: guard chance — the foe winds up WITH the message; the
+    // defense quiz follows only after the 1.5s beat so the quiz
+    // panel never instantly overwrites the message. The strike
+    // itself stays pending until the quiz resolves.
+    bridge.arena.windupFoe();
+    await wait(ENEMY_MSG_MS);
     await showDefense(incoming);
   } else {
     persist();
-    await runEnemyTurn(incoming);
+    // §100: message + action start together (charge telegraph /
+    // strike / recover all play under the message); progression
+    // waits for the 1.5s beat and the action, whichever is longer.
+    await Promise.all([runEnemyTurn(incoming), wait(ENEMY_MSG_MS)]);
     continueBattle();
   }
 }
@@ -4884,9 +4895,18 @@ class Game extends Phaser.Scene {
       ring.destroy();
     } else {
       this.burstAt(fromPt.x, fromPt.y, style, 8);
+      // §100: release the guard-chance windup pose into the slam —
+      // the pullback lunges forward and the opened arm slams shut,
+      // then settles back to rest (explicit two-step, no yoyo back
+      // to the wound-up angle).
+      this.foeWindup = false;
+      this.tweens.killTweensOf(bm.fx);
+      this.tweens.add({ targets: bm.fx, dx: 0, duration: 110, ease: 'Quad.easeIn' });
       // The stapler foe SLAMS its arm shut as it attacks (딸깍).
       if (bm.obj?.arm) {
-        this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, yoyo: true, ease: 'Quad.easeIn' });
+        this.tweens.killTweensOf(bm.obj.arm);
+        this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, ease: 'Quad.easeIn' });
+        this.tweens.add({ targets: bm.obj.arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
         // §49 ADD: when the slam lands, click sparks burst from the
         // MOUTH (front jaw), not the hinge — same anchor as the
         // patrol click, taken in container space (canvas (160,70) →
@@ -4998,6 +5018,25 @@ class Game extends Phaser.Scene {
     this.bFloat(f.x, f.y - 24, `＋${amount}`, '#d8ffb2');
     await wait(220);
   }
+  // §100 (user order): guard-chance windup — the foe visibly winds
+  // up WITH the enemy action message (arm opens, body pulls back
+  // away from the hero) and holds the pose through the message
+  // beat and the defense quiz. The pose releases into the slam
+  // when the strike actually runs (a_strike / a_guard).
+  a_windupFoe() {
+    if (!this.battleMode) return Promise.resolve();
+    const bm = this.battleMode;
+    this.foeWindup = true;   // probe/verify handle
+    if (bm.obj?.arm) {
+      this.tweens.killTweensOf(bm.obj.arm);
+      this.tweens.add({ targets: bm.obj.arm, rotation: -bm.obj.clickRad * 0.9, duration: 260, ease: 'Sine.easeOut' });
+    }
+    this.tweens.killTweensOf(bm.fx);
+    this.tweens.add({ targets: bm.fx, dx: 9, duration: 260, ease: 'Sine.easeOut' });
+    const fp = this.foePoint();
+    this.burstAt(fp.x, fp.y, 'hit', 6);
+    return Promise.resolve();
+  }
   a_cueGuard() {
     // §52: particles, not the old fx-barrier sprite shimmer — a small
     // shield-blue spark puff over the hero as the guard cue.
@@ -5045,6 +5084,16 @@ class Game extends Phaser.Scene {
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
     const fp = this.foePoint();
+    // §100: release the windup pose into the slam (same as a_strike).
+    this.foeWindup = false;
+    this.tweens.killTweensOf(this.battleMode.fx);
+    this.tweens.add({ targets: this.battleMode.fx, dx: 0, duration: 110, ease: 'Quad.easeIn' });
+    if (this.battleMode.obj?.arm) {
+      const arm = this.battleMode.obj.arm;
+      this.tweens.killTweensOf(arm);
+      this.tweens.add({ targets: arm, rotation: this.battleMode.obj.clickRad, duration: 110, ease: 'Quad.easeIn' });
+      this.tweens.add({ targets: arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
+    }
     this.burstAt(fp.x, fp.y, incoming.style || 'hit', 8);
     const dx = fp.x - center.x, dy = fp.y - center.y;
     const k = radius / Math.max(radius, Math.hypot(dx, dy));
@@ -5201,6 +5250,7 @@ class Game extends Phaser.Scene {
     this.atkStart = null;
     this.banzaiStart = null;
     this.sulkStart = null;
+    this.foeWindup = false;
     if (this.battleMode?.obj?.arm) {
       this.tweens.killTweensOf(this.battleMode.obj.arm);
       this.battleMode.obj.arm.setRotation(0);
