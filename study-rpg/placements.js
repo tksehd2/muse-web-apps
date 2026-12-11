@@ -42,7 +42,9 @@
 //            arc distance in each direction at read time.
 //            'piggy-bank' (§109): shake for 5-30G, then that bank
 //            is empty for 15 minutes; sprite + trigger + cooldown
-//            id all derive from this entry.)
+//            id all derive from this entry. §115: optional
+//            variant: 'pink'|'blue'|'yellow'|'ribbon' picks the
+//            pig art only — trigger/cooldown id unchanged.)
 //   deg:     position as an ANGLE IN DEGREES around the planet.
 //            Convention: 0° is the TOP of the planet (the point that
 //            sits at the hero's anchor when the world rotation is 0).
@@ -70,7 +72,7 @@ const PLACEMENTS = {
   'ichichome': {
     back: [
       // Piggy bank (§109): quiet stretch before the first decor.
-      { type: 'piggy-bank', deg: 20 },
+      { type: 'piggy-bank', deg: 20, variant: 'pink' },
       { type: 'pin-mushroom',  deg: 39.6 },
       // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
       // (s=1584) and clear of the tape tower (s=1680): no visual or
@@ -83,7 +85,7 @@ const PLACEMENTS = {
       { type: 'signpost', deg: 86 },
       // Piggy bank (§109): past the foe patrol (ends 106°), clear
       // of the 152.8° decor.
-      { type: 'piggy-bank', deg: 130 },
+      { type: 'piggy-bank', deg: 130, variant: 'blue' },
       { type: 'memo-tree',  deg: 152.8 },
       // Signpost (§107): approach to the shop cluster.
       { type: 'signpost', deg: 170 },
@@ -113,9 +115,6 @@ const PLACEMENTS = {
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
       { type: 'pencil-lamp',  deg: 271.7 },
-      // Piggy bank (§109): clear of the decor and the foe patrol
-      // (starts 294°).
-      { type: 'piggy-bank', deg: 285 },
       // Field foe (§48): stapler (소가), patrols 294–306°.
       { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
       // Signpost (§107): quiet back side of the planet.
@@ -145,19 +144,16 @@ const PLACEMENTS = {
       // Signpost (§107): between the tape (16.9°) and the clinic.
       { type: 'signpost', deg: 30 },
       // Piggy bank (§109): past the clinic, before the signpost.
-      { type: 'piggy-bank', deg: 88 },
+      { type: 'piggy-bank', deg: 88, variant: 'ribbon' },
       // Signpost (§107): empty stretch past the clinic.
       { type: 'signpost', deg: 110 },
       { type: 'pencil-pot',  deg: 149.0 },
-      // Piggy bank (§109): clear of the decor and foe patrol
-      // (starts 202°).
-      { type: 'piggy-bank', deg: 180 },
       // Field foe (§48): stapler (소가), patrols 202–218°.
       { type: 'foe', foe: 'stapler', deg: 210, range: 8 },
       // Signpost (§107): far side, past the foe patrol.
       { type: 'signpost', deg: 260 },
       // Piggy bank (§109): far-side stretch before the wrap decor.
-      { type: 'piggy-bank', deg: 315 },
+      { type: 'piggy-bank', deg: 315, variant: 'yellow' },
     ],
     front: [
       { type: 'pencil-lamp', deg: 70.7 },

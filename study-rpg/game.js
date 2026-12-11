@@ -3878,6 +3878,9 @@ class Game extends Phaser.Scene {
     this.load.image('button-rock', A + 'button-rock3.png');
     // §114: flat-base vending redraw (old capsule protruded below base).
     this.load.image('vending-machine', A + 'vending-machine2.png');
+    // §115: piggy-bank colour variants (pink is 'piggy-bank' above).
+    ['blue', 'yellow', 'ribbon'].forEach(v =>
+      this.load.image('piggy-bank-' + v, A + 'piggy-bank-' + v + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
@@ -4629,7 +4632,10 @@ class Game extends Phaser.Scene {
     // container transform as everything else.
     const placeCfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS && PLACEMENTS[planet.id])
       || { back: [], front: [] };
-    const texFor = e => e.type;   // texture key == type name (buildings, clinic, §110 drawer decor)
+    // texture key == type name (buildings, clinic, §110 drawer
+    // decor); §115 piggy variants append the variant (pink = base).
+    const texFor = e => e.type === 'piggy-bank' && e.variant && e.variant !== 'pink'
+      ? 'piggy-bank-' + e.variant : e.type;
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
@@ -4663,7 +4669,10 @@ class Game extends Phaser.Scene {
       (layer === 'front' ? this.frontC : this.worldC).add(spr);
       this.streetObjs.push({ spr, s: th * ACTIVE_R, kind: 'decor', layer, type: e.type,
         id: e.type === 'piggy-bank' ? `piggy-${planet.id}-${e.deg}` : undefined,
-        baseX: spr.x, baseY: spr.y, baseRotation: th });
+        // §115 spin fix: store rotation WRAPPED to [-π, π]. Phaser's
+        // rotation setter normalizes, so an unwrapped base (deg>180)
+        // made the shake tween interpolate ~2π — the pig spun wildly.
+        baseX: spr.x, baseY: spr.y, baseRotation: Phaser.Math.Angle.Wrap(th) });
     };
     (placeCfg.back ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'back'));
     (placeCfg.front ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'front'));
