@@ -498,6 +498,8 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 /* §90 (user order): skill-shop rows match the gear-shop row size —
    every merchant (shop) row is 66px, skill and gear alike. */
 .merchant-list .skill { min-height: 66px; }
+/* §119: decorate inventory section headers (planet decor / sky stickers). */
+.sticker-section { margin: 6px 2px 2px; font-size: 12px; font-weight: 800; color: var(--accent); }
 /* §103 (user screenshot): on a short panel (phone browser chrome)
    the detail card kept its full height and painted OVER the buy
    button, tall decor art spilling past the card's bottom border.

@@ -425,12 +425,30 @@ const DECOR = Object.freeze([
   { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true, price: 200 },
 ]);
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
-// §108 (user order): vending-machine gacha — 50G a pull, sticker to
-// the housing owned counts (duplicates fine, same pool as §101 shop
-// and battle drops). Rarity odds N 60 / R 25 / SR 10 / SSR 4 /
-// SSSR 1 (%), then uniform within the rarity (the cosmetic
-// magic-circle sits in the SR pool with map-desk). Price/odds are
-// Muse-set, user-adjustable.
+// §119 (user order): PLANET decor — the twisted drawer objects are
+// gacha-only now (no pre-placed copies on earth) and decorate the
+// PLANET itself (ground, front/back layer), while DECOR above stays
+// the common SKY stickers (shop §101 + battle drops). id = texture
+// key; img = DOM picture for inventory/gacha panels; sink = base
+// burial when placed on the ground (same values as §112–§114
+// placements). Rarities Muse-set per brief: mushroom N, pot N,
+// rock R, tree SR, lamp SSR.
+const PLANET_DECOR = Object.freeze([
+  { id: 'pin-mushroom', name: 'がびょうキノコ', rarity: 'N', img: 'assets/pin-mushroom2.png', sink: 3 },
+  { id: 'pencil-pot', name: 'えんぴつばち', rarity: 'N', img: 'assets/pencil-pot3.png', sink: 4 },
+  { id: 'button-rock', name: 'ボタンいわ', rarity: 'R', img: 'assets/button-rock3.png', sink: 5 },
+  { id: 'memo-tree', name: 'メモのき', rarity: 'SR', img: 'assets/memo-tree.png', sink: 8 },
+  { id: 'pencil-lamp', name: 'えんぴつとう', rarity: 'SSR', img: 'assets/pencil-lamp3.png', sink: 6 },
+]);
+const PLANET_DECOR_BY_ID = Object.freeze(Object.fromEntries(PLANET_DECOR.map(item => [item.id, item])));
+const knownPlanetDecor = id => typeof id === 'string' && Object.hasOwn(PLANET_DECOR_BY_ID, id);
+// §108 (user order): vending-machine gacha — 50G a pull into the
+// housing owned counts (duplicates fine). §119: the pool is the
+// earth PLANET decor above, NOT the sky stickers. Rarity odds
+// N 60 / R 25 / SR 10 / SSR 4 / SSSR 1 (%), then uniform within
+// the rarity; no SSSR planet item exists yet, so an SSSR roll
+// falls to the SSR pool (effective SSR 5%). Price/odds Muse-set,
+// user-adjustable.
 const GACHA_PRICE = 50;
 const GACHA_ODDS = Object.freeze([['N', .60], ['R', .25], ['SR', .10], ['SSR', .04], ['SSSR', .01]]);
 function rollGacha(rng = Math.random) {
@@ -440,7 +458,8 @@ function rollGacha(rng = Math.random) {
     cumulative += odds;
     if (roll < cumulative) { rarity = rank; break; }
   }
-  const pool = DECOR.filter(item => item.rarity === rarity);
+  let pool = PLANET_DECOR.filter(item => item.rarity === rarity);
+  if (!pool.length) pool = PLANET_DECOR.filter(item => item.rarity === 'SSR');
   return pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
 }
 const GIFT = ['N', 'SR', 'SSSR'];
@@ -468,7 +487,7 @@ const coordinate = value => Number.isSafeInteger(value);
 function housingFrom(value) {
   const state = newHousing();
   state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(homeKey) : [])])];
-  for (const item of DECOR) {
+  for (const item of [...DECOR, ...PLANET_DECOR]) {
     const amount = _count(value?.items?.[item.id]);
     if (amount) state.items[item.id] = amount; // §101: duplicates allowed, cosmetic too
   }
@@ -480,11 +499,17 @@ function housingFrom(value) {
   // JSON); only shape-valid entries survive, angle normalised to
   // [0,360). No viewport clamping ever (user order: a sticker placed
   // at a tablet's sky edge may be off-screen on a phone — fine).
+  // §119: entries carry kind ('sky' sticker / 'planet' decor) and,
+  // for planet decor, layer ('back' behind hero / 'front' occluding).
+  // Old saves have neither — kind derives from the item catalog and
+  // layer defaults to 'back', so they load unchanged.
   if (Array.isArray(value?.stickers)) {
     state.stickers = value.stickers
-      .filter(p => knownDecor(p?.itemId) && typeof p.planet === 'string' &&
+      .filter(p => (knownDecor(p?.itemId) || knownPlanetDecor(p?.itemId)) && typeof p.planet === 'string' &&
         Number.isFinite(p.angleDeg) && Number.isFinite(p.heightAboveSurface))
       .map(p => ({ itemId: p.itemId, planet: p.planet,
+        kind: knownPlanetDecor(p.itemId) ? 'planet' : 'sky',
+        layer: p.layer === 'front' ? 'front' : 'back',
         angleDeg: ((p.angleDeg % 360) + 360) % 360,
         heightAboveSurface: p.heightAboveSurface }));
   }
@@ -1638,7 +1663,9 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
   </button>`;
 }
 
-const decorPicture = item => `<img class="decor-icon" src="assets/icon-decor-${item.id}.png" alt="">`;
+// §119: planet decor pictures are the field sprites themselves
+// (item.img); sky stickers keep their icon-decor-* art.
+const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}.png`}" alt="">`;
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -2011,7 +2038,10 @@ function makePanels() {
     // row sticks one onto the sky at the current position. Rows with
     // nothing available stay visible but disabled.
     stickerInventory(state) {
-      const items = DECOR.filter(item =>
+      // §119: two kinds, two sections — planet decor (gacha, ground,
+      // tap toggles front/back layer) above sky stickers (shop /
+      // battle drops). Same row composition for both.
+      const rows = catalog => catalog.filter(item =>
         (state.housing.items[item.id] ?? 0) > 0 || stickerPlacedCount(state.housing, item.id) > 0)
         .map(item => {
           const placed = stickerPlacedCount(state.housing, item.id);
@@ -2021,9 +2051,15 @@ function makePanels() {
             <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span>${placed ? ` ・ かざり ${placed}こ` : ''}</small><span class="row-price">かざれる ${available}こ</span>
           </button>`;
         }).join('');
+      const planetRows = rows(PLANET_DECOR);
+      const skyRows = rows(DECOR);
+      const sections = [
+        planetRows && `<p class="sticker-section">ほしの かざり</p>${planetRows}`,
+        skyRows && `<p class="sticker-section">そらの シール</p>${skyRows}`,
+      ].filter(Boolean).join('');
       content.innerHTML = `<section class="merchant-panel" aria-label="かざる">
-        <div class="skills shop-list merchant-list sticker-list">${items ||
-          '<p class="caption">シールを もっていないよ。シールショップで かおう！</p>'}</div>
+        <div class="skills shop-list merchant-list sticker-list">${sections ||
+          '<p class="caption">かざりを もっていないよ。シールショップや ガチャで てにいれよう！</p>'}</div>
       </section>`;
     },
     // §59 (user order): the item DETAIL view — name, price, grade
@@ -2130,7 +2166,7 @@ function makePanels() {
       if (view === 'result' && item) {
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
-            <img class="gacha-result-art" src="assets/icon-decor-${item.id}.png" alt="">
+            <img class="gacha-result-art" src="${item.img}" alt="">
           </div>
           <p class="confirm-text gacha-result-text" role="status"><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}を てにいれた！</p>
         </div>`, confirmActions(
@@ -2142,7 +2178,7 @@ function makePanels() {
         <div class="gacha-stage" aria-hidden="true">
           <img class="gacha-machine" src="assets/vending-machine2.png" alt="">
         </div>
-        <p class="confirm-text gacha-result-text">シールの カプセルガチャ</p>
+        <p class="confirm-text gacha-result-text">ほしの かざりガチャ</p>
       </div>`, confirmActions(
         button(`${GACHA_PRICE}Gで まわす`, 'gacha-pull', { primary: true, disabled: poor }),
         button('やめる', 'close-shop')));
@@ -3514,15 +3550,24 @@ function closeDecorate() {
   enterWorld();
 }
 function placeSticker(id) {
-  if (!knownDecor(id) || !stickerAvailable(state.housing, id)) return;
-  // Attaches immediately to the sky at the CURRENT position: the
-  // player's own angle, centre 340 world units above the surface
-  // (clear above the hero's head, inside the portrait sky).
-  state.housing.stickers.push({
-    itemId: id, planet: state.planet,
-    angleDeg: (((state.s / ACTIVE_R) * 180 / Math.PI) % 360 + 360) % 360,
-    heightAboveSurface: 340,
-  });
+  if ((!knownDecor(id) && !knownPlanetDecor(id)) || !stickerAvailable(state.housing, id)) return;
+  const angleDeg = (((state.s / ACTIVE_R) * 180 / Math.PI) % 360 + 360) % 360;
+  if (knownPlanetDecor(id)) {
+    // §119: planet decor attaches on the GROUND at the player's
+    // angle, base buried by its sink, back layer (tap toggles).
+    state.housing.stickers.push({
+      itemId: id, planet: state.planet, kind: 'planet', layer: 'back',
+      angleDeg, heightAboveSurface: -PLANET_DECOR_BY_ID[id].sink,
+    });
+  } else {
+    // Attaches immediately to the sky at the CURRENT position: the
+    // player's own angle, centre 340 world units above the surface
+    // (clear above the hero's head, inside the portrait sky).
+    state.housing.stickers.push({
+      itemId: id, planet: state.planet, kind: 'sky', layer: 'back',
+      angleDeg, heightAboveSurface: 340,
+    });
+  }
   persist();
   bridge.world.refreshStickers();
   ui.stickerInventory(state);
@@ -3536,6 +3581,16 @@ function unplaceSticker(index) {
   persist();
   bridge.world.refreshStickers();
   ui.stickerInventory(state);
+}
+// §119 (user order): tap (not drag) on placed planet decor toggles
+// front/back layer; saved per item, brief flash/pop feedback.
+function toggleStickerLayer(index) {
+  const p = state.housing.stickers[index];
+  if (!p || p.kind !== 'planet') return;
+  p.layer = p.layer === 'front' ? 'back' : 'front';
+  persist();
+  bridge.world.refreshStickers();
+  bridge.world.stickerLayerFeedback(index);
 }
 
 function setCosmetic(id) {
@@ -3681,7 +3736,11 @@ window.addEventListener('pointermove', event => {
 });
 for (const type of ['pointerup', 'pointercancel']) {
   window.addEventListener(type, event => {
-    if (phase === 'decorate' && event.isPrimary && bridge.world.stickerDragEnd()) persist();
+    if (phase === 'decorate' && event.isPrimary) {
+      const ended = bridge.world.stickerDragEnd();
+      if (ended?.tapped != null) toggleStickerLayer(ended.tapped);
+      else if (ended) persist();
+    }
   });
 }
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -3879,7 +3938,7 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
+    ['disc-drawer', 'disc-mint', 'disc-earth', 'cloud', 'cloud-far',
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      // §112: twisted drawer decor (memo tree) — replaces §110
      // plain decor. §113 small decor loads explicitly below.
@@ -3943,6 +4002,10 @@ class Game extends Phaser.Scene {
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
     this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
+    // §119: tape road lying flat on the ground (washi strip texture
+    // 1280x112 repeated along the arc + curled end cap 119x147).
+    this.load.image('tape-road', A + 'tape-road.png');
+    this.load.image('tape-curl', A + 'tape-curl.png');
   }
 
   create() {
@@ -4155,7 +4218,6 @@ class Game extends Phaser.Scene {
     };
     this.cloudsFar = build('cloud-far', [[0.15, 1640], [0.7, 1675], [1.25, 1610], [1.8, 1655]], -6);
     this.clouds = build('cloud', [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
-    this.nextDisc = this.add.image(AX + 430, 128, 'next-mint').setDepth(-4).setAlpha(0).setTint(0x93a3b8);
   }
   updateSky(t) {
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
@@ -4176,23 +4238,6 @@ class Game extends Phaser.Scene {
     };
     place(this.cloudsFar, SKY_FAR_F);
     place(this.clouds, SKY_NEAR_F);
-    // Destination silhouette (§25, user order): visible ONLY while
-    // the tape/travel target is the player's ACTIVE nearest target
-    // (the interaction bubble is showing travel). Proximity alone is
-    // NOT enough — it used to hang in the sky like a grey moon
-    // whenever the player was merely within 700 units of the tape.
-    if (this.nextDisc) {
-      const tgt = state.map === 'street' ? bridge.target() : null;
-      let targetA = 0;
-      if (tgt && tgt.kind === 'tape') {
-        targetA = 0.5;
-        const d = wrapDelta(tgt.s, state.s); // shortest way around the circle
-        this.nextDisc.setPosition(
-          Phaser.Math.Clamp(AX + d * 0.5, 130, VIEW_W - 130), 128 + 8 * Math.sin(t / 900));
-      }
-      this.nextDisc.setAlpha(this.nextDisc.alpha + (targetA - this.nextDisc.alpha) * 0.06);
-      if (this.nextDisc.alpha < 0.01 && targetA === 0) this.nextDisc.setAlpha(0);
-    }
   }
 
   makeParticles() {
@@ -4614,7 +4659,6 @@ class Game extends Phaser.Scene {
     // Destroy the previous planet's entity sprites (terrain rebuilt).
     if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
     this.buildTerrain(planet);
-    if (this.nextDisc) this.nextDisc.setTexture(planet.nextDisc);
     this.streetObjs = [];
     const addObj = (spr, s, kind, extra = {}) => {
       // Placed ONCE in world-container space: radius surfR() (the
@@ -4640,8 +4684,49 @@ class Game extends Phaser.Scene {
     // the shops' merchant panels (§47) — both targets are derived
     // from placements.js, see clinicTargets / shopTargets.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
-      const spr = this.add.image(0, 0, 'tape').setOrigin(0.5, 1);
-      addObj(spr, t.s, 'tape', { target: t });
+      // §119 (user order): the tape lies FLAT on the ground like a
+      // road — front layer at feet level, running 1280 units each
+      // way (past the screen edge even in landscape), ends curling
+      // up. Arc band mesh (same construction as the terrain ring):
+      // outer edge 14 above the surface, inner edge buried 42 into
+      // the band; texture repeats mirrored every 1280 units so
+      // there are no non-mirrored joins. Interaction unchanged.
+      const HALF = 1280, COLS = 160;
+      const rOut = surfR() + 14, rIn = surfR() - 42;
+      const verts = [], uvs = [], idx = [];
+      let vi = 0;
+      for (let i = 0; i < COLS; i++) {
+        const s0 = t.s - HALF + (i / COLS) * HALF * 2;
+        const s1 = t.s - HALF + ((i + 1) / COLS) * HALF * 2;
+        const rep0 = Math.floor((s0 - (t.s - HALF)) / HALF);
+        const frac0 = ((s0 - (t.s - HALF)) % HALF) / HALF;
+        const frac1 = ((s1 - (t.s - HALF)) % HALF) / HALF;
+        const u0 = rep0 % 2 ? 1 - frac0 : frac0;
+        const u1 = rep0 % 2 ? 1 - frac1 : frac1;
+        const a0 = s0 / ACTIVE_R, a1 = s1 / ACTIVE_R;
+        verts.push(
+          rOut * Math.sin(a0), -rOut * Math.cos(a0), rIn * Math.sin(a0), -rIn * Math.cos(a0),
+          rOut * Math.sin(a1), -rOut * Math.cos(a1), rIn * Math.sin(a1), -rIn * Math.cos(a1));
+        uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
+        idx.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
+        vi += 4;
+      }
+      const mesh = this.add.mesh(0, 0, 'tape-road', null, verts, uvs, idx);
+      mesh.hideCCW = false;
+      this.setMeshCam(mesh);
+      this.tapeMesh = mesh;
+      this.frontC.add(mesh);
+      this.streetObjs.push({ spr: mesh, s: t.s, kind: 'tape', target: t });
+      // Curled-up end caps (right end as drawn, left end flipped).
+      for (const dir of [1, -1]) {
+        const endS = t.s + dir * HALF;
+        const th = endS / ACTIVE_R, r = surfR() - 42;
+        const cap = this.add.image(r * Math.sin(th), -r * Math.cos(th), 'tape-curl')
+          .setOrigin(dir > 0 ? 0.15 : 0.85, 1).setRotation(th);
+        if (dir < 0) cap.setFlipX(true);
+        this.frontC.add(cap);
+        this.streetObjs.push({ spr: cap, s: endS, kind: 'tape-curl' });
+      }
     });
     // Object placement (§41, user order): ALL placement is read from
     // the data file placements.js (the PLACEMENTS global, loaded
@@ -4740,8 +4825,15 @@ class Game extends Phaser.Scene {
     this.stickerObjs = [];
     (state.housing.stickers ?? []).forEach((p, index) => {
       if (p.planet !== state.planet) return;
-      const spr = this.add.image(0, 0, 'decor-' + p.itemId).setOrigin(0.5, 0.5);
-      this.stickerC.add(spr);
+      // §119: planet decor lives in the field layers (back = worldC
+      // depth 1 behind hero 10, front = frontC depth 15 occluding),
+      // ground-anchored origin (0.5,1) like placed objects; sky
+      // stickers stay centre-anchored in stickerC (depth 0).
+      const planetKind = p.kind === 'planet';
+      const spr = planetKind
+        ? this.add.image(0, 0, p.itemId).setOrigin(0.5, 1)
+        : this.add.image(0, 0, 'decor-' + p.itemId).setOrigin(0.5, 0.5);
+      (planetKind ? (p.layer === 'front' ? this.frontC : this.worldC) : this.stickerC).add(spr);
       const cross = this.add.image(0, 0, 'icon-drag-cross').setOrigin(0.5, 0.5)
         .setScale(0.5).setVisible(!!this.decorateMode);
       this.stickerDragC.add(cross);
@@ -4760,10 +4852,15 @@ class Game extends Phaser.Scene {
     const th = p.angleDeg * Math.PI / 180, r = surfR() + p.heightAboveSurface;
     const x = r * Math.sin(th), y = -r * Math.cos(th);
     o.spr.setPosition(x, y).setRotation(th);
-    o.cross.setPosition(x, y).setRotation(th);
+    // §119: centre in container space (planet decor origin is the
+    // base, so its centre sits h/2 radially out from the anchor).
+    const centreLift = p.kind === 'planet' ? o.spr.height / 2 : 0;
+    const cr = r + centreLift;
+    o.cx = cr * Math.sin(th); o.cy = -cr * Math.cos(th);
+    o.cross.setPosition(o.cx, o.cy).setRotation(th);
     // §118: remove button rides the sticker's top-right corner
-    // (local +w/2,-h/2 rotated into container space).
-    const lx = o.spr.width / 2, ly = -o.spr.height / 2;
+    // (local +w/2, top edge, rotated into container space).
+    const lx = o.spr.width / 2, ly = p.kind === 'planet' ? -o.spr.height : -o.spr.height / 2;
     const c = Math.cos(th), s = Math.sin(th);
     o.remove.setPosition(x + lx * c - ly * s, y + lx * s + ly * c).setRotation(th);
   }
@@ -5077,7 +5174,7 @@ class Game extends Phaser.Scene {
       if (ts === undefined) return null;
       const p = this.polar(ts, this.rAt(ts));
       let h = 150;
-      if (target.kind === 'tape') h = 558;
+      if (target.kind === 'tape') h = 170; // §119: flat road, bubble above hero head
       else {
         const ro = this.residentObjs?.get(target.id);
         if (ro) h = ro.spr.height;
@@ -5211,12 +5308,16 @@ class Game extends Phaser.Scene {
     // grabbable on a phone.
     for (let i = this.stickerObjs.length - 1; i >= 0; i--) {
       const o = this.stickerObjs[i];
-      const dx = local.x - o.spr.x, dy = local.y - o.spr.y;
+      const dx = local.x - o.cx, dy = local.y - o.cy;
       const th = o.spr.rotation, c = Math.cos(-th), s = Math.sin(-th);
       const lx = dx * c - dy * s, ly = dx * s + dy * c;
       if (Math.abs(lx) <= Math.max(o.spr.width, 76) / 2 &&
           Math.abs(ly) <= Math.max(o.spr.height, 76) / 2) {
-        this.stickerDrag = { obj: o, offX: local.x - o.spr.x, offY: local.y - o.spr.y };
+        // §119: remember the press point — a release within a few
+        // client px is a TAP (planet decor: layer toggle), anything
+        // further is a drag.
+        this.stickerDrag = { obj: o, offX: local.x - o.cx, offY: local.y - o.cy,
+          startClientX: clientX, startClientY: clientY, movedClient: 0 };
         return true;
       }
     }
@@ -5224,19 +5325,40 @@ class Game extends Phaser.Scene {
   }
   w_stickerDragMove(clientX, clientY) {
     if (!this.stickerDrag) return false;
+    this.stickerDrag.movedClient = Math.max(this.stickerDrag.movedClient,
+      Math.hypot(clientX - this.stickerDrag.startClientX, clientY - this.stickerDrag.startClientY));
     const local = this.stickerLocal(clientX, clientY);
     const x = local.x - this.stickerDrag.offX, y = local.y - this.stickerDrag.offY;
     const p = state.housing.stickers[this.stickerDrag.obj.index];
     // World-space, UNCLAMPED (user order): any angle, any height.
+    // Dragging tracks the CENTRE; planet decor height is its base.
     p.angleDeg = ((Math.atan2(x, -y) * 180 / Math.PI) % 360 + 360) % 360;
-    p.heightAboveSurface = Math.hypot(x, y) - surfR();
+    p.heightAboveSurface = Math.hypot(x, y) - surfR() -
+      (p.kind === 'planet' ? this.stickerDrag.obj.spr.height / 2 : 0);
     this.placeStickerObj(this.stickerDrag.obj);
     return true;
   }
+  // Returns false (no drag), true (drag ended), or { tapped: index }
+  // for a tap on planet decor — caller toggles its layer.
   w_stickerDragEnd() {
-    const was = !!this.stickerDrag;
+    if (!this.stickerDrag) return false;
+    const { obj, movedClient } = this.stickerDrag;
     this.stickerDrag = null;
-    return was;
+    const p = state.housing.stickers[obj.index];
+    if (movedClient <= 8 && p?.kind === 'planet') return { tapped: obj.index };
+    return true;
+  }
+  // §119: brief visual feedback for the layer toggle — the decor
+  // flashes and pops scale once (front = full pop, back = dip).
+  w_stickerLayerFeedback(index) {
+    const o = this.stickerObjs.find(ob => ob.index === index);
+    if (!o) return;
+    const front = state.housing.stickers[index]?.layer === 'front';
+    o.spr.setAlpha(0.35);
+    this.tweens.add({ targets: o.spr, alpha: 1, duration: 260, ease: 'Quad.easeOut' });
+    this.tweens.add({ targets: o.spr, scaleX: front ? 1.18 : 0.86, scaleY: front ? 1.18 : 0.86,
+      duration: 130, yoyo: true, ease: 'Quad.easeOut',
+      onComplete: () => o.spr.setScale(1) });
   }
   w_showDecoration(area) {
     this.decorationArea = area;
@@ -5286,6 +5408,7 @@ class Game extends Phaser.Scene {
     // view distance (§34): keep it matched to the game size on resize.
     if (this.ringMesh) this.setMeshCam(this.ringMesh);
     if (this.frontRing) this.setMeshCam(this.frontRing);
+    if (this.tapeMesh) this.setMeshCam(this.tapeMesh);
     if (cam.x !== 0 || cam.y !== 0 || cam.width !== gw || cam.height !== gh) cam.setViewport(0, 0, gw, gh);
     cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
     if (this.paperTiles) this.layoutPaper();

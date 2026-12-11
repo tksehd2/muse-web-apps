@@ -73,7 +73,6 @@ const PLACEMENTS = {
     back: [
       // Piggy bank (§109): quiet stretch before the first decor.
       { type: 'piggy-bank', deg: 20, variant: 'pink' },
-      { type: 'pin-mushroom',  deg: 39.6 },
       // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
       // (s=1584) and clear of the tape tower (s=1680): no visual or
       // trigger-range overlap with either.
@@ -86,7 +85,6 @@ const PLACEMENTS = {
       // Piggy bank (§109): past the foe patrol (ends 106°), clear
       // of the 152.8° decor.
       { type: 'piggy-bank', deg: 130, variant: 'blue' },
-      { type: 'memo-tree',  deg: 152.8 },
       // Signpost (§107): approach to the shop cluster.
       { type: 'signpost', deg: 170 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
@@ -114,22 +112,16 @@ const PLACEMENTS = {
       { type: 'vending-machine', deg: 249.6 },
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
-      { type: 'pencil-lamp',  deg: 271.7 },
       // Field foe (§48): stapler (소가), patrols 294–306°.
       { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
       // Signpost (§107): quiet back side of the planet.
       { type: 'signpost', deg: 340 },
     ],
-    front: [
-      // §113 lap-tour fix: rock was 160° (crowding memo-tree/
-      // signpost), and the 340°→20° stretch was empty; rock fills
-      // the wrap stretch. §114: pot moved next to the shop cluster
-      // (user order) — front layer just before weapon-a (starts
-      // ≈178.2°), clear of the 170° signpost.
-      { type: 'button-rock', deg: 2 },
-      { type: 'pencil-pot', deg: 175.5 },
-      { type: 'pin-mushroom', deg: 319.8 },
-    ],
+    // §119 (user order): NO pre-placed twist decor on earth — the
+    // memo-tree/button-rock/pencil-pot/pin-mushroom/pencil-lamp set
+    // is gacha-only now; the player places it via decorate mode
+    // (front/back layer toggle). North keeps its placements for now.
+    front: [],
   },
   'north-bank': {
     back: [
