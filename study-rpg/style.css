@@ -576,16 +576,21 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 /* title layer + character creation */
 #title-layer {
   position: absolute; inset: 0; z-index: 5; overflow: hidden;
-  background: var(--paper); color: var(--text);
+  /* §147 (user): title background is the graph-paper sheet itself. */
+  background: var(--paper) url('assets/paper-bg-crumpled.webp') center / cover no-repeat;
+  color: var(--text);
   padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
 #title-layer[hidden] { display: none !important; }
 #title-content { height: 100%; display: grid; }
 .title-screen { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-items: center; justify-items: center; }
 .title-heading { padding-block: clamp(3px, 5dvh, 52px) 3px; text-align: center; }
-.title-heading h1 { font-size: clamp(23px, 7vmin, 56px); line-height: 1.15; letter-spacing: .03em; color: var(--text); text-shadow: 0 3px var(--cream); }
+/* §149 title logo: image-model doodle lettering. */
+.title-logo { width: min(88vw, 520px); height: auto; display: block; }
 .title-town { font-size: clamp(11px, 2.5vmin, 17px); color: var(--accent); letter-spacing: .14em; font-weight: 700; }
 .title-avatar { width: min(72vw, 430px); height: auto; }
+/* §147 entry iris: black annulus, transparent hole on the hero. */
+#entry-iris { position: absolute; inset: 0; z-index: 7; pointer-events: none; }
 .title-actions { width: min(100%, 380px); text-align: center; padding-bottom: clamp(0px, 5dvh, 48px); }
 .title-actions .action { width: 100%; padding: 8px; min-height: 44px; font-size: clamp(14px, 4vmin, 21px); }
 .title-status { min-height: 16px; font-size: 12px; text-align: center; color: var(--gold); }

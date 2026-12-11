@@ -166,7 +166,9 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
   return { subject, prompt: '計算しよう', question, headline: question, answer, options, explanation };
 }
 
-const spawn = Object.freeze({ map: 'street', x: 10, y: 8, facing: 'up' });
+// §147 (user): new character spawns opposite the boss — boss/tape at
+// 78.8°, antipode 258.8° (x=51 -> s=(51+6.5)*96=5520 on ichichome).
+const spawn = Object.freeze({ map: 'street', x: 51, y: 8, facing: 'up' });
 
 function freshSave(subject = null, identity = {}) {
   const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
@@ -918,7 +920,7 @@ const PLANET_ICHICHOME = {
   // coordinates over the FULL circumference — the old layout squeezed the
   // top-view street map's coordinates into s∈[24,2496] (38% of the circle),
   // crowded and overlapping, with the back side empty. Fixed points the
-  // design respects: spawn s=1584, tape s=1680 (zone kept clear of
+  // design respects: spawn s=5520 (§147 antipode of boss), tape s=1680 (zone kept clear of
   // props), dressing signposts s=1704/336, lot signposts at s=1435/2299.
   // Rhythm: plaza cluster near spawn, then alternating
   // trees (variants alternate), lamps at long intervals, and quiet
@@ -1519,46 +1521,108 @@ function titleRandom() {
 }
 
 function animateTitleHero(canvas, state) {
+  // §148 (user order): BOTH protagonists on the title — the selected
+  // one (with equipped weapon/hat) and the other beside it. No shadow.
   const appearance = APPEARANCES.includes(state.appearance) ? state.appearance : 'pencil';
-  const geo = RIG_GEOMETRY[appearance];
-  const imgs = {};
-  for (const name of ['body', 'handL', 'handR', 'footL', 'footR']) {
-    const img = new Image();
-    img.src = `assets/title-part-${appearance}-${name}.png`;
-    imgs[name] = img;
-  }
-  if (appearance === 'eraser') { // §24: left-facing body, MONO print intact
-    const l = new Image();
-    l.src = 'assets/title-part-eraser-bodyL.png';
-    imgs.bodyL = l;
-  }
+  const companion = appearance === 'pencil' ? 'eraser' : 'pencil';
+  const loadParts = who => {
+    const imgs = {};
+    for (const name of ['body', 'handL', 'handR', 'footL', 'footR']) {
+      const img = new Image();
+      img.src = `assets/title-part-${who}-${name}.png`;
+      imgs[name] = img;
+    }
+    if (who === 'eraser') { // §24: left-facing body, MONO print intact
+      const l = new Image();
+      l.src = 'assets/title-part-eraser-bodyL.png';
+      imgs.bodyL = l;
+    }
+    return imgs;
+  };
+  const heroes = {
+    [appearance]: { geo: RIG_GEOMETRY[appearance], imgs: loadParts(appearance) },
+    [companion]: { geo: RIG_GEOMETRY[companion], imgs: loadParts(companion) },
+  };
   const g = canvas.getContext('2d');
-  const logicalWidth = canvas.width, logicalHeight = canvas.height;
+  // §147 quality fix: logical space 144x96, backing store 8x.
+  const SS = 8, logicalWidth = 144, logicalHeight = 96;
+  canvas.width = logicalWidth * SS; canvas.height = logicalHeight * SS;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const foot = 64;              // foot line in the 144x72 logical canvas
+  const foot = 84;              // foot line in the 144x96 logical canvas
   const sc = 52 / 850;          // crop units -> preview px (hero ~52px tall)
-  let handle, last, target = 72, x = 72, direction = 1, changed = 0, idleUntil = 0, walkDist = 0;
-
-  function drawPart(name, dxPx, dyPx, rot) {
-    // §24: the eraser body walking left uses the pre-rendered
-    // left-facing variant (MONO print unmirrored) — drawn unflipped;
-    // its lean rotation is the mirror of the flipped draw, rot * 1.
-    const useL = name === 'body' && appearance === 'eraser' && direction < 0;
-    const img = useL ? imgs.bodyL : imgs[name];
-    if (!img || !img.complete || !img.naturalWidth) return;
-    const p = geo.parts[name];
-    const w = img.naturalWidth * sc, h = img.naturalHeight * sc;
-    const cx = x + (p.dx + dxPx) * sc * direction;
-    const cy = name === 'body'
-      ? foot + (p.dyBottom + dyPx) * sc - h
-      : foot + (p.dyCenter + dyPx) * sc - h / 2;
-    g.save();
-    g.translate(Math.round(cx), Math.round(cy + h / 2));
-    g.scale(useL ? 1 : direction, 1);
-    g.rotate(rot * (useL ? 1 : direction));
-    g.drawImage(img, -w / 2, -h / 2, w, h);
-    g.restore();
+  // §147: equipped weapon/hat from the save ride the selected hero.
+  const K = 0.291;
+  const equipImgs = {};
+  for (const slot of ['weapon', 'head']) {
+    const id = state.equipped?.[slot];
+    if (id && GEAR_BY_ID[id]) {
+      const img = new Image();
+      img.src = `assets/equip-${id}${gearArtVer(id)}.png`;
+      equipImgs[slot] = img;
+    }
   }
+  let handle, last, target = 50, x = 50, direction = 1, changed = 0, idleUntil = 0, walkDist = 0;
+  const companionX = 100;
+
+  function drawHero(who, hx, dir, pose, equipped) {
+    const { geo, imgs } = heroes[who];
+    const drawPart = (name, dxPx, dyPx, rot) => {
+      const useL = name === 'body' && who === 'eraser' && dir < 0;
+      const img = useL ? imgs.bodyL : imgs[name];
+      if (!img || !img.complete || !img.naturalWidth) return;
+      const p = geo.parts[name];
+      const w = img.naturalWidth * sc, h = img.naturalHeight * sc;
+      const cx = hx + (p.dx + dxPx) * sc * dir;
+      const cy = name === 'body'
+        ? foot + (p.dyBottom + dyPx) * sc - h
+        : foot + (p.dyCenter + dyPx) * sc - h / 2;
+      g.save();
+      g.translate(Math.round(cx), Math.round(cy + h / 2));
+      g.scale(useL ? 1 : dir, 1);
+      g.rotate(rot * (useL ? 1 : dir));
+      g.drawImage(img, -w / 2, -h / 2, w, h);
+      g.restore();
+    };
+    // In-game layer order: feet/body < hat < weapon < hands (§83).
+    drawPart('footL', ...pose.footL);
+    drawPart('footR', ...pose.footR);
+    drawPart('body', ...pose.body);
+    if (equipped) {
+      const hat = equipImgs.head;
+      if (hat?.complete && hat.naturalWidth && imgs.body.naturalWidth) {
+        const bp = geo.parts.body;
+        const bodyTop = foot + (bp.dyBottom + pose.body[1]) * sc - imgs.body.naturalHeight * sc;
+        const seatY = bodyTop + (who === 'pencil' ? 8 : 5);
+        const w = hat.naturalWidth * K, h = hat.naturalHeight * K;
+        g.save();
+        g.translate(hx + pose.body[0] * sc * dir, seatY);
+        g.scale(dir, 1); g.rotate(pose.body[2] * dir);
+        g.drawImage(hat, -w / 2, -h * (96 / 110), w, h);
+        g.restore();
+      }
+      const weapon = equipImgs.weapon;
+      if (weapon?.complete && weapon.naturalWidth) {
+        const hp = geo.parts.handR;
+        const cx = hx + (hp.dx + pose.handR[0]) * sc * dir;
+        const cy = foot + (hp.dyCenter + pose.handR[1]) * sc;
+        const o = EQUIP_ORIGIN[state.equipped.weapon] ?? [0.5, 0.88];
+        const w = weapon.naturalWidth * K, h = weapon.naturalHeight * K;
+        g.save();
+        g.translate(cx, cy);
+        g.scale(dir, 1); g.rotate(pose.handR[2] * dir);
+        g.drawImage(weapon, -w * o[0], -h * o[1], w, h);
+        g.restore();
+      }
+    }
+    drawPart('handL', ...pose.handL);
+    drawPart('handR', ...pose.handR);
+  }
+
+  const idlePose = b => ({
+    footL: [0, 0, 0], footR: [0, 0, 0],
+    handL: [0, 3 * b, .09 * b], handR: [0, -3 * b, -.09 * b],
+    body: [0, 3.5 * b, .01 * b],
+  });
 
   function tick(now) {
     if (!last) { last = now; changed = now; idleUntil = now + 1100 + titleRandom() * 1700; }
@@ -1566,9 +1630,9 @@ function animateTitleHero(canvas, state) {
     last = now;
     if (!reduced && x === target && now >= idleUntil) {
       direction = titleRandom() < .5 ? -1 : 1;
-      if (x < 48) direction = 1;
-      if (x > 96) direction = -1;
-      target = Math.max(37, Math.min(107, x + direction * (15 + titleRandom() * 14)));
+      if (x < 42) direction = 1;
+      if (x > 58) direction = -1;
+      target = Math.max(34, Math.min(66, x + direction * (10 + titleRandom() * 10)));
       changed = now;
       idleUntil = now + 1900 + titleRandom() * 2100;
     }
@@ -1579,30 +1643,32 @@ function animateTitleHero(canvas, state) {
       walkDist += stepPx;
     }
     const t = now / 1000;
-    const ph = walkDist / 34 * Math.PI; // reuse the in-game walk phase relation
+    const ph = walkDist / 34 * Math.PI;
+    g.setTransform(SS, 0, 0, SS, 0, 0);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.clearRect(0, 0, logicalWidth, logicalHeight);
-    g.fillStyle = 'rgba(91, 70, 50, 0.20)'; g.beginPath(); g.ellipse(72, foot + 1, 56, 5, 0, 0, Math.PI * 2); g.fill();
+    let pose;
     if (moving && !reduced) {
-      drawPart('footL', 15 * Math.sin(ph), -10 * Math.max(0, Math.sin(ph)), 0);
-      drawPart('footR', 15 * Math.sin(ph + Math.PI), -10 * Math.max(0, Math.sin(ph + Math.PI)), 0);
-      drawPart('handL', -11 * Math.sin(ph), 2.5 * Math.sin(2 * ph), .12 * Math.sin(ph));
-      drawPart('handR', 11 * Math.sin(ph), 2.5 * Math.sin(2 * ph + Math.PI), -.12 * Math.sin(ph));
-      drawPart('body', 0, -4 * Math.abs(Math.sin(ph)), .038 * Math.sin(ph));
+      pose = {
+        footL: [15 * Math.sin(ph), -10 * Math.max(0, Math.sin(ph)), 0],
+        footR: [15 * Math.sin(ph + Math.PI), -10 * Math.max(0, Math.sin(ph + Math.PI)), 0],
+        handL: [-11 * Math.sin(ph), 2.5 * Math.sin(2 * ph), .12 * Math.sin(ph)],
+        handR: [11 * Math.sin(ph), 2.5 * Math.sin(2 * ph + Math.PI), -.12 * Math.sin(ph)],
+        body: [0, -4 * Math.abs(Math.sin(ph)), .038 * Math.sin(ph)],
+      };
     } else {
-      const b = reduced ? 0 : Math.sin(t * 1000 / 380);
-      drawPart('footL', 0, 0, 0);
-      drawPart('footR', 0, 0, 0);
-      drawPart('handL', 0, 3 * b, .09 * b);
-      drawPart('handR', 0, -3 * b, -.09 * b);
-      drawPart('body', 0, 3.5 * b, .01 * b);
+      pose = idlePose(reduced ? 0 : Math.sin(t * 1000 / 380));
     }
+    drawHero(appearance, x, direction, pose, true);
+    // companion beside, facing the selected hero, idle breathing
+    drawHero(companion, companionX, -1, idlePose(reduced ? 0 : Math.sin(t * 1000 / 380 + 1.7)), false);
     handle = requestAnimationFrame(tick);
   }
   handle = requestAnimationFrame(tick);
   return {
     point() {
       const { left, top, width, height } = canvas.getBoundingClientRect();
-      return { x: left + x * width / logicalWidth, y: top + (foot - 26) * height / logicalHeight };
+      return { x: left + x * width / logicalWidth, y: top + (foot - 30) * height / logicalHeight };
     },
     stop: () => cancelAnimationFrame(handle),
   };
@@ -1871,8 +1937,8 @@ function makePanels() {
       titleLayer.classList.remove('title-opening');
       const started = !!state.starterSubject;
       titleContent.innerHTML = `<div class="title-screen">
-        <div class="title-heading"><span class="title-town">豊洲一丁目</span><h1>豊洲クイズ探検</h1></div>
-        <canvas class="title-avatar" aria-label="キャラクター" width="144" height="72"></canvas>
+        <div class="title-heading"><h1 class="game-title"><img class="title-logo" src="assets/title-logo.png" alt="えんぴつくんと けしごむちゃんの 大冒険"></h1></div>
+        <canvas class="title-avatar" aria-label="キャラクター" width="1152" height="768"></canvas>
         <div class="title-actions">
           ${button(started ? `${state.name}の ぼうけんを はじめる` : 'キャラクターを つくる',
             started ? 'start-adventure' : 'new-character', { primary: true })}
@@ -1907,33 +1973,52 @@ function makePanels() {
       if (status) status.textContent = text;
     },
     async revealAdventure(point) {
-      const box = titleLayer.getBoundingClientRect();
+      // §147 (user): entering the game is an iris OUT then iris IN,
+      // focused on the character — the visible circle shrinks onto
+      // the title hero, then expands from the in-game hero. Same for
+      // continue and right after character creation (both funnel here).
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!reduced) {
-        const avatar = titleContent.querySelector('.title-avatar');
-        if (avatar && preview) {
-          const from = preview.point();
-          avatar.style.transform = `translate(${point.x - from.x}px, ${point.y - from.y}px) scale(.54)`;
+        let iris = game.querySelector('#entry-iris');
+        if (!iris) {
+          iris = document.createElement('div');
+          iris.id = 'entry-iris'; iris.setAttribute('aria-hidden', 'true');
+          game.appendChild(iris);
         }
-        const x = point.x - box.left, y = point.y - box.top;
-        titleLayer.style.setProperty('--iris-x', `${x}px`);
-        titleLayer.style.setProperty('--iris-y', `${y}px`);
-        titleLayer.style.setProperty('--iris-r', '0px');
-        titleLayer.classList.add('title-opening');
-        await new Promise(resolve => setTimeout(resolve, 145));
-        const radius = Math.hypot(Math.max(x, box.width - x), Math.max(y, box.height - y)) + 12;
-        await new Promise(resolve => {
+        const box = game.getBoundingClientRect();
+        const animateHole = (cx, cy, from, to, ms, phaseName) => new Promise(resolve => {
+          iris.dataset.phase = phaseName;
+          iris.dataset.cx = Math.round(cx); iris.dataset.cy = Math.round(cy); iris.dataset.r = Math.round(from);
           let start;
-          function grow(now) {
+          const step = now => {
             start ??= now;
-            const t = Math.min(1, (now - start) / 570);
-            const progress = 1 - (1 - t) ** 2;
-            titleLayer.style.setProperty('--iris-r', `${Math.round(radius * progress)}px`);
-            if (t < 1) requestAnimationFrame(grow);
-            else resolve();
-          }
-          requestAnimationFrame(grow);
+            const t = Math.min(1, (now - start) / ms);
+            const e = phaseName === 'out' ? t * t : 1 - (1 - t) ** 2;
+            const r = from + (to - from) * e;
+            iris.dataset.r = Math.round(r);
+            iris.style.background =
+              `radial-gradient(circle ${Math.max(0, r)}px at ${cx}px ${cy}px, transparent ${Math.max(0, r)}px, #000 ${Math.max(0, r) + 1}px)`;
+            if (t < 1) requestAnimationFrame(step); else resolve();
+          };
+          requestAnimationFrame(step);
         });
+        const from = preview ? preview.point()
+          : { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        const fx = from.x - box.left, fy = from.y - box.top;
+        const maxR = Math.hypot(Math.max(fx, box.width - fx), Math.max(fy, box.height - fy)) + 12;
+        iris.hidden = false;
+        await animateHole(fx, fy, maxR, 0, 550, 'out');
+        preview?.stop(); preview = null;
+        titleLayer.hidden = true;
+        titleLayer.classList.remove('title-opening');
+        titleContent.replaceChildren();
+        await new Promise(resolve => setTimeout(resolve, 90));
+        const px = point.x - box.left, py = point.y - box.top;
+        const maxR2 = Math.hypot(Math.max(px, box.width - px), Math.max(py, box.height - py)) + 12;
+        await animateHole(px, py, 0, maxR2, 650, 'in');
+        iris.hidden = true;
+        iris.dataset.phase = 'done';
+        return;
       }
       preview?.stop();
       preview = null;

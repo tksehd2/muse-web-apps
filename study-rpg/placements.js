@@ -62,7 +62,7 @@
 //            and forth inside deg ± range.
 //
 // FIXED POINTS the layout respects (do not cover them):
-//   ichichome: spawn s=1584 (≈74.3°), tape tower s=1680 (≈78.8°)
+//   ichichome: spawn s=5520 (≈258.8°, §147 antipode of the boss), tape tower s=1680 (≈78.8°)
 //   north-bank: tape tower / arrival s=240 (≈16.9°)
 //   (§43 radius change made the older degree figures stale; the
 //   s values are the authoritative ones — deg = s / R in radians.)
@@ -73,8 +73,8 @@ const PLACEMENTS = {
     back: [
       // Piggy bank (§109): quiet stretch before the first decor.
       { type: 'piggy-bank', deg: 20, variant: 'pink' },
-      // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
-      // (s=1584) and clear of the tape tower (s=1680): no visual or
+      // Recovery clinic (§46): s≈1322, clear of the tape tower
+      // (s=1680): no visual or
       // trigger-range overlap with either.
       { type: 'clinic', deg: 62 },
       // §136 distribution: stapler (소/grass) patrols 92–104°.
@@ -120,9 +120,10 @@ const PLACEMENTS = {
       { type: 'signpost', deg: 260 },
       // §136 distribution: triangle (중/water) patrols 285–295°.
       { type: 'foe', foe: 'triangle', deg: 290, range: 5 },
-      // §136 distribution: stapler (소/grass) patrols 261–271°
-      // (clear of the 260° signpost and the shop cluster).
-      { type: 'foe', foe: 'stapler', deg: 266, range: 5 },
+      // §136 distribution: stapler (소/grass) patrols 269–279°
+      // (§147: shifted from 266 so the new spawn at the boss
+      // antipode 258.8° does not start inside its trigger range).
+      { type: 'foe', foe: 'stapler', deg: 274, range: 5 },
       // Signpost (§107): quiet back side of the planet.
       { type: 'signpost', deg: 340 },
       // §136 (user order): 3 of each element foe on earth, evenly
