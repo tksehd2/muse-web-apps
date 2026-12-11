@@ -4720,19 +4720,24 @@ class Game extends Phaser.Scene {
       const th = t.s / ACTIVE_R;
       const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal (straight up at anchor)
       const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
-      // Tail (꼬다리) §127 (user): the SAME tape continuing DOWNWARD
-      // over the front disc face — same width (96) as the vertical
-      // strip, same texture with u continuous with the strip at the
-      // base, physically connected, stuck flat on the FRONT/UPPER
-      // layer over the hero's feet, jagged torn (삐죽삐죽) bottom
-      // edge reaching 90–122 units below the surface — most of the
-      // 132-deep front-disc band (≥30% required). Grid mesh: rows
-      // along the radial direction, columns across the width; only
-      // the bottom row's depth varies per column (torn teeth).
+      // Tail (꼬다리) §127/§128 (user): the SAME tape continuing
+      // DOWNWARD over the front disc face — same width (96) as the
+      // vertical strip, same texture with u continuous with the
+      // strip at the base, physically connected, stuck flat on the
+      // FRONT/UPPER layer, jagged torn (삐죽삐죽) bottom edge
+      // reaching 90–122 units below the surface — most of the
+      // 132-deep front-disc band (≥30% required). §128: the tail
+      // must NOT hide the hero — its top edge starts at d=-6,
+      // BELOW the hero's foot line (feet bottoms sit at d=-2), so
+      // it covers only the front disc below the feet and the hero
+      // stands fully visible on the tape (the back-layer strip
+      // behind the hero carries the tape up to the ground line).
+      // Grid mesh: rows along the radial direction, columns across
+      // the width; only the bottom row's depth varies (torn teeth).
       const HALF_T = 48;
       const teeth = [26, 6, 34, 10, 30, 4, 36, 12, 24];
       const cols = teeth.map((_, i) => -HALF_T + i * (2 * HALF_T / (teeth.length - 1)));
-      const rows = [20, 0, -20, -40, -60, -80]; // radial offset from surfR()
+      const rows = [-6, -26, -46, -66, -84]; // radial offset from surfR(), top below feet
       const tVerts = [], tUvs = [], tIdx = [];
       const pushVert = (w, d) => {
         const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
