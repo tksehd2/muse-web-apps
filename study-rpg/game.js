@@ -1987,7 +1987,7 @@ function makePanels() {
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">デバッグメニュー</h2></div>
         <div class="menu-actions">
-          ${button('おかね +1000', 'debug-gold')}${button('キャラクター初期化', 'debug-reset')}
+          ${button('おかね +1000', 'debug-gold')}${button('ボス撃破記録リセット', 'debug-boss-reset')}${button('キャラクター初期化', 'debug-reset')}
         </div>
       </div>`;
     },
@@ -3269,6 +3269,17 @@ const showDebug = () => {
   setPhase('debug');
   ui.debugMenu();
 };
+// §136 amend (user order): debug — clear the boss-defeated record
+// so the magnet boss respawns at the tape and travel locks again.
+const resetBossRecord = () => {
+  for (const foe of foes) {
+    if (!foe.boss) continue;
+    delete state.defeated[foe.id];
+    foe.hidden = false;
+    foe.s = foe.homeS;
+  }
+  persist();
+};
 const showDebugResetConfirm = () => {
   setPhase('debug-reset');
   ui.debugResetConfirm();
@@ -3692,6 +3703,7 @@ const commands = {
   // §81: キャラクター初期化 opens its in-panel confirm phase.
   debug: {
     'debug-gold': () => { state.gold += 1000; persist(); },
+    'debug-boss-reset': resetBossRecord,
     'debug-reset': showDebugResetConfirm,
     'close-menu': menuBack,
   },
@@ -3995,9 +4007,12 @@ class Game extends Phaser.Scene {
      // plain decor. §113 small decor loads explicitly below.
      'memo-tree',
      'foe-stapler-base', 'foe-stapler-arm',
-     'foe-triangle-base', 'foe-triangle-arm', 'foe-scotch-base', 'foe-scotch-arm',
      'foe-magnet-base', 'foe-magnet-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
+    // §136 amend: triangle/scotch re-keyed (enclosed magenta holes);
+    // renamed files for cache busting, texture keys unchanged.
+    ['foe-triangle-base', 'foe-triangle-arm', 'foe-scotch-base', 'foe-scotch-arm']
+      .forEach(k => this.load.image(k, A + k + '-2.png'));
     // §112: pencil streetlamp, tip buried/not drawn, body cut at
     // ground line, glowing eraser top; renamed for cache busting.
     this.load.image('pencil-lamp', A + 'pencil-lamp3.png');

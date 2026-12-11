@@ -77,8 +77,8 @@ const PLACEMENTS = {
       // (s=1584) and clear of the tape tower (s=1680): no visual or
       // trigger-range overlap with either.
       { type: 'clinic', deg: 62 },
-      // Field foe (§48): stapler (소가), patrols 94–106°.
-      { type: 'foe', foe: 'stapler', deg: 100, range: 6 },
+      // §136 distribution: stapler (소/grass) patrols 92–104°.
+      { type: 'foe', foe: 'stapler', deg: 98, range: 6 },
       // Signpost (§107): just right of the tape (78.8°), clear of
       // the foe patrol's left edge (94°).
       { type: 'signpost', deg: 86 },
@@ -116,12 +116,23 @@ const PLACEMENTS = {
       { type: 'vending-machine', deg: 249.6 },
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
-      // §134: triangle ruler (중/water) patrols 273–283°.
-      { type: 'foe', foe: 'triangle', deg: 278, range: 5 },
-      // Field foe (§48): stapler (소가), patrols 294–306°.
-      { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
+      // §136 distribution: triangle (중/water) patrols 285–295°.
+      { type: 'foe', foe: 'triangle', deg: 290, range: 5 },
+      // §136 distribution: stapler (소/grass) patrols 261–271°
+      // (clear of the 260° signpost and the shop cluster).
+      { type: 'foe', foe: 'stapler', deg: 266, range: 5 },
       // Signpost (§107): quiet back side of the planet.
       { type: 'signpost', deg: 340 },
+      // §136 (user order): 3 of each element foe on earth, evenly
+      // distributed outside the clinic/tape-boss/shop-cluster arcs.
+      // Appended AFTER the existing foe entries so saved foe ids
+      // (incl. the boss's defeated flag) stay stable. Final layout:
+      // scotch 32/150/312, stapler 98/266/334, triangle 124/290/356.
+      { type: 'foe', foe: 'stapler',  deg: 334, range: 5 },
+      { type: 'foe', foe: 'scotch',   deg: 32,  range: 6 },
+      { type: 'foe', foe: 'scotch',   deg: 312, range: 6 },
+      { type: 'foe', foe: 'triangle', deg: 124, range: 5 },
+      { type: 'foe', foe: 'triangle', deg: 356, range: 5 },
     ],
     // §119 (user order): NO pre-placed twist decor on earth — the
     // memo-tree/button-rock/pencil-pot/pin-mushroom/pencil-lamp set
