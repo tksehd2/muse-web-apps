@@ -2536,6 +2536,12 @@ function chooseSkill(id) {
     tint: Number.parseInt(ELEMENTS[SUBJECTS[chosenSkill.subject].element].accent.slice(1), 16) });
 }
 
+// §98 (user feedback): battle panel messages hold long enough to
+// read — the enemy-turn message 1.5s (user-specified; it flashed
+// by in 215ms), the others ~900ms. Holds run before / alongside
+// the following animation — animations themselves are not slowed.
+const BATTLE_MSG_MS = 900;
+const ENEMY_MSG_MS = 1500;
 function lockedBattle(label, message) {
   setPhase('resolving');
   ui.message(label, message);
@@ -2559,6 +2565,7 @@ async function submitAttack(index) {
   bridge.arena.endCast(selected !== activeQuiz.answer);
   if (selected !== activeQuiz.answer) {
     lockedBattle('自分のターン', 'まちがい！ 相手の攻撃がくる！');
+    await wait(BATTLE_MSG_MS);
     await takeHit(battle.foe.power, battle.foe.element);
     showBattleNote(activeQuiz, selected);
     return;
@@ -2590,7 +2597,7 @@ async function submitAttack(index) {
 
   const incoming = prepareEnemyTurn(battle);
   lockedBattle('相手のターン', incoming.message);
-  await wait(215);
+  await wait(ENEMY_MSG_MS);
   if (incoming.defenseSubject && rollDefense(state)) {
     persist();
     await showDefense(incoming);
@@ -2603,9 +2610,13 @@ async function submitAttack(index) {
 
 async function takeHit(amount, element, move) {
   const damage = incomingDamageFor(state, amount, element);
-  if (damage < amount) lockedBattle('相手のターン', 'そうびで ダメージを へらした！');
-  await bridge.arena.strike({ fromEnemy: true, amount: damage, gearBonus: amount - damage,
+  const gearMsg = damage < amount;
+  if (gearMsg) lockedBattle('相手のターン', 'そうびで ダメージを へらした！');
+  const strikeDone = bridge.arena.strike({ fromEnemy: true, amount: damage, gearBonus: amount - damage,
     enemyStyle: move?.style, projectile: move?.projectile, charged: move?.charged, quake: move?.shake });
+  // §98: the gear-reduction message stays readable for BATTLE_MSG_MS
+  // (concurrent with the strike — the animation is not slowed).
+  await (gearMsg ? Promise.all([strikeDone, wait(BATTLE_MSG_MS)]) : strikeDone);
   state.hp = Math.max(0, state.hp - damage);
   persist();
 }
@@ -2673,7 +2684,10 @@ async function submitGuard(index) {
     return;
   }
   lockedBattle('あいての ターン', expired ? 'じかんぎれ！' : 'こたえが ちがう！');
-  await Promise.all([bridge.arena.guardLabel(false), runEnemyTurn(incoming)]);
+  // §98: hold the message readable (guard-label animation runs
+  // alongside) before the enemy attack replaces it.
+  await Promise.all([bridge.arena.guardLabel(false), wait(BATTLE_MSG_MS)]);
+  await runEnemyTurn(incoming);
   showBattleNote(activeQuiz, selected);
 }
 
