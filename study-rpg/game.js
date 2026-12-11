@@ -2581,12 +2581,25 @@ function signpostLines(target) {
 }
 function currentTarget() {
   if (state.map === 'street') {
+    // §135 (user): while the magnet boss is undefeated the earth tape
+    // is not an interaction target at all — near the boss/tape area
+    // the interaction is always the boss battle. After defeat the
+    // tape is a normal target again.
+    const boss = state.planet === 'ichichome'
+      ? foes.find(f => f.boss && f.planet === 'ichichome' && !f.hidden)
+      : null;
+    if (boss) {
+      const tape = TAPES.find(t => t.planet === 'ichichome');
+      const range = TARGET_RANGE.tape * TILEPX;
+      if (wrapDist(state.s, boss.s) <= range ||
+          (tape && wrapDist(state.s, tape.s) <= range)) return boss;
+    }
     const cands = [
       // No door targets outdoors: interiors are frozen (see buildStreet).
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
       ...foes.filter(f => f.planet === state.planet && !f.hidden),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
-      ...TAPES.filter(t => t.planet === state.planet),
+      ...TAPES.filter(t => t.planet === state.planet && !(boss && t.planet === 'ichichome')),
       ...clinicTargets(state.planet),
       ...shopTargets(state.planet),
       ...signpostTargets(state.planet),
