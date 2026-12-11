@@ -550,6 +550,8 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 .gacha-capsule { position: absolute; left: 50%; bottom: 6px; width: 44px; height: 44px; object-fit: contain; opacity: 0; }
 .gacha-capsule.dropping { animation: gacha-drop 1.05s ease-in forwards; }
 .gacha-result-art { height: 100%; max-height: 120px; width: auto; max-width: 100%; min-height: 0; object-fit: contain; animation: gacha-pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+/* §124: rolled-rarity capsule resting in the result stage corner. */
+.gacha-result-capsule { position: absolute; right: 12px; bottom: 2px; width: 44px; height: 44px; object-fit: contain; }
 .gacha-result-text { text-align: center; }
 @keyframes gacha-shake {
   0%, 100% { transform: translateX(0) rotate(0); }

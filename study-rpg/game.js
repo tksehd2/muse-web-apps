@@ -452,6 +452,14 @@ const knownPlanetDecor = id => typeof id === 'string' && Object.hasOwn(PLANET_DE
 // falls to the SSR pool (effective SSR 5%). Price/odds Muse-set,
 // user-adjustable.
 const GACHA_PRICE = 50;
+// §124 (user order): capsule ball fancier by rolled rarity — the
+// plain red/blue ball is N; R/SR/SSR/SSSR progressively gain band,
+// gem, crown, wings. Shown in the pull beat + result corner.
+const GACHA_CAPSULE = Object.freeze({
+  N: 'assets/icon-vending.png', R: 'assets/capsule-r.png',
+  SR: 'assets/capsule-sr.png', SSR: 'assets/capsule-ssr.png',
+  SSSR: 'assets/capsule-sssr.png',
+});
 const GACHA_ODDS = Object.freeze([['N', .60], ['R', .25], ['SR', .10], ['SSR', .04], ['SSSR', .01]]);
 function rollGacha(rng = Math.random) {
   const roll = rng();
@@ -462,7 +470,10 @@ function rollGacha(rng = Math.random) {
   }
   let pool = PLANET_DECOR.filter(item => item.rarity === rarity);
   if (!pool.length) pool = PLANET_DECOR.filter(item => item.rarity === 'SSR');
-  return pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+  const item = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+  // §124: rolledRarity drives the capsule ball (SSSR roll shows the
+  // SSSR ball even though the item falls back to the SSR pool).
+  return { ...item, rolledRarity: rarity };
 }
 const GIFT = ['N', 'SR', 'SSSR'];
 const zeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
@@ -2149,18 +2160,21 @@ function makePanels() {
     vending(state, view = 'idle', item = null) {
       const poor = state.gold < GACHA_PRICE;
       if (view === 'pull') {
+        const capsule = GACHA_CAPSULE[item?.rolledRarity ?? item?.rarity ?? 'N'];
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
             <img class="gacha-machine shaking" src="assets/vending-machine2.png" alt="">
-            <img class="gacha-capsule dropping" src="assets/icon-vending.png" alt="">
+            <img class="gacha-capsule dropping" src="${capsule}" alt="">
           </div>
         </div>`);
         return;
       }
       if (view === 'result' && item) {
+        const capsule = GACHA_CAPSULE[item.rolledRarity ?? item.rarity];
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
             <img class="gacha-result-art" src="${item.img}" alt="">
+            <img class="gacha-result-capsule" src="${capsule}" alt="">
           </div>
           <p class="confirm-text gacha-result-text" role="status"><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}を てにいれた！</p>
         </div>`, confirmActions(
@@ -3279,7 +3293,7 @@ function pullGacha() {
   if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
   bridge.sound('coin');
   persist();
-  ui.vending(state, 'pull');
+  ui.vending(state, 'pull', item);
   gachaTimer = setTimeout(() => {
     gachaTimer = null;
     if (phase === 'vending') ui.vending(state, 'result', item);
