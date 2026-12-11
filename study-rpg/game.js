@@ -2572,9 +2572,9 @@ const fieldContext = {
   state, now: Date.now,
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
-    // §123 amend (user): hero climbs along the tape into the sky
-    // inside a shrinking iris circle (§132, manga-style), the other
-    // planet loads, then the circle expands as hero descends.
+    // §133 sequence (user): hero climbs the tape fully up/off,
+    // THEN iris out (screen-centre circle shrinks), planet loads,
+    // iris in (circle expands), THEN hero descends the tape.
     if (traveling) return;
     traveling = true;
     const arrive = () => {
@@ -5136,35 +5136,51 @@ class Game extends Phaser.Scene {
       // to polar(tapeS, surfR()+CLIMB), i.e. along the tape's
       // screen direction (sin(dx), -cos(dx)), dx = tapeS/R - phiD.
       // Descend runs the destination tape's centreline in reverse.
-      // Iris wipe (§132 user): visible circle centred on the hero
-      // shrinks to a point while climbing (fully closed as the
-      // planet swaps), then expands revealing the destination
-      // while descending. NOT a fade, NOT character alpha.
+      // §133 sequence (user): the phases are SEPARATE, not blended —
+      // (1) hero climbs the tape fully up/off, (2) iris OUT (circle
+      // shrinks), planet swaps, (3) iris IN (circle expands on the
+      // destination), (4) hero descends the tape. Iris centre is
+      // the SCREEN CENTRE, fixed — it does not follow the hero.
       const a = this.travelAnim;
-      a.t += dt / 0.9;
-      const p = Math.min(1, a.t);
+      const MOVE_T = 0.9, IRIS_T = 0.55;
+      a.t += dt;
       const CLIMB = 640;
       const top = this.polar(a.tapeS ?? this.rs, surfR() + CLIMB);
-      if (a.mode === 'out') {
-        const e = p * p;
-        hx += (top.x - hx) * e; hy += (top.y - hy) * e;
-      } else {
-        const e = 1 - Math.pow(1 - p, 2);
-        hx = top.x + (hx - top.x) * e; hy = top.y + (hy - top.y) * e;
-      }
-      // Circle follows the hero (centre ~mid-body), clamped inside
-      // the view so it stays visible closing/opening even as the
-      // hero climbs past the top edge. Radius is linear in p so
-      // the black encroaches steadily (manga iris, §132).
       const cam = this.cameras.main;
-      const icx = Phaser.Math.Clamp(hx, cam.scrollX + 90, cam.scrollX + cam.width - 90);
-      const icy = Phaser.Math.Clamp(hy - 75, cam.scrollY + 110, cam.scrollY + cam.height - 110);
-      this.drawIris(icx, icy, a.mode === 'out' ? 1 - p : p);
-      if (p >= 1) {
-        const done = a.onDone;
+      const icx = cam.scrollX + cam.width / 2;
+      const icy = cam.scrollY + cam.height / 2;
+      let done = false;
+      if (a.mode === 'out') {
+        if (a.t < MOVE_T) {
+          a.phase = 'climb';
+          const p = a.t / MOVE_T, e = p * p;
+          hx += (top.x - hx) * e; hy += (top.y - hy) * e;
+          this.drawIris(icx, icy, 1); // fully open while climbing
+        } else {
+          a.phase = 'iris-out';
+          hx = top.x; hy = top.y; // hero fully up/off, stays there
+          const p = Math.min(1, (a.t - MOVE_T) / IRIS_T);
+          this.drawIris(icx, icy, 1 - p);
+          done = p >= 1;
+        }
+      } else {
+        if (a.t < IRIS_T) {
+          a.phase = 'iris-in';
+          hx = top.x; hy = top.y; // hero still off-screen above
+          this.drawIris(icx, icy, a.t / IRIS_T);
+        } else {
+          a.phase = 'descend';
+          const p = Math.min(1, (a.t - IRIS_T) / MOVE_T);
+          const e = 1 - Math.pow(1 - p, 2);
+          hx = top.x + (hx - top.x) * e; hy = top.y + (hy - top.y) * e;
+          this.drawIris(icx, icy, 1); // fully open while descending
+          done = p >= 1;
+        }
+      }
+      if (done) {
+        const cb = a.onDone;
         this.travelAnim = null;
-        if (a.mode === 'in') this.drawIris(hx, hy - 75, 1); // fully open = cleared
-        if (done) done();
+        if (cb) cb();
       }
     }
     this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
@@ -5620,11 +5636,15 @@ class Game extends Phaser.Scene {
     this.char.setAlpha(1);
     this.char.list.forEach(c => { if (c.setAlpha) c.setAlpha(1); });
     this.travelIris.clear(); this.irisR = null;
-    this.travelAnim = { mode: 'out', t: 0, onDone, tapeS };
+    this.travelAnim = { mode: 'out', phase: 'climb', t: 0, onDone, tapeS };
   }
   playTravelIn(onDone, tapeS) {
     if (this.travelBufOff) this.phiPx = this.rs - this.travelBufOff;
-    this.travelAnim = { mode: 'in', t: 0, onDone, tapeS };
+    // Start fully closed (screen-centre iris) so the destination
+    // never flashes before the iris-in phase opens it (§133).
+    const cam = this.cameras.main;
+    this.drawIris(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, 0);
+    this.travelAnim = { mode: 'in', phase: 'iris-in', t: 0, onDone, tapeS };
   }
   playSound() { /* audio removed with the painted resource purge; toggle state kept harmless */ }
 
