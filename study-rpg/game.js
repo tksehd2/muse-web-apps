@@ -4007,12 +4007,10 @@ class Game extends Phaser.Scene {
     // §123: washi tape redesign (mint star/dot doodle, 1280x112).
     // Main strip on BACK layer rising off-screen; torn tail (꼬다리)
     // on FRONT layer at the hero's feet.
-    // §123 amend: tape color identifies the planet — earth pink,
-    // north blue (strip + tail each).
-    this.load.image('tape-pink', A + 'tape-pink.png');
-    this.load.image('tape-pink-tail', A + 'tape-pink-tail.png');
-    this.load.image('tape-blue', A + 'tape-blue.png');
-    this.load.image('tape-blue-tail', A + 'tape-blue-tail.png');
+    // §126: ONE tape connects both planets — same pink at both
+    // ends; color never changes on arrival.
+    this.load.image('tape-pink2', A + 'tape-pink2.png');
+    this.load.image('tape-pink2-tail', A + 'tape-pink2-tail.png');
   }
 
   create() {
@@ -4687,11 +4685,14 @@ class Game extends Phaser.Scene {
     // carry their actions on the FIELD: the clinic's heal (§46) and
     // the shops' merchant panels (§47) — both targets are derived
     // from placements.js, see clinicTargets / shopTargets.)
-    // §123 (user design): main tape strip on the BACK layer rising
-    // off-screen to the other planet; the tape's tail end (꼬다리)
-    // on the FRONT layer stuck on the ground in front of the hero's
-    // feet — reads as the hero climbed onto the tape. Opaque washi,
-    // torn edge on the tail. Interaction/travel unchanged.
+    // §126 (user literal spec): tape is a straight VERTICAL strip
+    // stuck on the planet, rising straight up off-screen — NOT
+    // diagonal, NOT a runway/ramp, no curve. Main strip on BACK
+    // layer (worldC, behind hero); tape tail (꼬다리) on FRONT/UPPER
+    // layer (frontC depth 15 > hero 10), stuck on the ground in
+    // front of the hero's feet — hero reads as standing ON the tape.
+    // ONE tape connects both planets: same pink at both ends, color
+    // never changes on arrival. Opaque washi, torn edge on tail.
     // Both parts are strip meshes over the drawn tape texture (code
     // only cuts/assembles to spec). Mesh verts are supplied as
     // (x, -y): the Mesh projection flips y (§34 calibration note).
@@ -4711,50 +4712,40 @@ class Game extends Phaser.Scene {
     };
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
       const th = t.s / ACTIVE_R;
-      const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal
+      const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal (straight up at anchor)
       const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
-      // Adhered end: arc band hugging the surface, extending
-      // -tangent from just past the anchor; torn end at the far
-      // (-tangent) tip. Front layer (frontC) — pasted ON the planet
-      // at feet level, so it never hides the hero above the ankles.
-      const STUCK = 240, stuckSt = [];
-      for (let d = -STUCK; d <= 30; d += 30) {
+      // Tail (꼬다리): short stuck end on the FRONT/UPPER layer,
+      // arc band hugging the surface across the hero's feet
+      // (-110..+55 around the anchor, torn tip at the -tangent end),
+      // radial extent surfR()-14 .. surfR()+26 so it visibly covers
+      // the feet/ankles — hero standing on the tape.
+      const tailSt = [];
+      for (let d = -110; d <= 55; d += 15) {
         const a = th + d / ACTIVE_R;
-        const rO = surfR() + 6, rI = surfR() - 30;
-        stuckSt.push({
+        const rO = surfR() + 26, rI = surfR() - 14;
+        tailSt.push({
           ax: rO * Math.sin(a), ay: -rO * Math.cos(a),
           bx: rI * Math.sin(a), by: -rI * Math.cos(a),
-          u: (d + STUCK) / 640,
+          u: (d + 110) / 640,
         });
       }
-      const stuck = stripMesh(planet.id === 'ichichome' ? 'tape-pink-tail' : 'tape-blue-tail', stuckSt);
-      this.frontC.add(stuck);
-      this.streetObjs.push({ spr: stuck, s: t.s, kind: 'tape-tail', target: t });
-      // Peel + rise: centreline starts under the adhered end running
-      // along the tangent, curves up over ~420 units to 22° off
-      // vertical, then runs straight off the top of the screen.
-      // Width grows 40 -> 112 through the peel (foreshortened flat
-      // tape twisting to face the viewer). Behind the hero (worldC).
+      const tail = stripMesh('tape-pink2-tail', tailSt);
+      this.frontC.add(tail);
+      this.streetObjs.push({ spr: tail, s: t.s, kind: 'tape-tail', target: t });
+      // Main strip: straight VERTICAL (radial) from the ground
+      // anchor straight up off-screen, constant width 96, back
+      // layer behind the hero. No diagonal, no curve, no peel.
       const riseSt = [];
-      let px = (surfR() - 10) * N.x - 10 * T.x;
-      let py = (surfR() - 10) * N.y - 10 * T.y;
-      let uRaw = (STUCK + 30) / 640;
-      const DS = 40, TOTAL = 1600, PEEL = 240, FINAL = 62 * Math.PI / 180;
-      for (let s = 0; s <= TOTAL; s += DS) {
-        const k = Math.min(1, s / PEEL), sm = k * k * (3 - 2 * k);
-        const al = FINAL * sm;
-        const dx = T.x * Math.cos(al) + N.x * Math.sin(al);
-        const dy = T.y * Math.cos(al) + N.y * Math.sin(al);
-        const half = 18 + 30 * sm;
-        const qx = -dy, qy = dx; // in-plane perpendicular
-        const tri = uRaw % 2, u = tri <= 1 ? tri : 2 - tri; // mirror tile
+      const HALF = 48, TOTAL = 1700;
+      for (let d = -20; d <= TOTAL; d += 60) {
+        const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
+        const tri = ((d + 20) / 640) % 2, u = tri <= 1 ? tri : 2 - tri; // mirror tile
         riseSt.push({
-          ax: px + qx * half, ay: py + qy * half,
-          bx: px - qx * half, by: py - qy * half, u,
+          ax: cx + T.x * HALF, ay: cy + T.y * HALF,
+          bx: cx - T.x * HALF, by: cy - T.y * HALF, u,
         });
-        px += dx * DS; py += dy * DS; uRaw += DS / 640;
       }
-      const rise = stripMesh(planet.id === 'ichichome' ? 'tape-pink' : 'tape-blue', riseSt);
+      const rise = stripMesh('tape-pink2', riseSt);
       this.worldC.add(rise);
       this.streetObjs.push({ spr: rise, s: t.s, kind: 'tape', target: t });
     });
@@ -5086,13 +5077,13 @@ class Game extends Phaser.Scene {
     let hx = hp.x;
     let hy = hp.y;
     if (this.travelAnim) {
-      // §123 amend: climb along the tape (direction = tape rise,
-      // +tangent tilted to normal) fading out; descend the same
+      // §126: climb straight up the vertical tape fading out;
+      // descend the same
       // line fading in. Hero alpha only — no veil.
       const a = this.travelAnim;
       a.t += dt / 0.9;
       const p = Math.min(1, a.t);
-      const CLIMB = 640, DX = Math.cos(62 * Math.PI / 180), DY = -Math.sin(62 * Math.PI / 180);
+      const CLIMB = 640, DX = 0, DY = -1; // §126: straight up the vertical tape
       if (a.mode === 'out') {
         const e = p * p;
         hx += DX * CLIMB * e; hy += DY * CLIMB * e;
