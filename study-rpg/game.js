@@ -2573,8 +2573,8 @@ const fieldContext = {
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
     // §123 amend (user): hero climbs along the tape into the sky
-    // fading out, the other planet loads, then hero fades in
-    // descending along that planet's tape to the ground.
+    // inside a shrinking iris circle (§132, manga-style), the other
+    // planet loads, then the circle expands as hero descends.
     if (traveling) return;
     traveling = true;
     const arrive = () => {
@@ -4074,6 +4074,14 @@ class Game extends Phaser.Scene {
     this.makeChar();
     this.applyFacing(); // belt-and-braces: stance correct frame one
     this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
+    // §132 (user): tape travel is a manga-style IRIS WIPE — the
+    // visible circle shrinks to a point centred on the hero as he
+    // climbs the tape, the planet swaps, then the circle expands
+    // revealing the destination as he descends. Drawn as a black
+    // annulus (triangle strip from the circle out to a huge radius)
+    // at the top depth; radius driven by update() (drawIris).
+    this.travelIris = this.add.graphics().setDepth(100);
+    this.irisR = null; this.irisCX = VIEW_W / 2; this.irisCY = VIEW_H / 2;
     this.makeBattleHud();
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
@@ -5128,31 +5136,34 @@ class Game extends Phaser.Scene {
       // to polar(tapeS, surfR()+CLIMB), i.e. along the tape's
       // screen direction (sin(dx), -cos(dx)), dx = tapeS/R - phiD.
       // Descend runs the destination tape's centreline in reverse.
-      // Fade (§130: user said it was missing): alpha is applied to
-      // the char container AND every part sprite — container alpha
-      // alone did not read as a fade on the rig.
+      // Iris wipe (§132 user): visible circle centred on the hero
+      // shrinks to a point while climbing (fully closed as the
+      // planet swaps), then expands revealing the destination
+      // while descending. NOT a fade, NOT character alpha.
       const a = this.travelAnim;
       a.t += dt / 0.9;
       const p = Math.min(1, a.t);
       const CLIMB = 640;
       const top = this.polar(a.tapeS ?? this.rs, surfR() + CLIMB);
-      const setFade = alpha => {
-        this.char.setAlpha(alpha);
-        this.char.list.forEach(c => { if (c.setAlpha) c.setAlpha(alpha); });
-      };
       if (a.mode === 'out') {
         const e = p * p;
         hx += (top.x - hx) * e; hy += (top.y - hy) * e;
-        setFade(1 - p);
       } else {
         const e = 1 - Math.pow(1 - p, 2);
         hx = top.x + (hx - top.x) * e; hy = top.y + (hy - top.y) * e;
-        setFade(p);
       }
+      // Circle follows the hero (centre ~mid-body), clamped inside
+      // the view so it stays visible closing/opening even as the
+      // hero climbs past the top edge. Radius is linear in p so
+      // the black encroaches steadily (manga iris, §132).
+      const cam = this.cameras.main;
+      const icx = Phaser.Math.Clamp(hx, cam.scrollX + 90, cam.scrollX + cam.width - 90);
+      const icy = Phaser.Math.Clamp(hy - 75, cam.scrollY + 110, cam.scrollY + cam.height - 110);
+      this.drawIris(icx, icy, a.mode === 'out' ? 1 - p : p);
       if (p >= 1) {
         const done = a.onDone;
         this.travelAnim = null;
-        if (a.mode === 'in') setFade(1);
+        if (a.mode === 'in') this.drawIris(hx, hy - 75, 1); // fully open = cleared
         if (done) done();
       }
     }
@@ -5571,11 +5582,44 @@ class Game extends Phaser.Scene {
       y: rect.top + (this.char.y - 170 - cam.scrollY) / cam.height * rect.height,
     };
   }
+  // §132 iris wipe: black annulus from circle radius r (fraction
+  // of the radius that covers the whole view from the centre) out
+  // to a huge radius. frac >= 1 clears (fully open); frac 0 is a
+  // fully black screen (circle closed to a point).
+  drawIris(cx, cy, frac) {
+    this.irisCX = cx; this.irisCY = cy;
+    const cam = this.cameras.main;
+    const x0 = cam.scrollX, y0 = cam.scrollY;
+    const x1 = x0 + cam.width, y1 = y0 + cam.height;
+    const maxR = Math.max(
+      Math.hypot(cx - x0, cy - y0), Math.hypot(cx - x1, cy - y0),
+      Math.hypot(cx - x0, cy - y1), Math.hypot(cx - x1, cy - y1)) + 8;
+    const r = Math.max(0, frac) * maxR;
+    this.irisR = r; this.irisMaxR = maxR;
+    const g = this.travelIris;
+    g.clear();
+    if (frac >= 1) return;
+    const OUTER = maxR + 3000;
+    const SEG = 72;
+    g.fillStyle(0x000000, 1);
+    for (let i = 0; i < SEG; i++) {
+      const a0 = (i / SEG) * Math.PI * 2, a1 = ((i + 1) / SEG) * Math.PI * 2;
+      const ix0 = cx + Math.cos(a0) * r, iy0 = cy + Math.sin(a0) * r;
+      const ix1 = cx + Math.cos(a1) * r, iy1 = cy + Math.sin(a1) * r;
+      const ox0 = cx + Math.cos(a0) * OUTER, oy0 = cy + Math.sin(a0) * OUTER;
+      const ox1 = cx + Math.cos(a1) * OUTER, oy1 = cy + Math.sin(a1) * OUTER;
+      g.fillTriangle(ix0, iy0, ox0, oy0, ox1, oy1);
+      g.fillTriangle(ix0, iy0, ox1, oy1, ix1, iy1);
+    }
+  }
   playTravelOut(onDone, tapeS) {
     // Remember the camera-buffer offset so arrival keeps the same
     // lean: the destination tape then leans the same way and the
     // descend visibly follows it instead of snapping vertical.
     this.travelBufOff = (this.rs ?? 0) - (this.phiPx ?? this.rs ?? 0);
+    this.char.setAlpha(1);
+    this.char.list.forEach(c => { if (c.setAlpha) c.setAlpha(1); });
+    this.travelIris.clear(); this.irisR = null;
     this.travelAnim = { mode: 'out', t: 0, onDone, tapeS };
   }
   playTravelIn(onDone, tapeS) {
