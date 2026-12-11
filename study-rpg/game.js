@@ -3977,10 +3977,9 @@ class Game extends Phaser.Scene {
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
     this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
-    // §119: tape road lying flat on the ground (washi strip texture
-    // 1280x112 repeated along the arc + curled end cap 119x147).
-    this.load.image('tape-road', A + 'tape-road.png');
-    this.load.image('tape-curl', A + 'tape-curl.png');
+    // §121: washi tape strip connecting planets (1280x112 pink star
+    // texture), anchored at the ground and rising off-screen.
+    this.load.image('tape-strip', A + 'tape-strip.png');
   }
 
   create() {
@@ -4656,49 +4655,18 @@ class Game extends Phaser.Scene {
     // the shops' merchant panels (§47) — both targets are derived
     // from placements.js, see clinicTargets / shopTargets.)
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
-      // §119 (user order): the tape lies FLAT on the ground like a
-      // road — front layer at feet level, running 1280 units each
-      // way (past the screen edge even in landscape), ends curling
-      // up. Arc band mesh (same construction as the terrain ring):
-      // outer edge 14 above the surface, inner edge buried 42 into
-      // the band; texture repeats mirrored every 1280 units so
-      // there are no non-mirrored joins. Interaction unchanged.
-      const HALF = 1280, COLS = 160;
-      const rOut = surfR() + 14, rIn = surfR() - 42;
-      const verts = [], uvs = [], idx = [];
-      let vi = 0;
-      for (let i = 0; i < COLS; i++) {
-        const s0 = t.s - HALF + (i / COLS) * HALF * 2;
-        const s1 = t.s - HALF + ((i + 1) / COLS) * HALF * 2;
-        const rep0 = Math.floor((s0 - (t.s - HALF)) / HALF);
-        const frac0 = ((s0 - (t.s - HALF)) % HALF) / HALF;
-        const frac1 = ((s1 - (t.s - HALF)) % HALF) / HALF;
-        const u0 = rep0 % 2 ? 1 - frac0 : frac0;
-        const u1 = rep0 % 2 ? 1 - frac1 : frac1;
-        const a0 = s0 / ACTIVE_R, a1 = s1 / ACTIVE_R;
-        verts.push(
-          rOut * Math.sin(a0), -rOut * Math.cos(a0), rIn * Math.sin(a0), -rIn * Math.cos(a0),
-          rOut * Math.sin(a1), -rOut * Math.cos(a1), rIn * Math.sin(a1), -rIn * Math.cos(a1));
-        uvs.push(u0, 0, u0, 1, u1, 0, u1, 1);
-        idx.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
-        vi += 4;
-      }
-      const mesh = this.add.mesh(0, 0, 'tape-road', null, verts, uvs, idx);
-      mesh.hideCCW = false;
-      this.setMeshCam(mesh);
-      this.tapeMesh = mesh;
-      this.frontC.add(mesh);
-      this.streetObjs.push({ spr: mesh, s: t.s, kind: 'tape', target: t });
-      // Curled-up end caps (right end as drawn, left end flipped).
-      for (const dir of [1, -1]) {
-        const endS = t.s + dir * HALF;
-        const th = endS / ACTIVE_R, r = surfR() - 42;
-        const cap = this.add.image(r * Math.sin(th), -r * Math.cos(th), 'tape-curl')
-          .setOrigin(dir > 0 ? 0.15 : 0.85, 1).setRotation(th);
-        if (dir < 0) cap.setFlipX(true);
-        this.frontC.add(cap);
-        this.streetObjs.push({ spr: cap, s: endS, kind: 'tape-curl' });
-      }
+      // §121 (user correction): the tape CONNECTS the planets — an
+      // OPAQUE washi strip anchored at the ground point and rising
+      // diagonally up off the top of the screen toward the other
+      // planet. Layer: worldC (in front of sky/terrain, BEHIND the
+      // hero) so the hero is never covered. Interaction/travel
+      // unchanged; no destination silhouette.
+      const th = t.s / ACTIVE_R, r = surfR() - 16;
+      const spr = this.add.image(r * Math.sin(th), -r * Math.cos(th), 'tape-strip')
+        .setOrigin(0, 0.5)
+        .setRotation(th - Math.PI / 2 + 0.49); // ~28° off vertical
+      this.worldC.add(spr);
+      this.streetObjs.push({ spr, s: t.s, kind: 'tape', target: t });
     });
     // Object placement (§41, user order): ALL placement is read from
     // the data file placements.js (the PLACEMENTS global, loaded
@@ -5146,7 +5114,7 @@ class Game extends Phaser.Scene {
       if (ts === undefined) return null;
       const p = this.polar(ts, this.rAt(ts));
       let h = 150;
-      if (target.kind === 'tape') h = 170; // §119: flat road, bubble above hero head
+      if (target.kind === 'tape') h = 170; // §121: bubble above hero head, clear of tape
       else {
         const ro = this.residentObjs?.get(target.id);
         if (ro) h = ro.spr.height;
@@ -5377,7 +5345,6 @@ class Game extends Phaser.Scene {
     // view distance (§34): keep it matched to the game size on resize.
     if (this.ringMesh) this.setMeshCam(this.ringMesh);
     if (this.frontRing) this.setMeshCam(this.frontRing);
-    if (this.tapeMesh) this.setMeshCam(this.tapeMesh);
     if (cam.x !== 0 || cam.y !== 0 || cam.width !== gw || cam.height !== gh) cam.setViewport(0, 0, gw, gh);
     cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
     if (this.paperTiles) this.layoutPaper();
