@@ -3863,9 +3863,12 @@ class Game extends Phaser.Scene {
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending-machine', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      // §110: drawer-world field decor (replaces trees/flowers).
-     'pencil-cup', 'paperclip', 'button', 'memo-pad', 'pencil-lamp',
+     'pencil-cup', 'paperclip', 'button', 'memo-pad',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
+    // §111: pencil streetlamp flipped (tip down, glowing eraser top) —
+    // renamed file for cache busting, texture key unchanged.
+    this.load.image('pencil-lamp', A + 'pencil-lamp2.png');
     this.load.image('band-final', A + 'band-final.webp');
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
