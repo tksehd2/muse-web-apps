@@ -106,10 +106,10 @@ const PLACEMENTS = {
       // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°.
       { type: 'sticker-shop', deg: 238.9 },
       // Vending gacha (§108): stuck right onto the sticker shop —
-      // content 155 wide, ~10-unit edge gap from sticker-shop
-      // (256 wide): 238.9 + (128+10+77.5)/21.3 ≈ 249.0°. Clear of
-      // the 260° signpost (~93 units edge to edge).
-      { type: 'vending-machine', deg: 249.0 },
+      // §114 flat-base redraw is 181 wide, ~10-unit edge gap from
+      // sticker-shop (256 wide): 238.9 + (128+10+90.5)/21.3 ≈ 249.6°.
+      // Clear of the 260° signpost.
+      { type: 'vending-machine', deg: 249.6 },
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
       { type: 'pencil-lamp',  deg: 271.7 },
@@ -122,12 +122,13 @@ const PLACEMENTS = {
       { type: 'signpost', deg: 340 },
     ],
     front: [
-      // §113 lap-tour fix: pot was 59.4° (right at the clinic
-      // door), rock was 160° (crowding memo-tree/signpost), and
-      // the 340°→20° stretch was empty. Pot fills the foe→piggy
-      // gap, rock fills the empty wrap stretch.
+      // §113 lap-tour fix: rock was 160° (crowding memo-tree/
+      // signpost), and the 340°→20° stretch was empty; rock fills
+      // the wrap stretch. §114: pot moved next to the shop cluster
+      // (user order) — front layer just before weapon-a (starts
+      // ≈178.2°), clear of the 170° signpost.
       { type: 'button-rock', deg: 2 },
-      { type: 'pencil-pot', deg: 118 },
+      { type: 'pencil-pot', deg: 175.5 },
       { type: 'pin-mushroom', deg: 319.8 },
     ],
   },

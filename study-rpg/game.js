@@ -2121,7 +2121,7 @@ function makePanels() {
       if (view === 'pull') {
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
-            <img class="gacha-machine shaking" src="assets/vending-machine.png" alt="">
+            <img class="gacha-machine shaking" src="assets/vending-machine2.png" alt="">
             <img class="gacha-capsule dropping" src="assets/icon-vending.png" alt="">
           </div>
         </div>`);
@@ -2140,7 +2140,7 @@ function makePanels() {
       }
       content.innerHTML = panel(null, `<div class="panel-body gacha-body">
         <div class="gacha-stage" aria-hidden="true">
-          <img class="gacha-machine" src="assets/vending-machine.png" alt="">
+          <img class="gacha-machine" src="assets/vending-machine2.png" alt="">
         </div>
         <p class="confirm-text gacha-result-text">シールの カプセルガチャ</p>
       </div>`, confirmActions(
@@ -3861,7 +3861,7 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending-machine', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      // §112: twisted drawer decor (memo tree) — replaces §110
      // plain decor. §113 small decor loads explicitly below.
      'memo-tree',
@@ -3872,9 +3872,12 @@ class Game extends Phaser.Scene {
     this.load.image('pencil-lamp', A + 'pencil-lamp3.png');
     // §113: small decor (<=70 tall, below hero lower body) +
     // barnacle button-rock side view; renamed for cache busting.
-    this.load.image('pencil-pot', A + 'pencil-pot2.png');
+    // §114: pot redrawn as sprouting pencils, rock buttons enlarged.
+    this.load.image('pencil-pot', A + 'pencil-pot3.png');
     this.load.image('pin-mushroom', A + 'pin-mushroom2.png');
-    this.load.image('button-rock', A + 'button-rock2.png');
+    this.load.image('button-rock', A + 'button-rock3.png');
+    // §114: flat-base vending redraw (old capsule protruded below base).
+    this.load.image('vending-machine', A + 'vending-machine2.png');
     this.load.image('band-final', A + 'band-final.webp');
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
@@ -4642,13 +4645,15 @@ class Game extends Phaser.Scene {
     //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
     //     the A-sign's leg tip is the only thing below the base line
     //     and buries with the rest.
-    // §108 vending-machine: 6 — the dispensed capsule protrudes below
-    // the machine's base line; at 10 a third of it buries.
+    // §114 vending-machine: 10, same as the shops — the art was
+    // redrawn with a flat base at the canvas bottom (the old sprite
+    // had a capsule protruding 17px below the body base, so the
+    // body floated; fixed in the drawing, not with sink offsets).
     // §109 piggy-bank: 6 — tiny feet stay readable, base still buried.
     // §112 twisted decor sinks: trunk flat base 8.
     // §113 small decor sinks scaled down: pot 4, mushroom
     // grass 3, barnacle rock flat base 5.
-    const SINK = { 'pencil-lamp': 6, 'pencil-pot': 4, 'pin-mushroom': 3, 'button-rock': 5, 'memo-tree': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 6, clinic: 10, signpost: 8, 'piggy-bank': 6 };
+    const SINK = { 'pencil-lamp': 6, 'pencil-pot': 4, 'pin-mushroom': 3, 'button-rock': 5, 'memo-tree': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 10, clinic: 10, signpost: 8, 'piggy-bank': 6 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
