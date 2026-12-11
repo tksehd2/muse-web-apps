@@ -122,14 +122,21 @@ const PLACEMENTS = {
       { type: 'signpost', deg: 340 },
     ],
     front: [
-      { type: 'pencil-pot', deg: 59.4 },
-      { type: 'button-rock', deg: 160 },
+      // §113 lap-tour fix: pot was 59.4° (right at the clinic
+      // door), rock was 160° (crowding memo-tree/signpost), and
+      // the 340°→20° stretch was empty. Pot fills the foe→piggy
+      // gap, rock fills the empty wrap stretch.
+      { type: 'button-rock', deg: 2 },
+      { type: 'pencil-pot', deg: 118 },
       { type: 'pin-mushroom', deg: 319.8 },
     ],
   },
   'north-bank': {
     back: [
-      { type: 'memo-tree',  deg: 19.1 },
+      // §113 lap-tour fix: memo-tree was 19.1°, canopy covering
+      // the tape/arrival point (16.9°). Moved to the empty far
+      // stretch (foe patrol ends 218°, signpost 260°).
+      { type: 'memo-tree',  deg: 237 },
       // Recovery clinic (§46): s≈640 — a short walk RIGHT of the
       // tape/arrival point (s=240), clear of the tape's trigger
       // range and of the decor at 19.1° (s≈272).
@@ -153,7 +160,10 @@ const PLACEMENTS = {
     ],
     front: [
       { type: 'pencil-lamp', deg: 70.7 },
-      { type: 'button-rock', deg: 210.1 },
+      // §113 lap-tour fix: rock was 210.1° — dead centre of the
+      // foe patrol (202–218°), occluding the stapler. Moved to
+      // the signpost→pot gap.
+      { type: 'button-rock', deg: 132 },
     ],
   },
 };
