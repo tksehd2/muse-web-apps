@@ -4010,7 +4010,6 @@ class Game extends Phaser.Scene {
     // §126: ONE tape connects both planets — same pink at both
     // ends; color never changes on arrival.
     this.load.image('tape-pink2', A + 'tape-pink2.png');
-    this.load.image('tape-pink2-tail', A + 'tape-pink2-tail.png');
   }
 
   create() {
@@ -4416,7 +4415,11 @@ class Game extends Phaser.Scene {
       } else this.atkStart = null;
       this.armAngle = A;
       if (this.atkStart != null) {
-        const hand = F > 0 ? P.handR : P.handL;
+        // §127: the FRONT hand is handR in BOTH facings — part
+        // positions mirror with F, so handR sits on the facing side
+        // (right when F>0, left when F<0). Picking handL when F<0
+        // swung the BACK hand (and the weapon stayed on the right).
+        const hand = P.handR;
         // Shoulder anchor: inside the body's front half at hand
         // height. The hand's rest offset from the anchor is purely
         // horizontal, so rotating that offset by A traces the arc.
@@ -4470,14 +4473,17 @@ class Game extends Phaser.Scene {
       P.footR.spr.setPosition(P.footR.bx * F, P.footR.by);
     }
     // Worn items (§54) ride the rig every frame: the weapon copies the
-    // FRONT hand (right hand when facing right) — position, sway and
+    // FRONT hand — handR in both facings (§127: part positions mirror
+    // with F, so handR is on the facing side; copying handL when
+    // facing left left the weapon on the right, behind the hero) —
+    // position, sway and
     // the §65 swing arc. §57 (user order): the upright art stands
     // vertically from the hand — the rig follows the hand ONLY, the
     // old +0.12 forward tilt is removed. The hat is glued
     // to the head by rotating its anchor offset with the body.
     const W = this.equipWeaponSpr;
     if (W && W.visible) {
-      const hand = F > 0 ? P.handR.spr : P.handL.spr;
+      const hand = P.handR.spr;
       W.setPosition(hand.x, hand.y);
       W.setRotation(hand.rotation);
       W.setFlipX(F < 0);
@@ -4714,22 +4720,37 @@ class Game extends Phaser.Scene {
       const th = t.s / ACTIVE_R;
       const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal (straight up at anchor)
       const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
-      // Tail (꼬다리): short stuck end on the FRONT/UPPER layer,
-      // arc band hugging the surface across the hero's feet
-      // (-110..+55 around the anchor, torn tip at the -tangent end),
-      // radial extent surfR()-14 .. surfR()+26 so it visibly covers
-      // the feet/ankles — hero standing on the tape.
-      const tailSt = [];
-      for (let d = -110; d <= 55; d += 15) {
-        const a = th + d / ACTIVE_R;
-        const rO = surfR() + 26, rI = surfR() - 14;
-        tailSt.push({
-          ax: rO * Math.sin(a), ay: -rO * Math.cos(a),
-          bx: rI * Math.sin(a), by: -rI * Math.cos(a),
-          u: (d + 110) / 640,
-        });
+      // Tail (꼬다리) §127 (user): the SAME tape continuing DOWNWARD
+      // over the front disc face — same width (96) as the vertical
+      // strip, same texture with u continuous with the strip at the
+      // base, physically connected, stuck flat on the FRONT/UPPER
+      // layer over the hero's feet, jagged torn (삐죽삐죽) bottom
+      // edge reaching 90–122 units below the surface — most of the
+      // 132-deep front-disc band (≥30% required). Grid mesh: rows
+      // along the radial direction, columns across the width; only
+      // the bottom row's depth varies per column (torn teeth).
+      const HALF_T = 48;
+      const teeth = [26, 6, 34, 10, 30, 4, 36, 12, 24];
+      const cols = teeth.map((_, i) => -HALF_T + i * (2 * HALF_T / (teeth.length - 1)));
+      const rows = [20, 0, -20, -40, -60, -80]; // radial offset from surfR()
+      const tVerts = [], tUvs = [], tIdx = [];
+      const pushVert = (w, d) => {
+        const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
+        tVerts.push(cx + T.x * w, -(cy + T.y * w));
+        const tri = (((d + 20) / 640) % 2 + 2) % 2, u = tri <= 1 ? tri : 2 - tri; // §127 proper modulo (tail d<0)
+        tUvs.push(u, (HALF_T - w) / (2 * HALF_T));
+      };
+      rows.forEach(d => cols.forEach(w => pushVert(w, d)));
+      cols.forEach((w, i) => pushVert(w, -(86 + teeth[i]))); // torn bottom
+      const nRows = rows.length + 1, nCols = cols.length;
+      for (let r = 0; r < nRows - 1; r++) for (let c = 0; c < nCols - 1; c++) {
+        const a = r * nCols + c, b = a + 1, d2 = a + nCols, e = d2 + 1;
+        tIdx.push(a, d2, b, b, d2, e);
       }
-      const tail = stripMesh('tape-pink2-tail', tailSt);
+      const tail = this.add.mesh(0, 0, 'tape-pink2', null, tVerts, tUvs, tIdx);
+      tail.hideCCW = false;
+      this.setMeshCam(tail);
+      this.tapeMeshes.push(tail);
       this.frontC.add(tail);
       this.streetObjs.push({ spr: tail, s: t.s, kind: 'tape-tail', target: t });
       // Main strip: straight VERTICAL (radial) from the ground
@@ -4739,7 +4760,7 @@ class Game extends Phaser.Scene {
       const HALF = 48, TOTAL = 1700;
       for (let d = -20; d <= TOTAL; d += 60) {
         const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
-        const tri = ((d + 20) / 640) % 2, u = tri <= 1 ? tri : 2 - tri; // mirror tile
+        const tri = (((d + 20) / 640) % 2 + 2) % 2, u = tri <= 1 ? tri : 2 - tri; // §127 proper modulo (tail d<0) // mirror tile
         riseSt.push({
           ax: cx + T.x * HALF, ay: cy + T.y * HALF,
           bx: cx - T.x * HALF, by: cy - T.y * HALF, u,
