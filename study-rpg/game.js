@@ -2587,10 +2587,10 @@ const fieldContext = {
       refreshWorld();
       persist();
       enterWorld(true);
-      if (SCENE) SCENE.playTravelIn(() => { traveling = false; });
+      if (SCENE) SCENE.playTravelIn(() => { traveling = false; }, target.toS);
       else traveling = false;
     };
-    if (SCENE) SCENE.playTravelOut(arrive);
+    if (SCENE) SCENE.playTravelOut(arrive, target.s);
     else arrive();
   },
   showDialogue(value) { dialogue = value; showTalk(); },
@@ -5121,26 +5121,38 @@ class Game extends Phaser.Scene {
     let hx = hp.x;
     let hy = hp.y;
     if (this.travelAnim) {
-      // §126: climb straight up the vertical tape fading out;
-      // descend the same
-      // line fading in. Hero alpha only — no veil.
+      // §130 (user): follow the TAPE, not screen-up. The tape is a
+      // radial strip, so on screen it leans whenever the hero stands
+      // off the camera anchor (inside the buffer) — the climb path
+      // is the tape's own centreline: from the hero's ground point
+      // to polar(tapeS, surfR()+CLIMB), i.e. along the tape's
+      // screen direction (sin(dx), -cos(dx)), dx = tapeS/R - phiD.
+      // Descend runs the destination tape's centreline in reverse.
+      // Fade (§130: user said it was missing): alpha is applied to
+      // the char container AND every part sprite — container alpha
+      // alone did not read as a fade on the rig.
       const a = this.travelAnim;
       a.t += dt / 0.9;
       const p = Math.min(1, a.t);
-      const CLIMB = 640, DX = 0, DY = -1; // §126: straight up the vertical tape
+      const CLIMB = 640;
+      const top = this.polar(a.tapeS ?? this.rs, surfR() + CLIMB);
+      const setFade = alpha => {
+        this.char.setAlpha(alpha);
+        this.char.list.forEach(c => { if (c.setAlpha) c.setAlpha(alpha); });
+      };
       if (a.mode === 'out') {
         const e = p * p;
-        hx += DX * CLIMB * e; hy += DY * CLIMB * e;
-        this.char.setAlpha(1 - p);
+        hx += (top.x - hx) * e; hy += (top.y - hy) * e;
+        setFade(1 - p);
       } else {
         const e = 1 - Math.pow(1 - p, 2);
-        hx += DX * CLIMB * (1 - e); hy += DY * CLIMB * (1 - e);
-        this.char.setAlpha(p);
+        hx = top.x + (hx - top.x) * e; hy = top.y + (hy - top.y) * e;
+        setFade(p);
       }
       if (p >= 1) {
         const done = a.onDone;
         this.travelAnim = null;
-        if (a.mode === 'in') this.char.setAlpha(1);
+        if (a.mode === 'in') setFade(1);
         if (done) done();
       }
     }
@@ -5559,8 +5571,17 @@ class Game extends Phaser.Scene {
       y: rect.top + (this.char.y - 170 - cam.scrollY) / cam.height * rect.height,
     };
   }
-  playTravelOut(onDone) { this.travelAnim = { mode: 'out', t: 0, onDone }; }
-  playTravelIn(onDone) { this.travelAnim = { mode: 'in', t: 0, onDone }; }
+  playTravelOut(onDone, tapeS) {
+    // Remember the camera-buffer offset so arrival keeps the same
+    // lean: the destination tape then leans the same way and the
+    // descend visibly follows it instead of snapping vertical.
+    this.travelBufOff = (this.rs ?? 0) - (this.phiPx ?? this.rs ?? 0);
+    this.travelAnim = { mode: 'out', t: 0, onDone, tapeS };
+  }
+  playTravelIn(onDone, tapeS) {
+    if (this.travelBufOff) this.phiPx = this.rs - this.travelBufOff;
+    this.travelAnim = { mode: 'in', t: 0, onDone, tapeS };
+  }
   playSound() { /* audio removed with the painted resource purge; toggle state kept harmless */ }
 
   // ---------- battle mode + bridge.arena ----------
