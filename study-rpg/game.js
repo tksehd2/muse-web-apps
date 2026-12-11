@@ -416,13 +416,15 @@ const HIGH_FIRST = [...RARITIES].reverse();
 const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] });
 // §101 (user order): sticker-shop prices by rarity — decor had no
 // price data; N 30 / R 80 / SR 200 / SSR 400 / SSSR 800.
+// §120 (user order): character cosmetic items deleted entirely
+// (magic-circle etc.) — DECOR is sky stickers only; old saves'
+// cosmetic entries are silently dropped in housingFrom.
 const DECOR = Object.freeze([
   { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true, price: 30 },
   { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false, price: 80 },
   { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true, price: 200 },
   { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true, price: 400 },
   { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true, price: 800 },
-  { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true, price: 200 },
 ]);
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
 // §119 (user order): PLANET decor — the twisted drawer objects are
@@ -472,7 +474,7 @@ function newHousing() {
   // 0° top, clockwise; height = world units above the surface line).
   // items[] stays the OWNED count (shop §101 + battle drops share it);
   // placing a sticker does NOT decrement it — available = owned - placed.
-  return { homes: [STARTER_HOME], items: {}, placed: {}, stickers: [], cosmetic: null, wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
+  return { homes: [STARTER_HOME], items: {}, placed: {}, stickers: [], wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
 }
 const stickerPlacedCount = (housing, id) =>
   (housing.stickers ?? []).filter(p => p.itemId === id).length;
@@ -489,10 +491,10 @@ function housingFrom(value) {
   state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(homeKey) : [])])];
   for (const item of [...DECOR, ...PLANET_DECOR]) {
     const amount = _count(value?.items?.[item.id]);
-    if (amount) state.items[item.id] = amount; // §101: duplicates allowed, cosmetic too
+    if (amount) state.items[item.id] = amount; // §101: duplicates allowed
   }
   for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
-    state.placed[home] = value.placed[home].filter(item => knownDecor(item?.id) && !DECOR_BY_ID[item.id].cosmetic &&
+    state.placed[home] = value.placed[home].filter(item => knownDecor(item?.id) &&
       coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id, x, y }));
   }
   // §102: sticker placements round-trip EXACTLY (floats preserved by
@@ -513,7 +515,6 @@ function housingFrom(value) {
         angleDeg: ((p.angleDeg % 360) + 360) % 360,
         heightAboveSurface: p.heightAboveSurface }));
   }
-  if (knownDecor(value?.cosmetic) && DECOR_BY_ID[value.cosmetic].cosmetic && state.items[value.cosmetic]) state.cosmetic = value.cosmetic;
   state.wins = _count(value?.wins);
   state.tutorial = Math.min(GIFT.length, _count(value?.tutorial));
   state.due = _count(value?.due) || 5;
@@ -533,7 +534,7 @@ function randomRank(rng) {
 function giveDecor(housing, item, houseLoot) {
   // §101 (user order): duplicate acquisition allowed for every item.
   housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
-  if (!item.cosmetic && !housing.found.includes(item.rarity)) housing.found.push(item.rarity);
+  if (!housing.found.includes(item.rarity)) housing.found.push(item.rarity);
   houseLoot.push(item.id);
   return true;
 }
@@ -552,9 +553,9 @@ function awardDecor(housing, rng = Math.random) {
   }
   if (teaching) {
     const rank = GIFT[housing.tutorial];
-    const appeared = houseLoot.some(id => DECOR_BY_ID[id].rarity === rank && !DECOR_BY_ID[id].cosmetic);
+    const appeared = houseLoot.some(id => DECOR_BY_ID[id].rarity === rank);
     if (housing.wins >= housing.due || (appeared && (housing.tutorial > 0 || housing.wins >= 3))) {
-      if (!housing.found.includes(rank)) giveDecor(housing, DECOR.find(item => item.rarity === rank && !item.cosmetic), houseLoot);
+      if (!housing.found.includes(rank)) giveDecor(housing, DECOR.find(item => item.rarity === rank), houseLoot);
       housing.tutorial++;
       housing.due = housing.wins + 10;
     }
@@ -571,7 +572,7 @@ function furnitureAt(housing, home, x, y) {
 }
 
 function placeFurniture(housing, home, area, id, x, y) {
-  if (!housing.homes.includes(home) || !knownDecor(id) || !housing.items[id] || DECOR_BY_ID[id].cosmetic) return false;
+  if (!housing.homes.includes(home) || !knownDecor(id) || !housing.items[id]) return false;
   const { width, height } = DECOR_BY_ID[id];
   if (!inPlacement(area, x, y) || !inPlacement(area, x + width - 1, y + height - 1)) return false;
   for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
@@ -588,12 +589,6 @@ function storeFurniture(housing, home, x, y) {
   if (!item) return false;
   housing.placed[home].splice(housing.placed[home].indexOf(item), 1);
   housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
-  return true;
-}
-
-function wearCosmetic(housing, id) {
-  if (id !== null && (!knownDecor(id) || !DECOR_BY_ID[id].cosmetic || !housing.items[id])) return false;
-  housing.cosmetic = id;
   return true;
 }
 
@@ -1936,7 +1931,6 @@ function makePanels() {
       // the title row (drawn speaker pair, icon-sound-on/off).
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">探検メニュー</h2><div class="menu-top-actions">
-          ${state.housing.items['magic-circle'] ? `<button type="button" class="action cosmetic-menu" data-cmd="cosmetics" aria-label="みため">${decorPicture(DECOR_BY_ID['magic-circle'])}</button>` : ''}
           <button type="button" class="action sound-menu" data-cmd="sound" aria-label="${state.muted ? '音：切' : '音：入'}">${uiPicture(state.muted ? 'sound-off' : 'sound-on', 'sound-icon')}</button>
           </div></div>
         <div class="menu-actions">
@@ -2107,7 +2101,7 @@ function makePanels() {
           <div class="item-detail" style="--accent:#e58bb1">
             <span class="detail-art" aria-hidden="true">${decorPicture(item)}</span>
             <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade decor-rank" data-rarity="${item.rarity}">${item.rarity}</span></div>
-            <p class="detail-desc">${[item.cosmetic ? 'あしもとの えんしゅつ' : '', owned ? `もっている ${owned}こ` : ''].filter(Boolean).join(' ・ ')}</p>
+            <p class="detail-desc">${owned ? `もっている ${owned}こ` : ''}</p>
           </div>
         </div>`, confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
@@ -2202,7 +2196,7 @@ function makePanels() {
         `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`);
     },
     decoration(housing, selected, message = '') {
-      const items = DECOR.filter(item => !item.cosmetic && housing.items[item.id]).map(item =>
+      const items = DECOR.filter(item => housing.items[item.id]).map(item =>
         `<button type="button" class="skill decor-entry" data-cmd="select-decor" data-arg="${item.id}" aria-pressed="${selected === item.id}">
           ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${item.width}×${item.height} ・ ${housing.items[item.id]}こ</small></button>`).join('');
       content.innerHTML = panel('かぐを かざる',
@@ -2210,14 +2204,6 @@ function makePanels() {
         `<span class="caption" role="status">${html(message || (selected === 'store' ? 'しまう かぐを タッチ' : 'かぐを えらんで、マスを タッチ'))}</span>
           ${confirmActions(button('おわる', 'close-decoration', { primary: true }),
             `<button type="button" class="action" data-cmd="select-decor" data-arg="store" aria-pressed="${selected === 'store'}">しまう</button>`)}`);
-    },
-    cosmetics(housing) {
-      const choices = DECOR.filter(item => item.cosmetic && housing.items[item.id]).map(item =>
-        `<button type="button" class="skill decor-entry" data-cmd="wear-cosmetic" data-arg="${item.id}" aria-pressed="${housing.cosmetic === item.id}">
-          ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${housing.cosmetic === item.id ? 'つけている' : 'あしもとの えんしゅつ'}</small></button>`).join('');
-      // §58: no もどる row (toolbar ✕ steps back one level).
-      content.innerHTML = panel('みため', `<div class="panel-body skills skill-library">${choices}
-        ${button('はずす', 'wear-cosmetic', { disabled: !housing.cosmetic })}</div>`);
     },
     review(notes, page) {
       // §58: no もどる in the footer — pagination stays, ✕ steps back.
@@ -2394,7 +2380,7 @@ const menuButton = document.querySelector('#open-menu');
 // the previous menu screen; only at the menu top does it close the
 // menu entirely (menuBack, defined by the show* helpers below).
 // Every submenu's もどる row stays deleted.
-const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'cosmetics', 'debug', 'debug-reset', 'menu-equipped'];
+const MENU_STACK = ['menu', 'loadout', 'choose-skill', 'equipment', 'pick-equipment', 'review', 'debug', 'debug-reset', 'menu-equipped'];
 // Stack-pop history of MENU_STACK phases: entering a submenu
 // pushes, revisiting an ancestor truncates (the programmatic
 // returns in equipGear/setSkill ride this), leaving the menu
@@ -3227,7 +3213,6 @@ function resetCharacter() {
   state.hp = playerMaxHp(state);
   page = 0; slot = 0; selectedDecor = null;
   bridge.world.updateEquipment();
-  bridge.world.updateCosmetic();
   bridge.world.refreshHousing();
   bridge.world.refreshStickers();
   persist();
@@ -3250,7 +3235,6 @@ const menuBack = () => {
   else if (top === 'equipment') showEquipment();
   else if (top === 'review') showReview();
   else if (top === 'debug') showDebug();
-  else if (top === 'cosmetics') { setPhase('cosmetics'); ui.cosmetics(state.housing); }
 };
 
 function setSkill(id) {
@@ -3504,7 +3488,7 @@ function openDecoration() {
 }
 
 function selectDecoration(id) {
-  if (id !== 'store' && (!Object.hasOwn(DECOR_BY_ID, id) || DECOR_BY_ID[id].cosmetic || !state.housing.items[id])) return;
+  if (id !== 'store' && (!Object.hasOwn(DECOR_BY_ID, id) || !state.housing.items[id])) return;
   selectedDecor = id;
   ui.decoration(state.housing, selectedDecor);
 }
@@ -3593,13 +3577,6 @@ function toggleStickerLayer(index) {
   bridge.world.stickerLayerFeedback(index);
 }
 
-function setCosmetic(id) {
-  if (!wearCosmetic(state.housing, id || null)) return;
-  bridge.world.updateCosmetic();
-  persist();
-  ui.cosmetics(state.housing);
-}
-
 const commands = {
   title: { 'new-character': openCharacterCreator, 'start-adventure': startAdventure },
   'character-create': { 'title-back': showTitle },
@@ -3630,7 +3607,6 @@ const commands = {
     sound: () => { bridge.muted = state.muted = !state.muted; persist(); showMenu(); },
     loadout: showLoadout,
     equipment: showEquipment,
-    cosmetics: () => { setPhase('cosmetics'); ui.cosmetics(state.housing); },
     review: () => { page = 0; showReview(); },
     debug: showDebug,
   },
@@ -3652,7 +3628,6 @@ const commands = {
   equipment: { 'pick-equipment': pickEquipment, 'close-menu': menuBack },
   'pick-equipment': { 'equip-gear': equipGear, 'close-menu': menuBack },
   'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
-  cosmetics: { 'wear-cosmetic': setCosmetic, 'close-menu': menuBack },
   'choose-skill': { equip: setSkill, 'close-menu': menuBack },
   // §86: menu equip-result beat — ✕ skips back to the menu screen
   // it came from (any other tap likewise, click listener below).
@@ -4268,8 +4243,6 @@ class Game extends Phaser.Scene {
     if (this.char) this.char.destroy();
     const defs = state.appearance === 'eraser' ? EPARTS : PARTS;
     this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
-    this.cosmeticSpr = this.add.image(0, 6, 'decor-magic-circle').setOrigin(0.5, 0.5);
-    this.char.add(this.cosmeticSpr);
     // Worn weapon (§54): created before the parts, then re-layered
     // below (§83 ADD) above the hat with the hands above it.
     this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
@@ -4288,12 +4261,11 @@ class Game extends Phaser.Scene {
     // §83 ADD (user order): layering — where hat and weapon overlap
     // the WEAPON renders above the hat; the HANDS stay above the
     // weapon at the grip (established rule). Final order:
-    // cosmetic < feet/body < hat < weapon < hands.
+    // feet/body < hat < weapon < hands.
     this.char.bringToTop(this.equipWeaponSpr);
     this.char.bringToTop(this.parts.handL.spr);
     this.char.bringToTop(this.parts.handR.spr);
     this.applyBodyFacing();
-    this.w_updateCosmetic();
     this.refreshEquipSprites();
   }
   // §54: swap the worn-item sprites to the current equipment (called
@@ -5270,9 +5242,6 @@ class Game extends Phaser.Scene {
     if (this.battleMode || this.atkStart != null) return false;
     this.atkStart = this.time.now;
     return true;
-  }
-  w_updateCosmetic() {
-    if (this.cosmeticSpr) this.cosmeticSpr.setVisible(state.housing.cosmetic === 'magic-circle');
   }
   w_refreshHousing() {
     if (state.map !== 'street') {

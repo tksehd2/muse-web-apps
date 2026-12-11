@@ -464,8 +464,6 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 
 /* town menu (ported structure; §58 rows simplified above) */
 .town-menu { grid-template-rows: min-content minmax(0, 1fr); }
-.cosmetic-menu { display: grid; place-items: center; padding: 2px 6px; min-height: 31px; }
-.cosmetic-menu .decor-icon { width: 24px; height: 24px; }
 /* §60: sound toggle — drawn speaker icon at the title row's far right. */
 .sound-menu { display: grid; place-items: center; padding: 2px 6px; min-height: 31px; }
 .sound-menu .sound-icon { width: 24px; height: 24px; }
@@ -536,14 +534,22 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 .panel-body.equip-result { align-content: center; text-align: center; cursor: pointer; }
 /* §108 vending gacha: machine art centred in the panel zone; the
    pull beat shakes it while a capsule drops out and pops, then the
-   result art + 「てにいれた！」 replace it. */
-.panel-body.gacha-body { display: grid; gap: 6px; align-content: center; justify-items: center; padding: 3px; min-height: 0; }
-.gacha-stage { position: relative; display: grid; place-items: center; min-height: 0; }
-.gacha-machine { height: min(118px, 24dvh); width: auto; object-fit: contain; }
+   result art + 「てにいれた！」 replace it.
+   §120 (user screenshot + correction): the art had a fixed height
+   (118px) inside an align-content:center body, so on a short panel
+   (browser chrome) it overflowed its row and painted over the
+   title text and the 50G button. Robust layout for ALL sizes: the
+   stage takes the flexible row (minmax(0, 1fr)), the title text
+   keeps its own auto row, buttons stay in the footer flow, and the
+   art fills the stage height capped at its authored size — it
+   shrinks with the available space, never overlaps. */
+.panel-body.gacha-body { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; justify-items: center; padding: 3px; min-height: 0; }
+.gacha-stage { position: relative; display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; min-width: 0; }
+.gacha-machine { height: 100%; max-height: 118px; width: auto; max-width: 100%; min-height: 0; object-fit: contain; }
 .gacha-machine.shaking { animation: gacha-shake .12s linear 6; }
 .gacha-capsule { position: absolute; left: 50%; bottom: 6px; width: 44px; height: 44px; object-fit: contain; opacity: 0; }
 .gacha-capsule.dropping { animation: gacha-drop 1.05s ease-in forwards; }
-.gacha-result-art { height: min(120px, 26dvh); width: auto; object-fit: contain; animation: gacha-pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+.gacha-result-art { height: 100%; max-height: 120px; width: auto; max-width: 100%; min-height: 0; object-fit: contain; animation: gacha-pop .45s cubic-bezier(.2, 1.6, .4, 1); }
 .gacha-result-text { text-align: center; }
 @keyframes gacha-shake {
   0%, 100% { transform: translateX(0) rotate(0); }
