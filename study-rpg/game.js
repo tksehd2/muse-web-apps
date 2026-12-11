@@ -3527,6 +3527,16 @@ function placeSticker(id) {
   bridge.world.refreshStickers();
   ui.stickerInventory(state);
 }
+// §118 (user order): unplace — circle-X at the sticker's top-right
+// in edit mode. Placement removed; available count returns +1
+// (owned pool untouched, available = owned - placed).
+function unplaceSticker(index) {
+  if (!state.housing.stickers[index]) return;
+  state.housing.stickers.splice(index, 1);
+  persist();
+  bridge.world.refreshStickers();
+  ui.stickerInventory(state);
+}
 
 function setCosmetic(id) {
   if (!wearCosmetic(state.housing, id || null)) return;
@@ -3644,6 +3654,14 @@ ui.game.addEventListener('pointerdown', event => {
   // the drag alive outside the sticker. Position persists on drop.
   if (phase === 'decorate' && event.button === 0 && event.isPrimary &&
       event.target.closest('#canvas-frame')) {
+    // §118: circle-X unplace wins over drag — tapping it removes
+    // the sticker and never starts a drag.
+    const removeIndex = bridge.world.stickerRemoveAt(event.clientX, event.clientY);
+    if (removeIndex >= 0) {
+      unplaceSticker(removeIndex);
+      event.preventDefault();
+      return;
+    }
     if (bridge.world.stickerDragStart(event.clientX, event.clientY)) {
       event.target.closest('#canvas-frame').setPointerCapture?.(event.pointerId);
       event.preventDefault();
@@ -3753,10 +3771,11 @@ const worldCY = () => AY + 2 + ACTIVE_R - 72;
 // Band texture (§39, user decision 2026-12-10): the §36 spiral is
 // replaced by a SINGLE ring whose texture IS the full visible
 // cross-section — surface line at the picture's top edge, strata
-// running to its bottom edge. §40 (user spec 2026-12-10) replaced
-// the art with the final 3-strata tile: light-brown wood-grain top,
-// dark-brown doodle middle, grey stone + fossils bottom; BAND.fill
-// is re-sampled from the new art's bottom (stone) tone. The method
+// running to its bottom edge. §117 (user choice 2026-12-11): the
+// drawer cross-section tile (§116 variant 1) replaces the §40 tile —
+// drawer-bottom board top, buried stationery middle, dark under-
+// drawer shadow bottom; BAND.fill is sampled from the bottom tone.
+// The method
 // is settled: the 1280x128
 // spec texture displayed at depth 132 (vertical stretch +3.125%,
 // measured in §38 at ≈1.07 sy/sx). At exactly depth 128 a ~6-unit
@@ -3768,7 +3787,7 @@ const worldCY = () => AY + 2 + ACTIVE_R - 72;
 // it is sampled WHOLE per segment and the engine works in the spec's
 // logical units). segPx = logical texture width = world length of
 // one repeat segment.
-const BAND = { tex: 'band-final', segPx: 1280, depth: 132, fill: 0x9b9b9b };
+const BAND = { tex: 'band-variant1-drawer', segPx: 1280, depth: 132, fill: 0x6e5036 };
 // BASE_R / CIRC / wrap helpers are defined with the world model above
 // (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
@@ -3881,7 +3900,8 @@ class Game extends Phaser.Scene {
     // §115: piggy-bank colour variants (pink is 'piggy-bank' above).
     ['blue', 'yellow', 'ribbon'].forEach(v =>
       this.load.image('piggy-bank-' + v, A + 'piggy-bank-' + v + '.png'));
-    this.load.image('band-final', A + 'band-final.webp');
+    // §117: drawer cross-section band (user chose §116 variant 1).
+    this.load.image('band-variant1-drawer', A + 'band-variant1-drawer.webp');
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
     // so it sits behind the foreground — the §78 drawn grid read too sharp.
@@ -3920,6 +3940,9 @@ class Game extends Phaser.Scene {
     // §102: drag-mode cross-arrows overlay (model-drawn doodle,
     // assets/icon-drag-cross.png 144x144, displayed 72 world units).
     this.load.image('icon-drag-cross', A + 'icon-drag-cross.png');
+    // §118: sticker unplace button — model-drawn doodle circle-X
+    // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
+    this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
   }
 
   create() {
@@ -4713,7 +4736,7 @@ class Game extends Phaser.Scene {
   // a sticker at a tablet's sky edge is simply off-screen on a phone.
   buildStickers() {
     if (!this.stickerC) return;
-    this.stickerObjs.forEach(o => { o.spr.destroy(); o.cross.destroy(); });
+    this.stickerObjs.forEach(o => { o.spr.destroy(); o.cross.destroy(); o.remove.destroy(); });
     this.stickerObjs = [];
     (state.housing.stickers ?? []).forEach((p, index) => {
       if (p.planet !== state.planet) return;
@@ -4722,7 +4745,12 @@ class Game extends Phaser.Scene {
       const cross = this.add.image(0, 0, 'icon-drag-cross').setOrigin(0.5, 0.5)
         .setScale(0.5).setVisible(!!this.decorateMode);
       this.stickerDragC.add(cross);
-      const o = { spr, cross, index };
+      // §118: unplace circle-X at the sticker's top-right corner,
+      // edit mode only (same overlay layer as the drag cross).
+      const remove = this.add.image(0, 0, 'icon-sticker-remove').setOrigin(0.5, 0.5)
+        .setScale(0.5).setVisible(!!this.decorateMode);
+      this.stickerDragC.add(remove);
+      const o = { spr, cross, remove, index };
       this.placeStickerObj(o);
       this.stickerObjs.push(o);
     });
@@ -4733,6 +4761,11 @@ class Game extends Phaser.Scene {
     const x = r * Math.sin(th), y = -r * Math.cos(th);
     o.spr.setPosition(x, y).setRotation(th);
     o.cross.setPosition(x, y).setRotation(th);
+    // §118: remove button rides the sticker's top-right corner
+    // (local +w/2,-h/2 rotated into container space).
+    const lx = o.spr.width / 2, ly = -o.spr.height / 2;
+    const c = Math.cos(th), s = Math.sin(th);
+    o.remove.setPosition(x + lx * c - ly * s, y + lx * s + ly * c).setRotation(th);
   }
   // Client point -> sticker-container local coords (inverse of the
   // rigid planet transform: translate by the fixed centre, rotate
@@ -5155,7 +5188,19 @@ class Game extends Phaser.Scene {
   w_setDecorateMode(on) {
     this.decorateMode = !!on;
     if (!on) this.stickerDrag = null;
-    this.stickerObjs.forEach(o => o.cross.setVisible(!!on));
+    this.stickerObjs.forEach(o => { o.cross.setVisible(!!on); o.remove.setVisible(!!on); });
+  }
+  // §118: hit-test the unplace circle-X buttons (topmost first).
+  // Returns the placement index in state.housing.stickers, or -1.
+  // Radius padded past the 48-unit badge so it stays tappable.
+  w_stickerRemoveAt(clientX, clientY) {
+    if (!this.decorateMode) return -1;
+    const local = this.stickerLocal(clientX, clientY);
+    for (let i = this.stickerObjs.length - 1; i >= 0; i--) {
+      const o = this.stickerObjs[i];
+      if (Math.hypot(local.x - o.remove.x, local.y - o.remove.y) <= 34) return o.index;
+    }
+    return -1;
   }
   w_refreshStickers() { this.buildStickers(); }
   w_stickerDragStart(clientX, clientY) {
