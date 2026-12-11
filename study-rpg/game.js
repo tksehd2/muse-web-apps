@@ -1496,26 +1496,15 @@ function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACT
 }
 
 // =====================================================================
-// title-motion.js — adapted: the title preview draws the protagonist rig
-// (pencil/eraser parts) instead of the old human actor sheet.
+// §150 (user order): the title preview uses the CURRENT in-game rig —
+// same part assets (part-*.png), same PARTS/EPARTS geometry, same
+// rigUpdate pose formulas. The old title-only copies (title-part-*.png,
+// deleted) and RIG_GEOMETRY are gone. Audit finding: the title copies
+// were the same artwork at ~4.8x resolution, but the title had its own
+// geometry/pose math and Math.round() position quantization in the
+// 144px logical space (1 logical px \u2248 3 CSS px), which made the
+// animation step/chop. Positions are now float, exactly like Phaser.
 // =====================================================================
-const RIG_GEOMETRY = Object.freeze({
-  pencil: {
-    anchor: [337, 850],
-    parts: {
-      body: { dx: 0, dyBottom: -79 }, handL: { dx: -242, dyCenter: -401 }, handR: { dx: 239, dyCenter: -401 },
-      footL: { dx: -96, dyCenter: -50 }, footR: { dx: 131, dyCenter: -48 },
-    },
-  },
-  eraser: {
-    anchor: [329, 845],
-    parts: {
-      body: { dx: 0, dyBottom: -137 }, handL: { dx: -269, dyCenter: -334 }, handR: { dx: 265, dyCenter: -334 },
-      footL: { dx: -87, dyCenter: -74 }, footR: { dx: 90, dyCenter: -75 },
-    },
-  },
-});
-
 function titleRandom() {
   return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 }
@@ -1529,29 +1518,29 @@ function animateTitleHero(canvas, state) {
     const imgs = {};
     for (const name of ['body', 'handL', 'handR', 'footL', 'footR']) {
       const img = new Image();
-      img.src = `assets/title-part-${who}-${name}.png`;
+      img.src = `assets/part-${who}-${name}.png`;
       imgs[name] = img;
     }
     if (who === 'eraser') { // §24: left-facing body, MONO print intact
       const l = new Image();
-      l.src = 'assets/title-part-eraser-bodyL.png';
+      l.src = 'assets/part-eraser-bodyL.png';
       imgs.bodyL = l;
     }
     return imgs;
   };
   const heroes = {
-    [appearance]: { geo: RIG_GEOMETRY[appearance], imgs: loadParts(appearance) },
-    [companion]: { geo: RIG_GEOMETRY[companion], imgs: loadParts(companion) },
+    [appearance]: loadParts(appearance),
+    [companion]: loadParts(companion),
   };
   const g = canvas.getContext('2d');
   // §147 quality fix: logical space 144x96, backing store 8x.
   const SS = 8, logicalWidth = 144, logicalHeight = 96;
   canvas.width = logicalWidth * SS; canvas.height = logicalHeight * SS;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const foot = 84;              // foot line in the 144x96 logical canvas
-  const sc = 52 / 850;          // crop units -> preview px (hero ~52px tall)
-  // §147: equipped weapon/hat from the save ride the selected hero.
-  const K = 0.291;
+  const foot = 84;              // foot line (char origin) in logical px
+  const S = 0.29;               // game units -> logical px (pencil ~49px)
+  // §147: equipped weapon/hat from the save ride the selected hero,
+  // placed by the in-game rules (HAT_ANCHOR/HAT_ORIGIN/EQUIP_ORIGIN).
   const equipImgs = {};
   for (const slot of ['weapon', 'head']) {
     const id = state.equipped?.[slot];
@@ -1561,71 +1550,89 @@ function animateTitleHero(canvas, state) {
       equipImgs[slot] = img;
     }
   }
-  let handle, last, target = 50, x = 50, direction = 1, changed = 0, idleUntil = 0, walkDist = 0;
+  let handle, last, target = 50, x = 50, direction = 1, idleUntil = 0, walkDist = 0;
   const companionX = 100;
 
+  // Pose offsets in game units — Game.rigUpdate's formulas verbatim
+  // (walkPhase = distance/34, idle phase = t/380).
+  function rigPose(t, moving, ph) {
+    if (moving) return {
+      footL: [3.2 * Math.sin(ph), -2.1 * Math.max(0, Math.sin(ph)), 0],
+      footR: [3.2 * Math.sin(ph + Math.PI), -2.1 * Math.max(0, Math.sin(ph + Math.PI)), 0],
+      body: [0, -0.8 * Math.abs(Math.sin(ph)), 0.038 * Math.sin(ph)],
+      handL: [-2.3 * Math.sin(ph), 0.5 * Math.sin(2 * ph), 0.12 * Math.sin(ph)],
+      handR: [2.3 * Math.sin(ph), 0.5 * Math.sin(2 * ph + Math.PI), -0.12 * Math.sin(ph)],
+    };
+    const p = t / 380;
+    return {
+      footL: [0, 0, 0], footR: [0, 0, 0],
+      body: [0, 0.7 * Math.sin(p), 0.01 * Math.sin(p)],
+      handL: [0, 0.6 * Math.sin(p + 0.8), 0.09 * Math.sin(p + 0.8)],
+      handR: [0, 0.6 * Math.sin(p + 0.8 + Math.PI), -0.09 * Math.sin(p + 0.8)],
+    };
+  }
+
   function drawHero(who, hx, dir, pose, equipped) {
-    const { geo, imgs } = heroes[who];
-    const drawPart = (name, dxPx, dyPx, rot) => {
+    const geo = who === 'pencil' ? PARTS : EPARTS;
+    const imgs = heroes[who];
+    // Part centre in logical px; positions mirror with facing exactly
+    // like applyFacing/rigUpdate (bx * F). No rounding (§150).
+    const partPos = name => {
+      const p = geo[name], q = pose[name];
+      return [hx + (p.x + q[0]) * dir * S, foot + (p.y + q[1]) * S, q[2] * dir];
+    };
+    const drawPart = name => {
       const useL = name === 'body' && who === 'eraser' && dir < 0;
       const img = useL ? imgs.bodyL : imgs[name];
       if (!img || !img.complete || !img.naturalWidth) return;
-      const p = geo.parts[name];
-      const w = img.naturalWidth * sc, h = img.naturalHeight * sc;
-      const cx = hx + (p.dx + dxPx) * sc * dir;
-      const cy = name === 'body'
-        ? foot + (p.dyBottom + dyPx) * sc - h
-        : foot + (p.dyCenter + dyPx) * sc - h / 2;
+      const p = geo[name];
+      const [cx, cy, rot] = partPos(name);
+      // Flip rules (§68/§72): footL flips opposite; eraser body never
+      // flips (bodyL texture swap); everything else flips with facing.
+      const flip = name === 'body' && who === 'eraser' ? 1
+        : name === 'footL' ? -dir : dir;
+      const w = img.naturalWidth * S, h = img.naturalHeight * S;
       g.save();
-      g.translate(Math.round(cx), Math.round(cy + h / 2));
-      g.scale(useL ? 1 : dir, 1);
-      g.rotate(rot * (useL ? 1 : dir));
-      g.drawImage(img, -w / 2, -h / 2, w, h);
+      g.translate(cx, cy);
+      g.scale(flip, 1);
+      g.rotate(rot * flip);
+      g.drawImage(img, -w * p.ox, -h * p.oy, w, h);
       g.restore();
     };
     // In-game layer order: feet/body < hat < weapon < hands (§83).
-    drawPart('footL', ...pose.footL);
-    drawPart('footR', ...pose.footR);
-    drawPart('body', ...pose.body);
+    drawPart('footL');
+    drawPart('footR');
+    drawPart('body');
     if (equipped) {
       const hat = equipImgs.head;
-      if (hat?.complete && hat.naturalWidth && imgs.body.naturalWidth) {
-        const bp = geo.parts.body;
-        const bodyTop = foot + (bp.dyBottom + pose.body[1]) * sc - imgs.body.naturalHeight * sc;
-        const seatY = bodyTop + (who === 'pencil' ? 8 : 5);
-        const w = hat.naturalWidth * K, h = hat.naturalHeight * K;
+      if (hat?.complete && hat.naturalWidth) {
+        const [bx, by, brot] = partPos('body');
+        const d = HAT_ANCHOR[who] * S;
+        const w = hat.naturalWidth * S, h = hat.naturalHeight * S;
         g.save();
-        g.translate(hx + pose.body[0] * sc * dir, seatY);
-        g.scale(dir, 1); g.rotate(pose.body[2] * dir);
-        g.drawImage(hat, -w / 2, -h * (96 / 110), w, h);
+        g.translate(bx + d * Math.sin(brot), by - d * Math.cos(brot));
+        g.scale(dir, 1); g.rotate(brot * dir);
+        g.drawImage(hat, -w * HAT_ORIGIN[0], -h * HAT_ORIGIN[1], w, h);
         g.restore();
       }
       const weapon = equipImgs.weapon;
       if (weapon?.complete && weapon.naturalWidth) {
-        const hp = geo.parts.handR;
-        const cx = hx + (hp.dx + pose.handR[0]) * sc * dir;
-        const cy = foot + (hp.dyCenter + pose.handR[1]) * sc;
+        const [cx, cy, rot] = partPos('handR'); // front hand (§127)
         const o = EQUIP_ORIGIN[state.equipped.weapon] ?? [0.5, 0.88];
-        const w = weapon.naturalWidth * K, h = weapon.naturalHeight * K;
+        const w = weapon.naturalWidth * S, h = weapon.naturalHeight * S;
         g.save();
         g.translate(cx, cy);
-        g.scale(dir, 1); g.rotate(pose.handR[2] * dir);
+        g.scale(dir, 1); g.rotate(rot * dir);
         g.drawImage(weapon, -w * o[0], -h * o[1], w, h);
         g.restore();
       }
     }
-    drawPart('handL', ...pose.handL);
-    drawPart('handR', ...pose.handR);
+    drawPart('handL');
+    drawPart('handR');
   }
 
-  const idlePose = b => ({
-    footL: [0, 0, 0], footR: [0, 0, 0],
-    handL: [0, 3 * b, .09 * b], handR: [0, -3 * b, -.09 * b],
-    body: [0, 3.5 * b, .01 * b],
-  });
-
   function tick(now) {
-    if (!last) { last = now; changed = now; idleUntil = now + 1100 + titleRandom() * 1700; }
+    if (!last) { last = now; idleUntil = now + 1100 + titleRandom() * 1700; }
     const dt = Math.min(40, now - last);
     last = now;
     if (!reduced && x === target && now >= idleUntil) {
@@ -1633,35 +1640,22 @@ function animateTitleHero(canvas, state) {
       if (x < 42) direction = 1;
       if (x > 58) direction = -1;
       target = Math.max(34, Math.min(66, x + direction * (10 + titleRandom() * 10)));
-      changed = now;
       idleUntil = now + 1900 + titleRandom() * 2100;
     }
     const moving = x !== target;
     if (moving) {
       const stepPx = Math.min(dt * .043, Math.abs(target - x));
       x += Math.sign(target - x) * stepPx;
-      walkDist += stepPx;
+      walkDist += stepPx / S; // game units, for walkPhase = rs/34
     }
-    const t = now / 1000;
-    const ph = walkDist / 34 * Math.PI;
     g.setTransform(SS, 0, 0, SS, 0, 0);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
     g.clearRect(0, 0, logicalWidth, logicalHeight);
-    let pose;
-    if (moving && !reduced) {
-      pose = {
-        footL: [15 * Math.sin(ph), -10 * Math.max(0, Math.sin(ph)), 0],
-        footR: [15 * Math.sin(ph + Math.PI), -10 * Math.max(0, Math.sin(ph + Math.PI)), 0],
-        handL: [-11 * Math.sin(ph), 2.5 * Math.sin(2 * ph), .12 * Math.sin(ph)],
-        handR: [11 * Math.sin(ph), 2.5 * Math.sin(2 * ph + Math.PI), -.12 * Math.sin(ph)],
-        body: [0, -4 * Math.abs(Math.sin(ph)), .038 * Math.sin(ph)],
-      };
-    } else {
-      pose = idlePose(reduced ? 0 : Math.sin(t * 1000 / 380));
-    }
+    const pose = rigPose(now, moving && !reduced, walkDist / 34);
     drawHero(appearance, x, direction, pose, true);
     // companion beside, facing the selected hero, idle breathing
-    drawHero(companion, companionX, -1, idlePose(reduced ? 0 : Math.sin(t * 1000 / 380 + 1.7)), false);
+    // (phase offset so the two don't breathe in sync)
+    drawHero(companion, companionX, -1, rigPose(now + 646, false, 0), false);
     handle = requestAnimationFrame(tick);
   }
   handle = requestAnimationFrame(tick);
