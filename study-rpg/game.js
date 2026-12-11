@@ -1397,6 +1397,75 @@ const uiPicture = (id, className = 'ui-icon') =>
   `<img class="${className}" src="assets/icon-${id}.png" alt="" draggable="false">`;
 const icon = (kind, id, label = '') =>
   `<img class="${kind}-icon" src="assets/icon-${kind}-${html(id)}.png" alt="${html(label)}">`;
+// §104 (user order): shop item art is margin-trimmed AT RUNTIME —
+// equip sprites are padded canvases (cap seat-centred for flipX),
+// so in shop lists/details the item sat small inside big empty
+// margins. Scan each image's alpha bbox on an offscreen canvas,
+// cache the cropped copy per src, and swap it in for display only;
+// the in-game equip sprites/anchors are untouched. No pre-generated
+// trimmed asset files.
+const trimmedArtCache = new Map(); // src -> Promise<dataURL|null>
+const trimmedArtReady = new Map(); // src -> dataURL (resolved)
+function trimmedArt(src) {
+  if (!trimmedArtCache.has(src)) {
+    trimmedArtCache.set(src, new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          const data = ctx.getImageData(0, 0, w, h).data;
+          let minX = w, minY = h, maxX = -1, maxY = -1;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              if (data[(y * w + x) * 4 + 3] > 10) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          if (maxX < 0 || (minX === 0 && minY === 0 && maxX === w - 1 && maxY === h - 1)) {
+            resolve(null); // empty or already tight — keep original
+            return;
+          }
+          const crop = document.createElement('canvas');
+          crop.width = maxX - minX + 1;
+          crop.height = maxY - minY + 1;
+          crop.getContext('2d').drawImage(canvas, minX, minY, crop.width, crop.height, 0, 0, crop.width, crop.height);
+          const url = crop.toDataURL();
+          trimmedArtReady.set(src, url);
+          resolve(url);
+        } catch { resolve(null); }
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    }));
+  }
+  return trimmedArtCache.get(src);
+}
+const TRIM_SELECTOR = '.merchant-list .icon img, .detail-art img';
+function trimShopArt(root) {
+  root.querySelectorAll(TRIM_SELECTOR).forEach(img => {
+    if (img.dataset.trimmed) return;
+    img.dataset.trimmed = '1';
+    const src = img.getAttribute('src');
+    if (!src || src.startsWith('data:')) return;
+    const ready = trimmedArtReady.get(src);
+    if (ready) { img.src = ready; return; }
+    trimmedArt(src).then(url => { if (url && img.isConnected) img.src = url; });
+  });
+}
+// Panels re-render via innerHTML; watch for new shop art and trim it.
+function watchShopArt(content) {
+  trimShopArt(content);
+  new MutationObserver(() => trimShopArt(content))
+    .observe(content, { childList: true, subtree: true });
+}
 const button = (label, cmd, { arg = '', primary = false, disabled = false } = {}) =>
   `<button type="button" class="action${primary ? ' primary' : ''}" data-cmd="${cmd}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>${html(label)}</button>`;
 // §83 (user order): confirm/cancel choices are a VERTICAL list —
@@ -1527,6 +1596,7 @@ function noteBox(note) {
 function makePanels() {
   const game = document.querySelector('#game');
   const content = document.querySelector('#panel-content');
+  watchShopArt(content); // §104: runtime margin trim for shop art
   const titleLayer = document.querySelector('#title-layer');
   const titleContent = document.querySelector('#title-content');
   let preview;

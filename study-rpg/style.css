@@ -484,11 +484,12 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
    bigger than the menu's; the detail view is its own layout —
    large actual image left (spanning both rows), name right of it
    with the grade at that row's end, description on the next row. */
-.merchant-list .gear-card .icon { width: 46px; height: 46px; }
-.merchant-list .gear-card .icon img { width: 44px; height: 44px; object-fit: contain; }
-/* §101: sticker-shop rows show the decor art at the same size. */
-.merchant-list .decor-entry .icon { width: 46px; height: 46px; }
-.merchant-list .decor-entry .icon img { width: 44px; height: 44px; object-fit: contain; }
+/* §104 (user order): every shop list (weapon/armor/skill/sticker)
+   shows its item art in the same 46px icon box, runtime-trimmed
+   content contain-filling it — skill rows previously kept the
+   small 29px menu icon. */
+.merchant-list .skill .icon { width: 46px; height: 46px; }
+.merchant-list .skill .icon img { width: 44px; height: 44px; object-fit: contain; }
 /* §89 (user report): list rows get real breathing room — icon, name
    and description all sit INSIDE the row. Merchant gear rows are
    taller still: the §57 diagonal weapon art's bounding box is ~60px
@@ -504,16 +505,20 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
    shrinks with it — image always inside the card, never over the
    name/description/buttons. Full height keeps the §87 look. */
 .panel-body.shop-detail { display: grid; grid-template-rows: minmax(0, 1fr); gap: 8px; align-content: start; overflow-y: auto; padding: 3px; min-height: 0; }
+/* §104 (user order): NO card frame around the shop detail — the
+   border/accent bar/background are gone; image+name+description sit
+   directly in the panel. The art img fills its whole cell (the
+   runtime-trimmed content, §104 in game.js, contain-fits the
+   limiting dimension) instead of a forced square box that left
+   wide-short items (cap/band) small amid empty margins. */
 .item-detail {
   display: grid; grid-template-columns: 104px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr); column-gap: 12px; row-gap: 6px;
   height: min(134px, 100%); min-height: 0; container-type: size;
-  padding: 12px; background: var(--panel); color: var(--text);
-  border: 3px solid var(--ink); border-left: 6px solid var(--accent);
-  border-radius: 12px 5px 13px 6px / 6px 13px 5px 12px;
+  padding: 12px 3px; color: var(--text);
 }
-.detail-art { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; min-height: 0; }
-.detail-art img { width: min(100px, 100cqh); height: min(100px, 100cqh); max-width: 100%; object-fit: contain; }
+.detail-art { grid-column: 1; grid-row: 1 / 3; display: grid; place-items: center; min-height: 0; min-width: 0; }
+.detail-art img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .detail-head {
   grid-column: 2; grid-row: 1; display: flex; align-items: baseline;
   justify-content: space-between; gap: 10px; min-width: 0;
