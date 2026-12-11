@@ -1958,12 +1958,11 @@ function makePanels() {
       const items = DECOR.filter(item =>
         (state.housing.items[item.id] ?? 0) > 0 || stickerPlacedCount(state.housing, item.id) > 0)
         .map(item => {
-          const owned = state.housing.items[item.id] ?? 0;
           const placed = stickerPlacedCount(state.housing, item.id);
           const available = stickerAvailable(state.housing, item.id);
           return `<button type="button" class="skill decor-entry" data-cmd="place-sticker" data-arg="${item.id}"${available ? '' : ' disabled'}>
             <span class="icon" aria-hidden="true">${decorPicture(item)}</span><span class="label">${html(item.name)}</span>
-            <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ・ もっている ${owned}こ${placed ? ` ・ かざり ${placed}こ` : ''}</small><span class="row-price">かざれる ${available}こ</span>
+            <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span>${placed ? ` ・ かざり ${placed}こ` : ''}</small><span class="row-price">かざれる ${available}こ</span>
           </button>`;
         }).join('');
       content.innerHTML = `<section class="merchant-panel" aria-label="かざる">
@@ -1999,7 +1998,7 @@ function makePanels() {
           <div class="item-detail" style="--accent:${element.accent}">
             <span class="detail-art" aria-hidden="true">${icon('skill', skill.id)}</span>
             <div class="detail-head"><span class="detail-name">${html(skill.name)}</span><span class="detail-grade">グレード${skill.tier + 1}</span></div>
-            <p class="detail-desc">${icon('element', elementId, element.label)}${html(skillValue(skill))} ・ ${html(SUBJECTS[skill.subject].label)}（${html(SUBJECTS[skill.subject].reading)}）の ${skill.kind === 'heal' ? 'かいふくわざ' : 'こうげきわざ'}</p>
+            <p class="detail-desc">${icon('element', elementId, element.label)}${html(skillValue(skill))}</p>
           </div>
         </div>`, owned
           ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
@@ -2016,7 +2015,7 @@ function makePanels() {
           <div class="item-detail" style="--accent:#e58bb1">
             <span class="detail-art" aria-hidden="true">${decorPicture(item)}</span>
             <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade decor-rank" data-rarity="${item.rarity}">${item.rarity}</span></div>
-            <p class="detail-desc">${item.cosmetic ? 'あしもとの えんしゅつ' : `かざれる シール ・ ${item.width}×${item.height}`}${owned ? ` ・ もっている ${owned}こ` : ''}</p>
+            <p class="detail-desc">${[item.cosmetic ? 'あしもとの えんしゅつ' : '', owned ? `もっている ${owned}こ` : ''].filter(Boolean).join(' ・ ')}</p>
           </div>
         </div>`, confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
@@ -2029,7 +2028,7 @@ function makePanels() {
         <div class="item-detail" style="--accent:#${color}">
           <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}.png" alt=""></span>
           <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade">グレード${item.grade}</span></div>
-          <p class="detail-desc">${html(GEAR_SLOTS[item.slot])} ・ ${html(gearDescription(item))}</p>
+          <p class="detail-desc">${html(gearDescription(item))}</p>
         </div>
       </div>`, owned
         ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
