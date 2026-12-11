@@ -3654,7 +3654,7 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
@@ -4406,7 +4406,7 @@ class Game extends Phaser.Scene {
       || { back: [], front: [] };
     const texFor = e => e.type === 'tree'
       ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
-      : e.type;   // buildings ('house'/'weapon-a'/'weapon-b'/'skill-fire'/'skill-water'/'skill-grass'/'clinic'): texture key == type name
+      : e.type;   // buildings ('weapon-a'/'weapon-b'/'skill-fire'/'skill-water'/'skill-grass'/'sticker-shop'/'clinic'): texture key == type name
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
@@ -4418,15 +4418,11 @@ class Game extends Phaser.Scene {
     //     reaches ~250/234/245 of 256 within 2 units of the bottom;
     //     §45 skill shops ~190+ of their 212–230 content width);
     //     at 10 the walls visibly enter the ground.
-    //   house: 15 — the dome's bottom corners round over ~5 units
-    //     (width 149 at 2 up, 226 of 256 at 5 up); 15 ≈ the old
-    //     30-at-538px scaled to the 256 box, cutting the dome where
-    //     it is ~90% wide with the whole rounded tip buried.
     //   clinic: 10 (§46) — flat base like the shops (opaque width
     //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
     //     the A-sign's leg tip is the only thing below the base line
     //     and buries with the rest.
-    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, house: 15, clinic: 10 };
+    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, clinic: 10 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
@@ -4806,10 +4802,7 @@ class Game extends Phaser.Scene {
       if (ts === undefined) return null;
       const p = this.polar(ts, this.rAt(ts));
       let h = 150;
-      if (target.kind === 'door') {
-        const ho = (this.streetObjs || []).find(s2 => s2.kind === 'house' && s2.house.id === target.id);
-        if (ho) h = ho.spr.height;
-      } else if (target.kind === 'tape') h = 558;
+      if (target.kind === 'tape') h = 558;
       else {
         const ro = this.residentObjs?.get(target.id);
         if (ro) h = ro.spr.height;

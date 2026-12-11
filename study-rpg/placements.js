@@ -10,14 +10,14 @@
 // each with two lists:
 //
 //   back:  objects on the BACK layer — behind the hero. This is the
-//          layer ACTION objects (houses/shops you can interact with)
+//          layer ACTION objects (shops you can interact with)
 //          must live on, and decoration may live here too.
 //   front: objects on the FRONT layer — they pass IN FRONT of the
 //          hero. DECORATION ONLY: never put anything the player
 //          interacts with here.
 //
 // ENTRY FIELDS:
-//   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' |
+//   type:    'tree' | 'weapon-a' | 'weapon-b' |
 //            'skill-fire' | 'skill-water' | 'skill-grass' |
 //            'sticker-shop' | 'clinic' |
 //            'foe'
@@ -44,7 +44,7 @@
 //   variant: (optional) tree only: 'gold' → the golden tree sprite
 //            (prop-tree-gold). Omit for the normal green tree.
 //   flip:    (optional) true mirrors the sprite horizontally
-//            (e.g. a house whose door sits on the other side).
+//            (e.g. a building whose door sits on the other side).
 //   foe:     ('foe' entries only) monster id in the engine's
 //            FOE_TYPES ('stapler').
 //   range:   ('foe' entries only, optional) patrol half-range in
@@ -61,7 +61,6 @@
 const PLACEMENTS = {
   'ichichome': {
     back: [
-      { type: 'house', deg: 15 },
       { type: 'tree',  deg: 39.6 },
       // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
       // (s=1584) and clear of the tape tower (s=1680): no visual or
@@ -69,7 +68,6 @@ const PLACEMENTS = {
       { type: 'clinic', deg: 62 },
       // Field foe (§48): stapler (소가), patrols 94–106°.
       { type: 'foe', foe: 'stapler', deg: 100, range: 6 },
-      { type: 'house', deg: 130 },
       { type: 'tree',  deg: 152.8 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
       // shops stuck right together (따닥), then the THREE skill
@@ -87,14 +85,11 @@ const PLACEMENTS = {
       { type: 'skill-grass', deg: 227.5 },
       // Sticker shop (§101): stuck right onto the cluster's end —
       // content 256 wide, ~10-unit edge gap from skill-grass
-      // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°. The house
-      // that sat at 245° moved to 251.3° to keep the same gap.
+      // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°.
       { type: 'sticker-shop', deg: 238.9 },
-      { type: 'house', deg: 251.3 },
       { type: 'tree',  deg: 271.7 },
       // Field foe (§48): stapler (소가), patrols 294–306°.
       { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
-      { type: 'house', deg: 330, flip: true },
     ],
     front: [
       { type: 'tree', deg: 59.4,  variant: 'gold' },
@@ -109,11 +104,9 @@ const PLACEMENTS = {
       // tape/arrival point (s=240), clear of the tape's trigger
       // range and of the tree at 19.1° (s≈272).
       { type: 'clinic', deg: 45 },
-      { type: 'house', deg: 110 },
       { type: 'tree',  deg: 149.0 },
       // Field foe (§48): stapler (소가), patrols 202–218°.
       { type: 'foe', foe: 'stapler', deg: 210, range: 8 },
-      { type: 'house', deg: 300, flip: true },
     ],
     front: [
       { type: 'tree', deg: 70.7,  variant: 'gold' },
