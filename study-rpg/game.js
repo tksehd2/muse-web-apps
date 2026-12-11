@@ -371,6 +371,9 @@ const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とて�
 // 목검/철검/럭키검/지팡이 and the yellow cap keep their old art.
 // 하치마끼 (band) is deleted. Legacy owned ids migrate in readSave
 // (LEGACY_GEAR_IDS). vest/raincoat stay inert legacy body data.
+// §140: dragon-sword art made opaque; -4/-2 filenames bust cache.
+const gearArtVer = id => id === 'dragon-sword' ? '-4' : '-3';
+const wiconGearVer = id => id === 'dragon-sword' ? '-2' : '';
 const FAMILIES = [
   { id: 'wood-sword', slot: 'weapon', effect: 'attack', grade: 1, name: 'きのつるぎ', price: 10, color: 0xc9a06a, desc: 'きで できた つるぎ。れんしゅうに ぴったり。' },
   { id: 'magic-rod', slot: 'weapon', effect: 'attack', grade: 1, name: 'まほうのつえ', price: 15, color: 0xff8358, desc: 'さきっぽに ひが ともる まほうの つえ。' },
@@ -1788,8 +1791,8 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
   // art (icon-skill-* is the same drawing as the in-battle
   // wicon-skill-*, at full resolution).
   const art = item && command === 'view-gear'
-    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}-3.png" alt="">`
-    : item ? icon('gear', item.family + '-3') : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
+    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}${gearArtVer(item.family)}.png" alt="">`
+    : item ? icon('gear', item.family + gearArtVer(item.family)) : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${art}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}
@@ -2252,7 +2255,7 @@ function makePanels() {
       const color = item.color.toString(16).padStart(6, '0');
       content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
         <div class="item-detail" style="--accent:#${color}">
-          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}-3.png" alt=""></span>
+          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}${gearArtVer(item.family)}.png" alt=""></span>
           <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade">グレード${item.grade}</span></div>
           <p class="detail-desc">${html(item.desc ?? '')}</p>
           <p class="detail-desc">${html(gearDescription(item))}</p>
@@ -4171,10 +4174,10 @@ class Game extends Phaser.Scene {
     this.load.image('fx-lose', A + 'fx-lose.png');
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     // §138: unique gear art per item; -3 filenames bust cache.
-    FAMILIES.forEach(f => this.load.image('wicon-gear-' + f.id, A + 'wicon-gear-' + f.id + '.png'));
+    FAMILIES.forEach(f => this.load.image('wicon-gear-' + f.id, A + 'wicon-gear-' + f.id + wiconGearVer(f.id) + '.png'));
     // Worn-item sprites (§54): one per weapon/head family.
     FAMILIES.filter(f => f.slot !== 'body')
-      .forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + '-3.png'));
+      .forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
     for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '-2.png');
     // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
