@@ -3998,9 +3998,11 @@ class Game extends Phaser.Scene {
       .forEach(k => this.load.image('equip-' + k, A + 'equip-' + k + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
     for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '.png');
-    // §102: drag-mode cross-arrows overlay (model-drawn doodle,
-    // assets/icon-drag-cross.png 144x144, displayed 72 world units).
-    this.load.image('icon-drag-cross', A + 'icon-drag-cross.png');
+    // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
+    // assets/icon-corner-bracket.png 96x96, one L per object corner,
+    // sized to the object so small items stay visible — replaces
+    // the §102 cross-arrows overlay).
+    this.load.image('icon-corner-bracket', A + 'icon-corner-bracket.png');
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
     this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
@@ -4052,7 +4054,7 @@ class Game extends Phaser.Scene {
     // the hero (10). Same rigid transform as worldC (fixed centre,
     // pure rotation), so stickers are glued to the planet, tangent-
     // oriented, vanish around the lap and come back. The drag
-    // cross-arrows live in their own container ABOVE the hero (20,
+    // corner brackets live in their own container ABOVE the hero (20,
     // below the interaction marker 30) so the indicator always reads
     // clearly over any sticker; visible only in decorate mode.
     this.stickerC = this.add.container(AX, worldCY()).setDepth(0);
@@ -4868,7 +4870,7 @@ class Game extends Phaser.Scene {
   // a sticker at a tablet's sky edge is simply off-screen on a phone.
   buildStickers() {
     if (!this.stickerC) return;
-    this.stickerObjs.forEach(o => { o.spr.destroy(); o.cross.destroy(); o.remove.destroy(); });
+    this.stickerObjs.forEach(o => { o.spr.destroy(); o.brackets.forEach(b => b.destroy()); o.remove.destroy(); });
     this.stickerObjs = [];
     (state.housing.stickers ?? []).forEach((p, index) => {
       if (p.planet !== state.planet) return;
@@ -4881,15 +4883,21 @@ class Game extends Phaser.Scene {
         ? this.add.image(0, 0, p.itemId).setOrigin(0.5, 1)
         : this.add.image(0, 0, 'decor-' + p.itemId).setOrigin(0.5, 0.5);
       (planetKind ? (p.layer === 'front' ? this.frontC : this.worldC) : this.stickerC).add(spr);
-      const cross = this.add.image(0, 0, 'icon-drag-cross').setOrigin(0.5, 0.5)
-        .setScale(0.5).setVisible(!!this.decorateMode);
-      this.stickerDragC.add(cross);
+      // §129: four corner brackets framing the object.
+      const brackets = [[0, 0, false, false], [1, 0, true, false],
+        [0, 1, false, true], [1, 1, true, true]].map(([ox, oy, fx, fy]) => {
+        const b = this.add.image(0, 0, 'icon-corner-bracket')
+          .setOrigin(ox, oy).setFlipX(fx).setFlipY(fy)
+          .setVisible(!!this.decorateMode);
+        this.stickerDragC.add(b);
+        return b;
+      });
       // §118: unplace circle-X at the sticker's top-right corner,
-      // edit mode only (same overlay layer as the drag cross).
+      // edit mode only (same overlay layer as the brackets).
       const remove = this.add.image(0, 0, 'icon-sticker-remove').setOrigin(0.5, 0.5)
         .setScale(0.5).setVisible(!!this.decorateMode);
       this.stickerDragC.add(remove);
-      const o = { spr, cross, remove, index };
+      const o = { spr, brackets, remove, index };
       this.placeStickerObj(o);
       this.stickerObjs.push(o);
     });
@@ -4904,7 +4912,17 @@ class Game extends Phaser.Scene {
     const centreLift = p.kind === 'planet' ? o.spr.height / 2 : 0;
     const cr = r + centreLift;
     o.cx = cr * Math.sin(th); o.cy = -cr * Math.cos(th);
-    o.cross.setPosition(o.cx, o.cy).setRotation(th);
+    // §129: brackets at the object's four corners, padded outward,
+    // arm length scaled to the object (small items stay uncovered).
+    const arm = Math.max(22, Math.min(44, Math.min(o.spr.width, o.spr.height) * 0.35));
+    const pad = 6, hw = o.spr.width / 2 + pad;
+    const top = (p.kind === 'planet' ? -o.spr.height : -o.spr.height / 2) - pad;
+    const bot = (p.kind === 'planet' ? 0 : o.spr.height / 2) + pad;
+    const cc = Math.cos(th), ss = Math.sin(th);
+    [[-hw, top], [hw, top], [-hw, bot], [hw, bot]].forEach(([lx2, ly2], i) => {
+      o.brackets[i].setPosition(x + lx2 * cc - ly2 * ss, y + lx2 * ss + ly2 * cc)
+        .setRotation(th).setScale(arm / 96);
+    });
     // §118: remove button rides the sticker's top-right corner
     // (local +w/2, top edge, rotated into container space).
     const lx = o.spr.width / 2, ly = p.kind === 'planet' ? -o.spr.height : -o.spr.height / 2;
@@ -5337,12 +5355,12 @@ class Game extends Phaser.Scene {
       if (room) { this.buildDecorLayer(room); this.buildGridLayer(room); }
     }
   }
-  // §102 decorate mode: cross overlays show only while the housing
+  // §102/§129 decorate mode: bracket overlays show only while the housing
   // inventory is open; closing cancels any drag in flight.
   w_setDecorateMode(on) {
     this.decorateMode = !!on;
     if (!on) this.stickerDrag = null;
-    this.stickerObjs.forEach(o => { o.cross.setVisible(!!on); o.remove.setVisible(!!on); });
+    this.stickerObjs.forEach(o => { o.brackets.forEach(b => b.setVisible(!!on)); o.remove.setVisible(!!on); });
   }
   // §118: hit-test the unplace circle-X buttons (topmost first).
   // Returns the placement index in state.housing.stickers, or -1.
@@ -5384,6 +5402,15 @@ class Game extends Phaser.Scene {
     if (!this.stickerDrag) return false;
     this.stickerDrag.movedClient = Math.max(this.stickerDrag.movedClient,
       Math.hypot(clientX - this.stickerDrag.startClientX, clientY - this.stickerDrag.startClientY));
+    // §129: while dragging, hide brackets + X for ALL objects so
+    // placement is judged on the objects alone; restored on release.
+    if (this.stickerDrag.movedClient > 8 && !this.stickerDrag.hidOverlay) {
+      this.stickerDrag.hidOverlay = true;
+      this.stickerObjs.forEach(o => {
+        o.brackets.forEach(b => b.setVisible(false));
+        o.remove.setVisible(false);
+      });
+    }
     const local = this.stickerLocal(clientX, clientY);
     const x = local.x - this.stickerDrag.offX, y = local.y - this.stickerDrag.offY;
     const p = state.housing.stickers[this.stickerDrag.obj.index];
@@ -5401,6 +5428,11 @@ class Game extends Phaser.Scene {
     if (!this.stickerDrag) return false;
     const { obj, movedClient } = this.stickerDrag;
     this.stickerDrag = null;
+    // §129: release restores brackets + X (edit mode still open).
+    if (this.decorateMode) this.stickerObjs.forEach(o => {
+      o.brackets.forEach(b => b.setVisible(true));
+      o.remove.setVisible(true);
+    });
     const p = state.housing.stickers[obj.index];
     if (movedClient <= 8 && p?.kind === 'planet') return { tapped: obj.index };
     return true;
