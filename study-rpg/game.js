@@ -2013,7 +2013,8 @@ function makePanels() {
       content.innerHTML = panel(null, '<div class="panel-body correct-feedback" role="status">せいかい！</div>');
     },
     // §94 (user spec): the game view carries ONLY the result title
-    // (かった！ / まけた…) with looping effects; the panel shows the
+    // (drawn WIN! / LOSE... lettering, §96) with looping effects;
+    // the panel shows the
     // detail lines ONE BY ONE, then a next arrow (▼) — tapping
     // after the arrow ends the presentation.
     resultLines(lines) {
@@ -2686,7 +2687,7 @@ function showBattleNote(activeQuiz, selected) {
 function continueBattle() {
   if (state.hp > 0) showBattle();
   else {
-    // §94: まけた… title in the game view; panel lines one by one
+    // §94: LOSE... title in the game view; panel lines one by one
     // (EXP 0 / gold 0 / hospital), next arrow, tap → respawn.
     (async () => {
       await runBattleResult([
@@ -2743,8 +2744,8 @@ async function winBattle() {
   const reward = rewardFor(state, foe);
   reward.decor = awardDecor(state.housing);
   persist();
-  // §94: かった！ title only in the game view (looping confetti /
-  // hero bounce); panel detail lines appear one by one, then the
+  // §94: WIN! title only in the game view (fluttering confetti /
+  // hero banzai); panel detail lines appear one by one, then the
   // next arrow — tapping after the arrow returns to the field.
   const lines = [{ cls: 'exp', html: `+${reward.exp} EXP` }];
   if (reward.levelUp) lines.push({ cls: 'level', html: 'レベルアップ！' });
@@ -3406,9 +3407,10 @@ class Game extends Phaser.Scene {
     // §86 ADD: guard-success barrier — model-drawn doodle ring
     // (assets/fx-barrier.png, 216x216 authored display size).
     this.load.image('fx-barrier', A + 'fx-barrier.png');
-    // §91: victory-title backdrop — model-drawn crayon starburst
-    // banner (assets/fx-victory-banner.png, 920x240 at 2x display).
-    this.load.image('fx-victory-banner', A + 'fx-victory-banner.png');
+    // §95/§96: result lettering — model-drawn doodle WIN! / LOSE...
+    // (assets/fx-win.png 920x397, assets/fx-lose.png 920x412).
+    this.load.image('fx-win', A + 'fx-win.png');
+    this.load.image('fx-lose', A + 'fx-lose.png');
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
     ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
       .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
@@ -3469,7 +3471,7 @@ class Game extends Phaser.Scene {
     this.makeBattleHud();
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
-    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.charFx = { dx: 0, dy: 0 };
+    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.banzaiStart = null; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
@@ -3839,6 +3841,30 @@ class Game extends Phaser.Scene {
         P.body.spr.setRotation(P.body.spr.rotation + lean * F);
       }
     } else this.armAngle = 0;
+    // §95 BANZAI (user order): victory motion = jumping with BOTH
+    // hands raised. Synced to the result jump tween (260ms up /
+    // 260ms down = 520ms period): hands rise from rest to above
+    // the head at the apex and come back down on landing; feet
+    // tuck slightly mid-air. The weapon copies the front hand
+    // below, so it stays gripped and tilts outward with the raise.
+    if (this.banzaiStart != null) {
+      const ph = ((t - this.banzaiStart) % 520) / 520;
+      const lift = Math.sin(Math.PI * ph);
+      const k = Math.pow(lift, 0.75);
+      const topY = state.appearance === 'eraser' ? -142 : -168;
+      for (const [hand, side] of [[P.handL, -1], [P.handR, 1]]) {
+        // Narrow V beside the head: wider puts the back hand off
+        // the left screen edge in portrait battle staging.
+        const rx = Math.max(44, Math.abs(hand.bx) - 10) * side;
+        const ry = topY + 4;
+        hand.spr.setPosition(
+          (hand.bx + (rx - hand.bx) * k) * F,
+          hand.by + (ry - hand.by) * k);
+        hand.spr.setRotation(0.45 * k * side * F);
+      }
+      P.footL.spr.y -= 7 * lift;
+      P.footR.spr.y -= 7 * lift;
+    }
     // Worn items (§54) ride the rig every frame: the weapon copies the
     // FRONT hand (right hand when facing right) — position, sway and
     // the §65 swing arc. §57 (user order): the upright art stands
@@ -5076,10 +5102,11 @@ class Game extends Phaser.Scene {
     }
   }
   // ---- §94 battle-result presentation (user spec) ----
-  // The game view carries ONLY the result title — win: 「かった！」
-  // on the drawn banner with confetti/sparkles LOOPING and the
-  // hero victory bounce looping for the whole result; lose:
-  // darken + 「まけた…」 + hero slump held. Detail lines live in
+  // The game view carries ONLY the result title — win: drawn WIN!
+  // lettering (§96) with confetti fluttering down around it and
+  // the hero jumping-banzai looping for the whole result (§95);
+  // lose: darken + drawn LOSE... lettering + hero slump held.
+  // Detail lines live in
   // the panel (controller runBattleResult reveals them one by
   // one, then the next arrow; tap after the arrow exits, tap
   // during the reveal fast-forwards — a_snapResult lands the
@@ -5121,18 +5148,33 @@ class Game extends Phaser.Scene {
   cleanupResultFx() {
     for (const t of this.resultTimers ?? []) t.remove();
     this.resultTimers = [];
+    for (const t of this.resultTweens ?? []) t.destroy();
+    this.resultTweens = [];
+    for (const o of this.resultConfetti ?? []) { this.tweens.killTweensOf(o); o.destroy(); }
+    this.resultConfetti = [];
     for (const o of this.resultObjs ?? []) { this.tweens.killTweensOf(o); o.destroy(); }
     this.resultObjs = [];
     this.resultFx = null;
     this.atkStart = null;
+    this.banzaiStart = null;
     if (this.charFx) { this.tweens.killTweensOf(this.charFx); this.charFx.dy = 0; }
     if (this.char) { this.tweens.killTweensOf(this.char); this.char.setScale(1); }
   }
-  resultText(x, y, text, size, color, stroke = '#3a2a1a') {
-    return this.resultObj(this.add.text(x, y, text, {
-      fontFamily: 'sans-serif', fontSize: `${size}px`, fontStyle: 'bold', color,
-      stroke, strokeThickness: Math.max(4, Math.round(size / 7)),
-    }).setOrigin(0.5).setDepth(47));
+  // §96: drawn WIN!/LOSE... lettering with a very subtle soft
+  // shadow copy behind it so the pale crayon separates from the
+  // paper background (no panel, no starburst — doodle look kept).
+  resultLettering(cx, y, key, width, fromScale = 0.3) {
+    const scale = width / 920;
+    const shadow = this.resultObj(this.add.image(cx + 3, y + 7, key)
+      .setDepth(46).setTint(0x5a4632).setScale(scale * fromScale).setAlpha(0));
+    shadow.setData('popScale', scale);
+    shadow.setData('finalAlpha', 0.16);
+    const title = this.resultObj(this.add.image(cx, y, key)
+      .setDepth(47).setScale(scale * fromScale).setAlpha(0));
+    title.setData('popScale', scale);
+    this.resultFx.shadow = shadow;
+    this.resultFx.title = title;
+    return { shadow, title };
   }
   resultPop(obj, ms = 300) {
     if (this.resultSkip) {
@@ -5144,31 +5186,74 @@ class Game extends Phaser.Scene {
       this.resultWait(ms + 60),
     ]);
   }
-  // Looping celebration for the whole win result (§94): confetti +
-  // sparkles keep cycling, hero keeps bouncing and swinging.
-  startResultLoops(cx) {
+  // Looping celebration for the whole win result (§94/§96):
+  // confetti pieces flutter gently DOWN from around the WIN!
+  // lettering — slow fall, side sway, paper-flip rotation, no
+  // burst/pop — looping until the result ends; hero keeps
+  // jumping banzai (§95).
+  startResultLoops(cx, titleW, titleY) {
     this.resultTimers = [];
-    const confetti = () => {
-      this.resultFx.cycles = (this.resultFx.cycles ?? 0) + 1;
-      if (this.fxConfetti) {
-        for (const c of [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487]) {
-          this.fxConfetti.setParticleTint(c);
-          this.fxConfetti.explode(6, cx, 240);
-        }
-      }
-      if (this.fxSpark) {
-        this.fxSpark.setParticleTint(0xfff3b0);
-        const hero = this.heroScreen();
-        this.fxSpark.explode(8, hero.x, hero.y - 90);
-      }
-    };
-    confetti();
-    this.resultTimers.push(this.time.addEvent({ delay: 700, loop: true, callback: confetti }));
-    this.resultTimers.push(this.time.addEvent({
-      delay: 1500, loop: true,
-      callback: () => { this.atkStart = this.time.now; },
-    }));
-    this.atkStart = this.time.now;
+    this.resultTweens = [];
+    this.resultConfetti = [];
+    this.resultFx.cycles = 0;
+    const palette = [0xff8fab, 0x70c8fc, 0xffd166, 0xa5e487, 0xc3a6ff];
+    const topY = titleY - 80;
+    const bottomY = 650;
+    const N = 42;
+    for (let i = 0; i < N; i++) {
+      const piece = this.add.image(0, 0, 'p-confetti')
+        .setDepth(45).setTint(palette[i % palette.length]);
+      const baseScale = 0.65 + Math.random() * 0.55;
+      piece.setScale(baseScale);
+      piece.rotation = Math.random() * Math.PI * 2;
+      piece.setData('baseX', cx + (Math.random() * 2 - 1) * titleW * 0.54);
+      const swayAmp = 16 + Math.random() * 26;
+      const fallMs = 3000 + Math.random() * 2000;
+      const startY = topY + Math.random() * 60;
+      // Pre-scatter through the fall so the sky is already full of
+      // drifting pieces when the title lands (no opening burst).
+      const progress = Math.random();
+      piece.setPosition(piece.getData('baseX'), startY + (bottomY - startY) * progress);
+      this.resultConfetti.push(piece);
+      // Side sway (sine yoyo around the piece's column).
+      const sway = { v: -1 + Math.random() * 2 };
+      this.resultTweens.push(this.tweens.add({
+        targets: sway, v: sway.v > 0 ? -1 : 1,
+        duration: 700 + Math.random() * 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        onUpdate: () => { piece.x = piece.getData('baseX') + sway.v * swayAmp; },
+      }));
+      // Paper flip + slow spin.
+      this.resultTweens.push(this.tweens.add({
+        targets: piece, scaleX: -baseScale,
+        duration: 420 + Math.random() * 380, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+      }));
+      this.resultTweens.push(this.tweens.add({
+        targets: piece, angle: piece.angle + 360,
+        duration: 2600 + Math.random() * 2200, repeat: -1, ease: 'Linear',
+      }));
+      // Gentle fall; on landing, respawn up at the lettering.
+      const fall = (fromY, dur) => {
+        piece.y = fromY;
+        this.resultTweens.push(this.tweens.add({
+          targets: piece, y: bottomY, duration: dur, ease: 'Linear',
+          onUpdate: () => {
+            const fadeIn = Math.min(1, Math.max(0, (piece.y - topY) / 70));
+            const fadeOut = Math.min(1, Math.max(0, (bottomY - piece.y) / 90));
+            piece.setAlpha(0.95 * Math.min(fadeIn, fadeOut));
+          },
+          onComplete: () => {
+            if (!this.resultConfetti?.includes(piece)) return;
+            this.resultFx.cycles = (this.resultFx.cycles ?? 0) + 1;
+            piece.setData('baseX', cx + (Math.random() * 2 - 1) * titleW * 0.54);
+            fall(topY + Math.random() * 60, 3000 + Math.random() * 2000);
+          },
+        }));
+      };
+      fall(piece.y, fallMs * (1 - progress));
+    }
+    this.resultFx.flutter = this.resultConfetti;
+    // §95: jumping banzai (both hands up) instead of the swing loop.
+    this.banzaiStart = this.time.now;
     this.tw({ targets: this.charFx, dy: -34, duration: 260, yoyo: true, repeat: -1, ease: 'Quad.easeOut' });
   }
   async a_resultWin() {
@@ -5188,19 +5273,13 @@ class Game extends Phaser.Scene {
     this.burstAt(f.x, f.y, 'math', 24);
     this.tw({ targets: this.battleMode.fx, alpha: 0.03, dy: 8, duration: 380 });
     await this.resultWait(240);
-    // 「かった！」 on the drawn banner — title ONLY in the view.
+    // Drawn WIN! lettering — title ONLY in the view (§96).
     this.resultBeat = 'title';
-    const bw = Math.min(520, cam.width * 0.94);
-    const banner = this.resultObj(this.add.image(cx, 272, 'fx-victory-banner')
-      .setDepth(46).setScale(0.3).setAlpha(0));
-    banner.setData('popScale', bw / 920);
-    const title = this.resultText(cx, 272, 'かった！', 64, '#7a3b12', '#fff6dd')
-      .setScale(0.3).setAlpha(0);
-    this.resultFx.banner = banner;
-    this.resultFx.title = title;
-    await Promise.all([this.resultPop(banner, 320), this.resultPop(title, 320)]);
+    const bw = Math.min(540, cam.width * 0.96);
+    const { shadow, title } = this.resultLettering(cx, 272, 'fx-win', bw);
+    await Promise.all([this.resultPop(shadow, 320), this.resultPop(title, 320)]);
     this.resultBeat = 'loop';
-    this.startResultLoops(cx);
+    this.startResultLoops(cx, bw, 272);
   }
   async a_resultLose() {
     if (!this.battleMode) return;
@@ -5217,17 +5296,18 @@ class Game extends Phaser.Scene {
     const overlay = this.resultObj(this.add.rectangle(cx, VIEW_H / 2, cam.width + 120, cam.height + 120, 0x1c2430, 0)
       .setDepth(40));
     overlay.setData('finalAlpha', 0.48);
-    const title = this.resultText(cx, 300, 'まけた…', 58, '#dfe7ef', '#26313d')
-      .setScale(0.7).setAlpha(0);
+    // Drawn LOSE... lettering (§96), no confetti on a loss.
+    const bw = Math.min(540, cam.width * 0.96);
+    const { shadow, title } = this.resultLettering(cx, 285, 'fx-lose', bw, 0.85);
     this.resultFx.overlay = overlay;
-    this.resultFx.title = title;
     // Hero slumps: whole-rig squash + sink (restored in cleanup).
     this.tw({ targets: this.char, scaleY: 0.9, duration: 420, ease: 'Sine.easeOut' });
     this.tw({ targets: this.charFx, dy: 8, duration: 420, ease: 'Sine.easeOut' });
     await Promise.race([
       Promise.all([
         this.tw({ targets: overlay, alpha: 0.48, duration: 460, ease: 'Sine.easeOut' }),
-        this.tw({ targets: title, alpha: 1, scale: 1, duration: 460, ease: 'Sine.easeOut' }),
+        this.resultPop(shadow, 460),
+        this.resultPop(title, 460),
       ]),
       this.resultWait(520),
     ]);
