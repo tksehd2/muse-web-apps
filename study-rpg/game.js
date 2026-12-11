@@ -9,6 +9,10 @@
 const STORAGE_KEY = 'toyosu-quiz-rpg-v1';
 const TUNING = Object.freeze({
   chestCooldownMs: 15 * 60_000,
+  // §109 piggy banks: same 15-minute refill cadence as chests.
+  piggyCooldownMs: 15 * 60_000,
+  piggyGoldMin: 5,
+  piggyGoldMax: 30,
   defenseMax: 100,
   defenseMinGain: 28,
   defenseMaxGain: 52,
@@ -160,7 +164,7 @@ function freshSave(subject = null, identity = {}) {
     starterSubject, ownedSkills: starter ? [starter] : [], loadout: [starter, null, null, null],
     ownedGear: [], equipped: emptyGear(),
     housing: newHousing(),
-    notes: [], chests: {}, field: {}, defeated: {}, defense: 0,
+    notes: [], chests: {}, piggyBanks: {}, field: {}, defeated: {}, defense: 0,
   };
 }
 
@@ -195,7 +199,10 @@ function readSave(storage) {
       : legacyAppearance ?? initial.appearance;
     // §75: existing saves too — the displayed name derives from the
     // appearance; the stored player-entered name is ignored.
-    const state = { ...initial, ...saved, ownedGear, equipped, housing: housingFrom(saved.housing),
+    const piggyBanks = saved.piggyBanks && typeof saved.piggyBanks === 'object' && !Array.isArray(saved.piggyBanks)
+      ? Object.fromEntries(Object.entries(saved.piggyBanks).filter(([, at]) => Number.isFinite(at)))
+      : {};
+    const state = { ...initial, ...saved, ownedGear, equipped, piggyBanks, housing: housingFrom(saved.housing),
       name: APPEARANCE_LABELS[appearance],
       appearance };
     state.hp = Math.min(state.hp, playerMaxHp(state));
@@ -220,6 +227,19 @@ function openChest(save, chest, now = Date.now()) {
   save.chests[chest.id] = now + (chest.cooldownMs ?? TUNING.chestCooldownMs);
   save.gold += chest.gold;
   return { gold: chest.gold, remaining: 0 };
+}
+
+// §109 piggy banks: shake one for a random 5-30G; that individual bank
+// then stays empty for the chest-style 15-minute cooldown. Ready-at
+// timestamps live in save.piggyBanks keyed by the placement-derived id.
+function shakePiggyBank(save, target, now = Date.now(), rng = Math.random) {
+  save.piggyBanks ??= {};
+  const readyAt = save.piggyBanks[target.id] ?? 0;
+  if (now < readyAt) return { gold: 0, remaining: readyAt - now };
+  const gold = pickInt(rng, TUNING.piggyGoldMin, TUNING.piggyGoldMax);
+  save.piggyBanks[target.id] = now + TUNING.piggyCooldownMs;
+  save.gold += gold;
+  return { gold, remaining: 0 };
 }
 
 const hasSkill = (save, id) => save.ownedSkills.includes(id);
@@ -405,6 +425,24 @@ const DECOR = Object.freeze([
   { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true, price: 200 },
 ]);
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
+// §108 (user order): vending-machine gacha — 50G a pull, sticker to
+// the housing owned counts (duplicates fine, same pool as §101 shop
+// and battle drops). Rarity odds N 60 / R 25 / SR 10 / SSR 4 /
+// SSSR 1 (%), then uniform within the rarity (the cosmetic
+// magic-circle sits in the SR pool with map-desk). Price/odds are
+// Muse-set, user-adjustable.
+const GACHA_PRICE = 50;
+const GACHA_ODDS = Object.freeze([['N', .60], ['R', .25], ['SR', .10], ['SSR', .04], ['SSSR', .01]]);
+function rollGacha(rng = Math.random) {
+  const roll = rng();
+  let rarity = 'SSSR', cumulative = 0;
+  for (const [rank, odds] of GACHA_ODDS) {
+    cumulative += odds;
+    if (roll < cumulative) { rarity = rank; break; }
+  }
+  const pool = DECOR.filter(item => item.rarity === rarity);
+  return pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
+}
 const GIFT = ['N', 'SR', 'SSSR'];
 const zeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
 
@@ -972,13 +1010,13 @@ function stepResident(npc, player, dt) {
 // chosen so it is reachable on the arc / in the room (doors included).
 // ---------------------------------------------------------------------
 const TARGET_RANGE = { door: 1.7, talk: 1.7, foe: 1.7, chest: 1.6, merchant: 1.8,
-  decorate: 1.6, exit: 1.7, tape: 1.7, clinic: 1.7 };
+  decorate: 1.6, exit: 1.7, tape: 1.7, clinic: 1.7, signpost: 1.7, vending: 1.7, piggy: 1.1 };
 
 // Type priority when several targets are in range (user order): foes first,
 // signs last — nearest wins only within the same priority class. Interactions
 // are proximity-only: no facing gates (there is no up/down input any more).
 const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2, clinic: 2,
-  merchant: 3, chest: 4, decorate: 4 };
+  merchant: 3, vending: 3, chest: 4, decorate: 4, piggy: 4, signpost: 5 };
 function targetPriority(t) {
   return TARGET_PRIORITY[t.kind] ?? 6;
 }
@@ -1113,6 +1151,24 @@ const FIELD_TYPES = Object.freeze({
   clinic: {
     label: 'HPを かいふくする', icon: 'heal', markerHeight: 27,
     run: (target, context) => context.healAtClinic(),
+  },
+  // Direction signpost (§107, user order): reading it shows the
+  // nearest notable place and its arc distance in each direction.
+  signpost: {
+    label: 'よむ', icon: 'talk',
+    run: (target, context) => context.readSignpost(target),
+  },
+  // Vending-machine gacha (§108, user order): 50G pulls a random
+  // sticker into the housing owned counts.
+  vending: {
+    label: 'ガチャを まわす', icon: 'vending', markerHeight: 27,
+    run: (target, context) => context.openVending(),
+  },
+  // Piggy bank (§109, user order): shake it and coins fall out
+  // (5-30G), then that bank is empty for 15 minutes.
+  piggy: {
+    label: 'ちょきんばこを ふる', icon: 'piggy', markerHeight: 27,
+    run: (target, context) => context.shakePiggy(target),
   },
 });
 
@@ -1484,7 +1540,7 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
 const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal',
-  'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop']);
+  'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending', 'piggy']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
 const DIALOGUE_STEP_MS = 32;
@@ -2056,6 +2112,41 @@ function makePanels() {
         <p class="confirm-text" role="status">${html(message)}</p>
       </div>`);
     },
+    // §108 (user order): vending gacha panel. Idle/result share the
+    // shop composition (art + vertical confirm pair, price in the
+    // button, poor -> disabled, no status text §85); the pull beat
+    // shakes the machine while a capsule drops and pops open.
+    vending(state, view = 'idle', item = null) {
+      const poor = state.gold < GACHA_PRICE;
+      if (view === 'pull') {
+        content.innerHTML = panel(null, `<div class="panel-body gacha-body">
+          <div class="gacha-stage" aria-hidden="true">
+            <img class="gacha-machine shaking" src="assets/vending-machine.png" alt="">
+            <img class="gacha-capsule dropping" src="assets/icon-vending.png" alt="">
+          </div>
+        </div>`);
+        return;
+      }
+      if (view === 'result' && item) {
+        content.innerHTML = panel(null, `<div class="panel-body gacha-body">
+          <div class="gacha-stage" aria-hidden="true">
+            <img class="gacha-result-art" src="assets/icon-decor-${item.id}.png" alt="">
+          </div>
+          <p class="confirm-text gacha-result-text" role="status"><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}を てにいれた！</p>
+        </div>`, confirmActions(
+          button(`${GACHA_PRICE}Gで もういちど`, 'gacha-pull', { primary: true, disabled: poor }),
+          button('やめる', 'close-shop')));
+        return;
+      }
+      content.innerHTML = panel(null, `<div class="panel-body gacha-body">
+        <div class="gacha-stage" aria-hidden="true">
+          <img class="gacha-machine" src="assets/vending-machine.png" alt="">
+        </div>
+        <p class="confirm-text gacha-result-text">シールの カプセルガチャ</p>
+      </div>`, confirmActions(
+        button(`${GACHA_PRICE}Gで まわす`, 'gacha-pull', { primary: true, disabled: poor }),
+        button('やめる', 'close-shop')));
+    },
     equipment(state) {
       // §54: the menu shows weapon + head only — no body (clothes) slot.
       const slots = Object.entries(GEAR_SLOTS).filter(([slot]) => slot !== 'body').map(([slot, label]) => {
@@ -2220,7 +2311,7 @@ let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame 
 // Phases that count as "during battle" for battle-scoped UI (§66).
 const BATTLE_PHASES = new Set(['battle', 'attack-quiz', 'resolving', 'defense-intro', 'defense', 'battle-note', 'result']);
 // Shop phases for the adaptive toolbar (§67).
-const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'decor-shop', 'shop-detail', 'shop-confirm', 'shop-slot', 'shop-equipped']);
+const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'decor-shop', 'shop-detail', 'shop-confirm', 'shop-slot', 'shop-equipped', 'vending']);
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
@@ -2238,6 +2329,11 @@ let equipBeatReturn = null;
 const cancelEquipBeat = () => {
   if (equipBeatTimer !== null) { clearTimeout(equipBeatTimer); equipBeatTimer = null; }
   equipBeatReturn = null;
+};
+// §108: vending gacha capsule-beat timer, cancelled on world return.
+let gachaTimer = null;
+const cancelGachaBeat = () => {
+  if (gachaTimer !== null) { clearTimeout(gachaTimer); gachaTimer = null; }
 };
 let selectedDecor = null;
 let worldReady = false, waitingToOpen = false;
@@ -2348,6 +2444,73 @@ function shopTargets(planetId) {
       role: FIELD_SHOP_ROLES[e.type], shopIcon: e.type, planet: planetId,
       s: (e.deg ?? 0) * Math.PI / 180 * R }));
 }
+// Signpost targets (§107): derived from placements.js 'signpost'
+// entries (the clinicTargets pattern).
+function signpostTargets(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  return (cfg?.back ?? []).filter(e => e.type === 'signpost')
+    .map(e => ({ id: `signpost-${planetId}-${e.deg}`, kind: 'signpost', planet: planetId,
+      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+}
+// Vending targets (§108): derived from placements.js
+// 'vending-machine' entries (the clinicTargets pattern).
+function vendingTargets(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  return (cfg?.back ?? []).filter(e => e.type === 'vending-machine')
+    .map(e => ({ id: `vending-${planetId}`, kind: 'vending', planet: planetId,
+      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+}
+// Piggy-bank targets (§109): derived from placements.js 'piggy-bank'
+// entries (the clinicTargets pattern). The id carries planet+deg so
+// each bank's cooldown in save.piggyBanks is stable across sessions.
+function piggyTargets(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  return (cfg?.back ?? []).filter(e => e.type === 'piggy-bank')
+    .map(e => ({ id: `piggy-${planetId}-${e.deg}`, kind: 'piggy', planet: planetId, deg: e.deg,
+      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+}
+// Notable places a signpost can point at (§107): the clinic, the tape
+// to the other world, the shop cluster (each cluster building is a
+// point named しょうてんがい, so the nearest in a direction is the
+// cluster edge you reach first), and the sticker shop.
+function signpostDestinations(planetId) {
+  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
+  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
+  const at = deg => (deg ?? 0) * Math.PI / 180 * R;
+  const dests = [];
+  for (const e of cfg?.back ?? []) {
+    if (e.type === 'clinic') dests.push({ name: 'びょういん', s: at(e.deg) });
+    else if (e.type === 'sticker-shop') dests.push({ name: 'シールショップ', s: at(e.deg) });
+    else if (Object.hasOwn(FIELD_SHOP_ROLES, e.type)) dests.push({ name: 'しょうてんがい', s: at(e.deg) });
+  }
+  for (const t of TAPES.filter(t => t.planet === planetId))
+    dests.push({ name: 'べつの せかいへ つながる テープ', s: t.s });
+  return dests;
+}
+// §107 distance scale: 10 world units (arc px) = 1 metre.
+const SIGNPOST_UNITS_PER_METRE = 10;
+function signpostLines(target) {
+  const R = PLANET_BY_ID[target.planet]?.R ?? BASE_R;
+  const circ = 2 * Math.PI * R;
+  const dests = signpostDestinations(target.planet);
+  // dir +1 = walking right (increasing s), -1 = walking left.
+  const nearest = dir => {
+    let best = null, bestArc = Infinity;
+    for (const d of dests) {
+      const arc = ((dir > 0 ? d.s - target.s : target.s - d.s) % circ + circ) % circ;
+      if (arc < bestArc) { bestArc = arc; best = d; }
+    }
+    return { name: best.name, metres: Math.round(bestArc / SIGNPOST_UNITS_PER_METRE) };
+  };
+  const left = nearest(-1), right = nearest(1);
+  return [
+    `ひだり： ${left.name}まで ${left.metres}メートル`,
+    `みぎ： ${right.name}まで ${right.metres}メートル`,
+  ];
+}
 function currentTarget() {
   if (state.map === 'street') {
     const cands = [
@@ -2358,6 +2521,9 @@ function currentTarget() {
       ...TAPES.filter(t => t.planet === state.planet),
       ...clinicTargets(state.planet),
       ...shopTargets(state.planet),
+      ...signpostTargets(state.planet),
+      ...vendingTargets(state.planet),
+      ...piggyTargets(state.planet),
     ];
     return pickFieldTarget(cands, state.s, state.facing);
   }
@@ -2381,6 +2547,21 @@ const fieldContext = {
     enterWorld(true);
   },
   showDialogue(value) { dialogue = value; showTalk(); },
+  readSignpost(target) {
+    dialogue = { name: 'みちしるべ', cursor: 0, lines: signpostLines(target) };
+    showTalk();
+  },
+  openVending() { openVending(); },
+  shakePiggy(target) {
+    const reward = shakePiggyBank(state, target);
+    bridge.world.shakePiggy(target, reward.gold > 0);
+    if (reward.gold) bridge.sound('coin');
+    persist();
+    dialogue = { name: 'ちょきんばこ', cursor: 0, lines: [reward.gold
+      ? `${reward.gold}G てにいれた！`
+      : 'からっぽだ…'] };
+    showTalk();
+  },
   healAtClinic() {
     const wasFull = state.hp >= playerMaxHp(state);
     state.hp = playerMaxHp(state);
@@ -2458,6 +2639,7 @@ function enterWorld(area = false) {
   // §59: leaving for the field abandons any shop flow state.
   // §82: and cancels a pending equip-result beat.
   cancelEquipBeat();
+  cancelGachaBeat(); // §108: same for the gacha capsule beat
   shopItem = null;
   shopDetour = false;
   setPhase('world');
@@ -3049,6 +3231,29 @@ function setSkill(id) {
   showMenuEquipResult(`${SKILL_BY_ID[id].name}を わざ${slot + 1}に そうびしたよ！`, showLoadout);
 }
 
+// §108 (user order): vending gacha. Pull deducts + awards at pull
+// start (closing mid-beat via ✕/Escape still keeps the sticker),
+// then the capsule beat plays before the result view.
+function openVending() {
+  cancelGachaBeat();
+  setPhase('vending');
+  ui.vending(state);
+}
+function pullGacha() {
+  if (phase !== 'vending' || gachaTimer !== null || state.gold < GACHA_PRICE) return;
+  state.gold -= GACHA_PRICE;
+  const item = rollGacha();
+  state.housing.items[item.id] = (state.housing.items[item.id] ?? 0) + 1;
+  if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
+  bridge.sound('coin');
+  persist();
+  ui.vending(state, 'pull');
+  gachaTimer = setTimeout(() => {
+    gachaTimer = null;
+    if (phase === 'vending') ui.vending(state, 'result', item);
+  }, 1100);
+}
+
 function openShop(role) {
   // 'sticker' (§101): housing/decor shop, duplicates allowed.
   if (role === 'sticker') {
@@ -3339,6 +3544,8 @@ const commands = {
   'skill-shop': { 'view-skill': viewShopItem, 'close-shop': () => enterWorld() },
   'gear-shop': { 'view-gear': viewShopItem, 'close-shop': () => enterWorld() },
   'decor-shop': { 'view-decor': viewShopItem, 'close-shop': () => enterWorld() },
+  // §108: vending gacha — pull (idle + result-again), ✕/やめる exits.
+  vending: { 'gacha-pull': pullGacha, 'close-shop': () => enterWorld() },
   // §59: mid-flow phases — ✕ (close-shop) exits the shop cleanly
   // from every step; the loadout detour keeps its menu ✕ (below).
   'shop-detail': { 'detail-buy': detailBuy, 'detail-equip': detailEquip, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
@@ -3499,7 +3706,7 @@ window.addEventListener('keydown', event => {
     else if (phase === 'defense') cancelDefenseQuiz();
     // Escape mirrors the toolbar ✕: talk/shop phases exit to the
     // world; the menu stack pops one level (root closes).
-    else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-equipped') enterWorld();
+    else if (phase === 'talk' || phase === 'skill-shop' || phase === 'gear-shop' || phase === 'decor-shop' || phase === 'vending' || phase === 'shop-detail' || phase === 'shop-confirm' || phase === 'shop-equipped') enterWorld();
     else if (phase === 'shop-slot') backToShopList();
     // §86: Escape during the menu equip beat skips back to its
     // menu screen (not a menuBack pop — the beat is transient).
@@ -3654,7 +3861,9 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending-machine', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     // §110: drawer-world field decor (replaces trees/flowers).
+     'pencil-cup', 'paperclip', 'button', 'memo-pad', 'pencil-lamp',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
@@ -3670,10 +3879,12 @@ class Game extends Phaser.Scene {
     // sleeve print reads correctly — the body is texture-swapped, never
     // flipX'd (flipX mirrors the lettering).
     this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
-    ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
+    // §110: prop-tree/prop-tree-gold/prop-flowers removed with the
+    // drawer-world decor swap; the rest serve frozen interiors.
+    ['bench', 'lamp', 'planter-pink', 'shrub-bed', 'plant',
      'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
     ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop']
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending', 'piggy']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
     // §86 ADD: guard-success barrier — model-drawn doodle ring
@@ -3796,7 +4007,9 @@ class Game extends Phaser.Scene {
           return [...residents.filter(n => n.planet === state.planet),
             ...foes.filter(f => f.planet === state.planet),
             ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet),
-            ...clinicTargets(state.planet), ...shopTargets(state.planet)]
+            ...clinicTargets(state.planet), ...shopTargets(state.planet),
+            ...signpostTargets(state.planet), ...vendingTargets(state.planet),
+            ...piggyTargets(state.planet)]
             .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
         }
         const room = roomFor(state.map);
@@ -4404,9 +4617,7 @@ class Game extends Phaser.Scene {
     // container transform as everything else.
     const placeCfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS && PLACEMENTS[planet.id])
       || { back: [], front: [] };
-    const texFor = e => e.type === 'tree'
-      ? (e.variant === 'gold' ? 'prop-tree-gold' : 'prop-tree')
-      : e.type;   // buildings ('weapon-a'/'weapon-b'/'skill-fire'/'skill-water'/'skill-grass'/'sticker-shop'/'clinic'): texture key == type name
+    const texFor = e => e.type;   // texture key == type name (buildings, clinic, §110 drawer decor)
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
@@ -4422,7 +4633,12 @@ class Game extends Phaser.Scene {
     //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
     //     the A-sign's leg tip is the only thing below the base line
     //     and buries with the rest.
-    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, clinic: 10 };
+    // §108 vending-machine: 6 — the dispensed capsule protrudes below
+    // the machine's base line; at 10 a third of it buries.
+    // §109 piggy-bank: 6 — tiny feet stay readable, base still buried.
+    // §110 drawer decor sinks: pencil-cup/memo-pad flat bases 8,
+    // paperclip bottom curve 6, button flat ellipse 4.
+    const SINK = { 'pencil-lamp': 6, 'pencil-cup': 8, paperclip: 6, button: 4, 'memo-pad': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 6, clinic: 10, signpost: 8, 'piggy-bank': 6 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
@@ -4430,7 +4646,9 @@ class Game extends Phaser.Scene {
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
       spr.setRotation(th);
       (layer === 'front' ? this.frontC : this.worldC).add(spr);
-      this.streetObjs.push({ spr, s: th * ACTIVE_R, kind: 'decor', layer, type: e.type });
+      this.streetObjs.push({ spr, s: th * ACTIVE_R, kind: 'decor', layer, type: e.type,
+        id: e.type === 'piggy-bank' ? `piggy-${planet.id}-${e.deg}` : undefined,
+        baseX: spr.x, baseY: spr.y, baseRotation: th });
     };
     (placeCfg.back ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'back'));
     (placeCfg.front ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'front'));
@@ -4865,6 +5083,29 @@ class Game extends Phaser.Scene {
       fontFamily: 'sans-serif', color, fontSize: '19px', fontStyle: 'bold', stroke: '#25333c', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(55);
     this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
+  }
+  // §109 piggy shake: wiggle around the planted base (origin is
+  // bottom-centre) with a little squash; gold coin sparkles burst
+  // from the slot only when coins actually fell out. The sprite is
+  // restored to its exact placed transform afterwards.
+  w_shakePiggy(target, hasGold) {
+    const obj = this.streetObjs?.find(o => o.id === target.id);
+    if (!obj) return false;
+    const spr = obj.spr;
+    this.tweens.killTweensOf(spr);
+    spr.setPosition(obj.baseX, obj.baseY).setRotation(obj.baseRotation).setScale(1);
+    const restore = () => spr.setPosition(obj.baseX, obj.baseY)
+      .setRotation(obj.baseRotation).setScale(1);
+    this.tweens.add({ targets: spr, rotation: obj.baseRotation - 0.09,
+      duration: 70, yoyo: true, repeat: 5, ease: 'Sine.easeInOut', onComplete: restore });
+    this.tweens.add({ targets: spr, scaleX: 1.04, scaleY: 0.96,
+      duration: 70, yoyo: true, repeat: 5, ease: 'Sine.easeInOut' });
+    if (hasGold) {
+      const p = this.polar(target.s, surfR() + 84);
+      if (this.fxSpark) { this.fxSpark.setParticleTint(0xffd34d); this.fxSpark.explode(14, p.x, p.y); }
+      if (this.fxRing) { this.fxRing.setParticleTint(0xffe066); this.fxRing.explode(10, p.x, p.y); }
+    }
+    return true;
   }
   w_updateEquipment() { this.refreshEquipSprites(); }
   // §83 ADD: field A with no target — start the §65 swing timeline
