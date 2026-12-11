@@ -454,7 +454,8 @@ const knownPlanetDecor = id => typeof id === 'string' && Object.hasOwn(PLANET_DE
 const GACHA_PRICE = 50;
 // §124 (user order): capsule ball fancier by rolled rarity — the
 // plain red/blue ball is N; R/SR/SSR/SSSR progressively gain band,
-// gem, crown, wings. Shown in the pull beat + result corner.
+// gem, crown, wings. Shown only in the pull beat (§125: user
+// asked why the result screen showed the ball — removed there).
 const GACHA_CAPSULE = Object.freeze({
   N: 'assets/icon-vending.png', R: 'assets/capsule-r.png',
   SR: 'assets/capsule-sr.png', SSR: 'assets/capsule-ssr.png',
@@ -2170,11 +2171,11 @@ function makePanels() {
         return;
       }
       if (view === 'result' && item) {
-        const capsule = GACHA_CAPSULE[item.rolledRarity ?? item.rarity];
+        // §125 (user order): no capsule ball on the result screen —
+        // it only rolls out during the pull beat.
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
             <img class="gacha-result-art" src="${item.img}" alt="">
-            <img class="gacha-result-capsule" src="${capsule}" alt="">
           </div>
           <p class="confirm-text gacha-result-text" role="status"><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}を てにいれた！</p>
         </div>`, confirmActions(
