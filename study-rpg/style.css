@@ -479,6 +479,9 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
    with the grade at that row's end, description on the next row. */
 .merchant-list .gear-card .icon { width: 46px; height: 46px; }
 .merchant-list .gear-card .icon img { width: 44px; height: 44px; object-fit: contain; }
+/* §101: sticker-shop rows show the decor art at the same size. */
+.merchant-list .decor-entry .icon { width: 46px; height: 46px; }
+.merchant-list .decor-entry .icon img { width: 44px; height: 44px; object-fit: contain; }
 /* §89 (user report): list rows get real breathing room — icon, name
    and description all sit INSIDE the row. Merchant gear rows are
    taller still: the §57 diagonal weapon art's bounding box is ~60px
@@ -618,3 +621,21 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
    paper tone so the whole stage reads as one sheet of graph paper. */
 #canvas-frame { background: #f7f1e2; }
 .creation-option .skill-icon { object-fit: contain; }
+
+/* §102 decorate mode: かざる button at the TOP of the controller
+   area, above ◀ A ▶; the pad keeps the remaining space. */
+.walk-ui { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.decorate-open {
+  justify-self: center; align-self: start;
+  display: inline-flex; align-items: center; gap: 7px;
+  min-height: 44px; padding: 4px 16px; cursor: pointer; user-select: none;
+  color: var(--text); font-weight: 700; font-size: clamp(15px, 4vw, 19px);
+  border: 3px solid var(--ink);
+  border-radius: 14px 5px 15px 6px / 6px 15px 5px 14px;
+  background: #f6e3ae;
+}
+.decorate-open:active { translate: 0 1px; background: #f0d48a; }
+.decorate-open img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
+/* Sticker drag: the canvas owns the gesture while decorating. */
+#game[data-phase="decorate"] #canvas-frame,
+#game[data-phase="decorate"] #canvas-frame canvas { touch-action: none; }

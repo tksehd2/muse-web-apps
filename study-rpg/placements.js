@@ -18,7 +18,8 @@
 //
 // ENTRY FIELDS:
 //   type:    'tree' | 'house' | 'weapon-a' | 'weapon-b' |
-//            'skill-fire' | 'skill-water' | 'skill-grass' | 'clinic' |
+//            'skill-fire' | 'skill-water' | 'skill-grass' |
+//            'sticker-shop' | 'clinic' |
 //            'foe'
 //            (the sprite: tree → prop-tree; buildings' texture keys
 //            equal their type names. All buildings are authored to
@@ -84,7 +85,12 @@ const PLACEMENTS = {
       { type: 'skill-fire',  deg: 205.4 },
       { type: 'skill-water', deg: 216.7 },
       { type: 'skill-grass', deg: 227.5 },
-      { type: 'house', deg: 245 },
+      // Sticker shop (§101): stuck right onto the cluster's end —
+      // content 256 wide, ~10-unit edge gap from skill-grass
+      // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°. The house
+      // that sat at 245° moved to 251.3° to keep the same gap.
+      { type: 'sticker-shop', deg: 238.9 },
+      { type: 'house', deg: 251.3 },
       { type: 'tree',  deg: 271.7 },
       // Field foe (§48): stapler (소가), patrols 294–306°.
       { type: 'foe', foe: 'stapler', deg: 300, range: 6 },

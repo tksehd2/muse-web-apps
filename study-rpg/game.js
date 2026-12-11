@@ -394,21 +394,33 @@ const STARTER_HOME = 'home-start';
 const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
 const HIGH_FIRST = [...RARITIES].reverse();
 const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] });
+// §101 (user order): sticker-shop prices by rarity — decor had no
+// price data; N 30 / R 80 / SR 200 / SSR 400 / SSSR 800.
 const DECOR = Object.freeze([
-  { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true },
-  { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false },
-  { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true },
-  { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true },
-  { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true },
-  { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true },
+  { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true, price: 30 },
+  { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false, price: 80 },
+  { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true, price: 200 },
+  { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true, price: 400 },
+  { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true, price: 800 },
+  { id: 'magic-circle', name: 'ほしの まほうじん', rarity: 'SR', cosmetic: true, price: 200 },
 ]);
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
 const GIFT = ['N', 'SR', 'SSSR'];
 const zeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
 
 function newHousing() {
-  return { homes: [STARTER_HOME], items: {}, placed: {}, cosmetic: null, wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
+  // §102 (user order): housing = stickers stuck on the planet itself.
+  // stickers: [{ itemId, planet, angleDeg, heightAboveSurface }] in
+  // PLANET-RELATIVE world coordinates (angle convention = placements.js:
+  // 0° top, clockwise; height = world units above the surface line).
+  // items[] stays the OWNED count (shop §101 + battle drops share it);
+  // placing a sticker does NOT decrement it — available = owned - placed.
+  return { homes: [STARTER_HOME], items: {}, placed: {}, stickers: [], cosmetic: null, wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
 }
+const stickerPlacedCount = (housing, id) =>
+  (housing.stickers ?? []).filter(p => p.itemId === id).length;
+const stickerAvailable = (housing, id) =>
+  Math.max(0, (housing.items[id] ?? 0) - stickerPlacedCount(housing, id));
 
 const _count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 const homeKey = key => typeof key === 'string' && /^[a-z][a-z0-9-]*$/.test(key) && !Object.hasOwn(Object.prototype, key);
@@ -420,11 +432,23 @@ function housingFrom(value) {
   state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(homeKey) : [])])];
   for (const item of DECOR) {
     const amount = _count(value?.items?.[item.id]);
-    if (amount) state.items[item.id] = item.cosmetic ? 1 : amount;
+    if (amount) state.items[item.id] = amount; // §101: duplicates allowed, cosmetic too
   }
   for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
     state.placed[home] = value.placed[home].filter(item => knownDecor(item?.id) && !DECOR_BY_ID[item.id].cosmetic &&
       coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id, x, y }));
+  }
+  // §102: sticker placements round-trip EXACTLY (floats preserved by
+  // JSON); only shape-valid entries survive, angle normalised to
+  // [0,360). No viewport clamping ever (user order: a sticker placed
+  // at a tablet's sky edge may be off-screen on a phone — fine).
+  if (Array.isArray(value?.stickers)) {
+    state.stickers = value.stickers
+      .filter(p => knownDecor(p?.itemId) && typeof p.planet === 'string' &&
+        Number.isFinite(p.angleDeg) && Number.isFinite(p.heightAboveSurface))
+      .map(p => ({ itemId: p.itemId, planet: p.planet,
+        angleDeg: ((p.angleDeg % 360) + 360) % 360,
+        heightAboveSurface: p.heightAboveSurface }));
   }
   if (knownDecor(value?.cosmetic) && DECOR_BY_ID[value.cosmetic].cosmetic && state.items[value.cosmetic]) state.cosmetic = value.cosmetic;
   state.wins = _count(value?.wins);
@@ -444,7 +468,7 @@ function randomRank(rng) {
 }
 
 function giveDecor(housing, item, houseLoot) {
-  if (item.cosmetic && housing.items[item.id]) return false;
+  // §101 (user order): duplicate acquisition allowed for every item.
   housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
   if (!item.cosmetic && !housing.found.includes(item.rarity)) housing.found.push(item.rarity);
   houseLoot.push(item.id);
@@ -459,7 +483,7 @@ function awardDecor(housing, rng = Math.random) {
   if (!teaching) for (const rank of RARITIES) housing.pity[rank] = Math.min(LOOT[rank][1], housing.pity[rank] + 1);
   const highest = HIGH_FIRST.find(rank => rank === natural || housing.pity[rank] >= LOOT[rank][1]);
   if (highest) {
-    const options = DECOR.filter(item => item.rarity === highest && (!item.cosmetic || !housing.items[item.id]));
+    const options = DECOR.filter(item => item.rarity === highest);
     const picked = options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
     if (giveDecor(housing, picked, houseLoot) && !teaching) housing.pity[highest] = 0;
   }
@@ -604,7 +628,7 @@ const SHOP_ROLES = Object.freeze({
 // 'armor' (§47) is the field weapon-b shop: originally the ぼうし (head)
 // + ふく (body) merchants combined; since §54 abolished the body slot
 // it stocks head gear only — see FIELD_SHOP_ROLES below.
-const SHOP_LABELS = Object.freeze({ armor: 'ぼうぐ' });
+const SHOP_LABELS = Object.freeze({ armor: 'ぼうぐ', sticker: 'シールショップ' });
 
 function makeShop(id, staff) {
   const furniture = [], targets = [];
@@ -1391,7 +1415,7 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
 const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal',
-  'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']);
+  'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
 const DIALOGUE_STEP_MS = 32;
@@ -1693,7 +1717,13 @@ function makePanels() {
       // title + area-name row is deleted outright — the pad zone takes
       // the full panel-content height (mapName stays a parameter for
       // callers; it is no longer rendered here).
+      // §102 (user order): the 꾸미기 (かざる) button sits at the TOP
+      // of the controller area, above ◀ A ▶; it opens the housing
+      // sticker inventory (drag mode while open).
       content.innerHTML = `<div class="ui no-head"><div class="panel-body walk-ui">
+        <button type="button" class="decorate-open" data-cmd="open-decorate" aria-label="かざる">
+          <img src="assets/icon-decorate.png" alt=""><span>かざる</span>
+        </button>
         <div class="dpad" aria-label="移動キー">${arrow(['left', '左'])}
           <button type="button" class="direction interact" data-cmd="interact" data-icon="idle" aria-label="アクション">${uiPicture('idle', 'interact-icon')}</button>
           ${arrow(['right', '右'])}
@@ -1836,6 +1866,41 @@ function makePanels() {
           hasGear(state, item.id) ? null : item.price)).join('');
       purchaseList(slot, items, state.gold, '');
     },
+    // §101 (user order): sticker shop — sells the housing/decor
+    // items, duplicates allowed, so the price always shows (right
+    // end, §86) and the owned count rides in the small line.
+    decorShop(state) {
+      const items = DECOR.map(item => {
+        const owned = state.housing.items[item.id] ?? 0;
+        return `<button type="button" class="skill decor-entry" data-cmd="view-decor" data-arg="${item.id}">
+          <span class="icon" aria-hidden="true">${decorPicture(item)}</span><span class="label">${html(item.name)}</span>
+          <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span>${owned ? ` ・ もっている ${owned}こ` : ''}</small><span class="row-price">${item.price}G</span>
+        </button>`;
+      }).join('');
+      purchaseList('sticker', items, state.gold, '');
+    },
+    // §102 (user order): housing sticker inventory — owned items with
+    // counts, real images, 66px rows like the shops (merchant-list).
+    // Available = owned - placed (duplicates place freely); tapping a
+    // row sticks one onto the sky at the current position. Rows with
+    // nothing available stay visible but disabled.
+    stickerInventory(state) {
+      const items = DECOR.filter(item =>
+        (state.housing.items[item.id] ?? 0) > 0 || stickerPlacedCount(state.housing, item.id) > 0)
+        .map(item => {
+          const owned = state.housing.items[item.id] ?? 0;
+          const placed = stickerPlacedCount(state.housing, item.id);
+          const available = stickerAvailable(state.housing, item.id);
+          return `<button type="button" class="skill decor-entry" data-cmd="place-sticker" data-arg="${item.id}"${available ? '' : ' disabled'}>
+            <span class="icon" aria-hidden="true">${decorPicture(item)}</span><span class="label">${html(item.name)}</span>
+            <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ・ もっている ${owned}こ${placed ? ` ・ かざり ${placed}こ` : ''}</small><span class="row-price">かざれる ${available}こ</span>
+          </button>`;
+        }).join('');
+      content.innerHTML = `<section class="merchant-panel" aria-label="かざる">
+        <div class="skills shop-list merchant-list sticker-list">${items ||
+          '<p class="caption">シールを もっていないよ。シールショップで かおう！</p>'}</div>
+      </section>`;
+    },
     // §59 (user order): the item DETAIL view — name, price, grade
     // (gear) and the existing description strings (gearDescription
     // for gear; skillValue + subject/element labels for skills).
@@ -1869,6 +1934,21 @@ function makePanels() {
         </div>`, owned
           ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
           : confirmActions(button(`${skill.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
+        return;
+      }
+      if (kind === 'decor') {
+        // §101: duplicates allowed — always the buy pair, never an
+        // equip pair; rarity rides in the grade position (§87).
+        const item = DECOR_BY_ID[id];
+        const owned = state.housing.items[item.id] ?? 0;
+        const poor = state.gold < item.price;
+        content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
+          <div class="item-detail" style="--accent:#e58bb1">
+            <span class="detail-art" aria-hidden="true">${decorPicture(item)}</span>
+            <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade decor-rank" data-rarity="${item.rarity}">${item.rarity}</span></div>
+            <p class="detail-desc">${item.cosmetic ? 'あしもとの えんしゅつ' : `かざれる シール ・ ${item.width}×${item.height}`}${owned ? ` ・ もっている ${owned}こ` : ''}</p>
+          </div>
+        </div>`, confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
         return;
       }
       const item = GEAR_BY_ID[id];
@@ -2071,7 +2151,7 @@ let phase = 'loading', battle, quiz, chosenSkill, guardDeadline = 0, guardFrame 
 // Phases that count as "during battle" for battle-scoped UI (§66).
 const BATTLE_PHASES = new Set(['battle', 'attack-quiz', 'resolving', 'defense-intro', 'defense', 'battle-note', 'result']);
 // Shop phases for the adaptive toolbar (§67).
-const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'shop-detail', 'shop-confirm', 'shop-slot', 'shop-equipped']);
+const SHOP_PHASES = new Set(['gear-shop', 'skill-shop', 'decor-shop', 'shop-detail', 'shop-confirm', 'shop-slot', 'shop-equipped']);
 let page = 0, slot = 0, dialogue, saved = true;
 let gearSlot = 'weapon';
 let shopRole;
@@ -2131,10 +2211,14 @@ const syncMenuButton = () => {
   const quiz = phase === 'attack-quiz' || phase === 'defense';
   const shop = SHOP_PHASES.has(phase);
   const menuOpen = MENU_STACK.includes(phase);
-  const quit = quiz || shop || menuOpen;
+  // §102: sticker inventory open — the button morphs to the drawn ✕
+  // that closes decorate mode (drag ends, stickers stay).
+  const decorating = phase === 'decorate';
+  const quit = quiz || shop || menuOpen || decorating;
   menuButton.classList.toggle('quiz-quit', quit);
-  menuButton.dataset.cmd = quiz ? 'quiz-quit' : shop ? 'close-shop' : menuOpen ? 'close-menu' : 'open-menu';
-  menuButton.setAttribute('aria-label', quiz ? 'やめる' : (shop || menuOpen) ? 'とじる' : 'メニュー');
+  menuButton.dataset.cmd = quiz ? 'quiz-quit' : shop ? 'close-shop' : menuOpen ? 'close-menu'
+    : decorating ? 'close-decorate' : 'open-menu';
+  menuButton.setAttribute('aria-label', quiz ? 'やめる' : (shop || menuOpen || decorating) ? 'とじる' : 'メニュー');
 };
 const setPhase = next => {
   if (phase === 'talk' && next !== 'talk') {
@@ -2181,6 +2265,8 @@ const FIELD_SHOP_ROLES = Object.freeze({
   'skill-fire': 'math',
   'skill-water': 'english',
   'skill-grass': 'japanese',
+  // §101 (user order): the sticker shop sells housing/decor items.
+  'sticker-shop': 'sticker',
 });
 // Shop interaction targets (§47): derived from the SAME placements.js
 // entries that place the sprites (the clinicTargets pattern), so a
@@ -2856,6 +2942,7 @@ function resetCharacter() {
   bridge.world.updateEquipment();
   bridge.world.updateCosmetic();
   bridge.world.refreshHousing();
+  bridge.world.refreshStickers();
   persist();
   showDebug();
 }
@@ -2894,6 +2981,13 @@ function setSkill(id) {
 }
 
 function openShop(role) {
+  // 'sticker' (§101): housing/decor shop, duplicates allowed.
+  if (role === 'sticker') {
+    shopRole = role;
+    setPhase('decor-shop');
+    ui.decorShop(state);
+    return;
+  }
   // 'armor' (§47): the field armour shop — not an interior SHOP_ROLES
   // merchant, it reuses the gear-shop panel over the head slot (§54).
   if (role === 'armor') {
@@ -2918,10 +3012,12 @@ function openShop(role) {
 // purchase (detailBuy, the old instant-buy guards unchanged) and
 // lands on the equip prompt; そうびする equips gear immediately
 // (confirmEquip) or, for a skill, opens the loadout detour.
-const shopKind = () => shopRole === 'armor' ? 'gear' : SHOP_ROLES[shopRole]?.type;
+const shopKind = () => shopRole === 'sticker' ? 'decor' : shopRole === 'armor' ? 'gear' : SHOP_ROLES[shopRole]?.type;
 
 function viewShopItem(id) {
-  if (shopKind() === 'skill') {
+  if (shopKind() === 'decor') {
+    if (!knownDecor(id)) return;
+  } else if (shopKind() === 'skill') {
     if (SKILL_BY_ID[id]?.subject !== shopRole) return;
   } else {
     const itemSlot = GEAR_BY_ID[id]?.slot;
@@ -2936,7 +3032,10 @@ function viewShopItem(id) {
 function backToShopList() {
   cancelEquipBeat();
   shopItem = null;
-  if (shopKind() === 'skill') {
+  if (shopKind() === 'decor') {
+    setPhase('decor-shop');
+    ui.decorShop(state);
+  } else if (shopKind() === 'skill') {
     setPhase('skill-shop');
     ui.skillShop(state, shopRole);
   } else {
@@ -2948,6 +3047,20 @@ function backToShopList() {
 function detailBuy() {
   const id = shopItem;
   if (!id) return;
+  if (shopKind() === 'decor') {
+    // §101: duplicates allowed; no equip prompt — straight back to
+    // the list. Owned count lives in housing.items (same pool the
+    // battle awardDecor drops feed).
+    const item = DECOR_BY_ID[id];
+    if (!item || state.gold < item.price) return;
+    state.gold -= item.price;
+    state.housing.items[id] = (state.housing.items[id] ?? 0) + 1;
+    if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
+    bridge.sound('coin');
+    persist();
+    backToShopList();
+    return;
+  }
   if (shopKind() === 'skill') {
     if (SKILL_BY_ID[id]?.subject !== shopRole || !purchaseSkill(state, id)) return;
   } else {
@@ -3111,6 +3224,36 @@ function closeDecoration() {
   enterWorld();
 }
 
+// §102 (user order): decorate mode — the housing sticker inventory.
+// Movement is LOCKED while it is open (the phase leaves 'world', so
+// the world loop halts and the pad is replaced by the inventory);
+// that also keeps the planet still while dragging. Closing ends
+// drag mode; placed stickers stay.
+function openDecorate() {
+  if (state.map !== 'street') return;
+  setPhase('decorate');
+  bridge.world.setDecorateMode(true);
+  ui.stickerInventory(state);
+}
+function closeDecorate() {
+  bridge.world.setDecorateMode(false);
+  enterWorld();
+}
+function placeSticker(id) {
+  if (!knownDecor(id) || !stickerAvailable(state.housing, id)) return;
+  // Attaches immediately to the sky at the CURRENT position: the
+  // player's own angle, centre 340 world units above the surface
+  // (clear above the hero's head, inside the portrait sky).
+  state.housing.stickers.push({
+    itemId: id, planet: state.planet,
+    angleDeg: (((state.s / ACTIVE_R) * 180 / Math.PI) % 360 + 360) % 360,
+    heightAboveSurface: 340,
+  });
+  persist();
+  bridge.world.refreshStickers();
+  ui.stickerInventory(state);
+}
+
 function setCosmetic(id) {
   if (!wearCosmetic(state.housing, id || null)) return;
   bridge.world.updateCosmetic();
@@ -3121,10 +3264,12 @@ function setCosmetic(id) {
 const commands = {
   title: { 'new-character': openCharacterCreator, 'start-adventure': startAdventure },
   'character-create': { 'title-back': showTitle },
-  world: { move: tapMove, interact: useAction, 'open-menu': showMenu },
+  world: { move: tapMove, interact: useAction, 'open-menu': showMenu, 'open-decorate': openDecorate },
+  decorate: { 'place-sticker': placeSticker, 'close-decorate': closeDecorate },
   talk: { 'talk-next': nextTalk },
   'skill-shop': { 'view-skill': viewShopItem, 'close-shop': () => enterWorld() },
   'gear-shop': { 'view-gear': viewShopItem, 'close-shop': () => enterWorld() },
+  'decor-shop': { 'view-decor': viewShopItem, 'close-shop': () => enterWorld() },
   // §59: mid-flow phases — ✕ (close-shop) exits the shop cleanly
   // from every step; the loadout detour keeps its menu ✕ (below).
   'shop-detail': { 'detail-buy': detailBuy, 'detail-equip': detailEquip, 'detail-back': backToShopList, 'close-shop': () => enterWorld() },
@@ -3218,12 +3363,33 @@ ui.game.addEventListener('click', event => {
 
 const pointerSource = id => 'pointer:' + id;
 ui.game.addEventListener('pointerdown', event => {
+  // §102: sticker drag — ONLY while the housing inventory is open
+  // (phase 'decorate'); pointer capture on the canvas frame keeps
+  // the drag alive outside the sticker. Position persists on drop.
+  if (phase === 'decorate' && event.button === 0 && event.isPrimary &&
+      event.target.closest('#canvas-frame')) {
+    if (bridge.world.stickerDragStart(event.clientX, event.clientY)) {
+      event.target.closest('#canvas-frame').setPointerCapture?.(event.pointerId);
+      event.preventDefault();
+    }
+    return;
+  }
   if (phase !== 'world' || event.button !== 0 || !event.isPrimary) return;
   const button = event.target.closest('button[data-cmd="move"]');
   if (!button) return;
   button.setPointerCapture(event.pointerId);
   startHold(button.dataset.arg, pointerSource(event.pointerId));
 });
+window.addEventListener('pointermove', event => {
+  if (phase === 'decorate' && event.isPrimary) {
+    bridge.world.stickerDragMove(event.clientX, event.clientY);
+  }
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  window.addEventListener(type, event => {
+    if (phase === 'decorate' && event.isPrimary && bridge.world.stickerDragEnd()) persist();
+  });
+}
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   window.addEventListener(type, event => stopHold(pointerSource(event.pointerId)));
 }
@@ -3271,6 +3437,7 @@ window.addEventListener('keydown', event => {
     else if (phase === 'menu-equipped') finishEquipBeat();
     else if (MENU_STACK.includes(phase)) menuBack();
     else if (phase === 'decorate-home') closeDecoration();
+    else if (phase === 'decorate') closeDecorate();
     else if (phase === 'world') showMenu();
   }
 });
@@ -3418,7 +3585,7 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
-     'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
+     'house', 'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     this.load.image('band-final', A + 'band-final.webp');
@@ -3437,7 +3604,7 @@ class Game extends Phaser.Scene {
     ['tree', 'tree-gold', 'bench', 'lamp', 'flowers', 'planter-pink', 'shrub-bed', 'plant',
      'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
     ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass']
+     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
     ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
     // §86 ADD: guard-success barrier — model-drawn doodle ring
@@ -3455,6 +3622,9 @@ class Game extends Phaser.Scene {
       .forEach(k => this.load.image('equip-' + k, A + 'equip-' + k + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
     for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '.png');
+    // §102: drag-mode cross-arrows overlay (model-drawn doodle,
+    // assets/icon-drag-cross.png 144x144, displayed 72 world units).
+    this.load.image('icon-drag-cross', A + 'icon-drag-cross.png');
   }
 
   create() {
@@ -3492,6 +3662,19 @@ class Game extends Phaser.Scene {
     // behind. Both rings rotate at exactly the world rate.
     this.phaseF = 0;
     this.frontC = this.add.container(AX, worldCY()).setDepth(15);
+    // §102 housing stickers: sky layer — above the clouds (-5/-6) and
+    // paper (-10), BEHIND the terrain/buildings (worldC depth 1) and
+    // the hero (10). Same rigid transform as worldC (fixed centre,
+    // pure rotation), so stickers are glued to the planet, tangent-
+    // oriented, vanish around the lap and come back. The drag
+    // cross-arrows live in their own container ABOVE the hero (20,
+    // below the interaction marker 30) so the indicator always reads
+    // clearly over any sticker; visible only in decorate mode.
+    this.stickerC = this.add.container(AX, worldCY()).setDepth(0);
+    this.stickerDragC = this.add.container(AX, worldCY()).setDepth(20);
+    this.stickerObjs = [];
+    this.decorateMode = false;
+    this.stickerDrag = null;
     this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
@@ -3967,12 +4150,16 @@ class Game extends Phaser.Scene {
       this.roomC.setVisible(false);
       if (this.worldC) this.worldC.setVisible(true);
       if (this.frontC) this.frontC.setVisible(true);
+      if (this.stickerC) this.stickerC.setVisible(true);
+      if (this.stickerDragC) this.stickerDragC.setVisible(true);
       const planet = PLANET_BY_ID[state.planet] ?? PLANET_ICHICHOME;
       if (force || planet.id !== this.regionId) this.buildStreet(planet);
       this.roomId = null;
     } else {
       if (this.worldC) this.worldC.setVisible(false);
       if (this.frontC) this.frontC.setVisible(false);
+      if (this.stickerC) this.stickerC.setVisible(false);
+      if (this.stickerDragC) this.stickerDragC.setVisible(false);
       this.roomC.setVisible(true);
       if (force || state.map !== this.roomId) this.buildRoom();
       this.regionId = null;
@@ -4170,7 +4357,7 @@ class Game extends Phaser.Scene {
     //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
     //     the A-sign's leg tip is the only thing below the base line
     //     and buries with the rest.
-    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, house: 15, clinic: 10 };
+    const SINK = { tree: 10, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, house: 15, clinic: 10 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
@@ -4208,6 +4395,46 @@ class Game extends Phaser.Scene {
       this.worldC.add(spr);
       this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
     });
+    this.buildStickers();
+  }
+
+  // §102 housing stickers on the CURRENT planet. Each placement is
+  // planet-relative {itemId, planet, angleDeg, heightAboveSurface};
+  // the sprite sits at radius surfR()+height, angle angleDeg, rotated
+  // tangent like every placed object — the container rotation does
+  // the rest. Native authored size (scale 1). No viewport clamping:
+  // a sticker at a tablet's sky edge is simply off-screen on a phone.
+  buildStickers() {
+    if (!this.stickerC) return;
+    this.stickerObjs.forEach(o => { o.spr.destroy(); o.cross.destroy(); });
+    this.stickerObjs = [];
+    (state.housing.stickers ?? []).forEach((p, index) => {
+      if (p.planet !== state.planet) return;
+      const spr = this.add.image(0, 0, 'decor-' + p.itemId).setOrigin(0.5, 0.5);
+      this.stickerC.add(spr);
+      const cross = this.add.image(0, 0, 'icon-drag-cross').setOrigin(0.5, 0.5)
+        .setScale(0.5).setVisible(!!this.decorateMode);
+      this.stickerDragC.add(cross);
+      const o = { spr, cross, index };
+      this.placeStickerObj(o);
+      this.stickerObjs.push(o);
+    });
+  }
+  placeStickerObj(o) {
+    const p = state.housing.stickers[o.index];
+    const th = p.angleDeg * Math.PI / 180, r = surfR() + p.heightAboveSurface;
+    const x = r * Math.sin(th), y = -r * Math.cos(th);
+    o.spr.setPosition(x, y).setRotation(th);
+    o.cross.setPosition(x, y).setRotation(th);
+  }
+  // Client point -> sticker-container local coords (inverse of the
+  // rigid planet transform: translate by the fixed centre, rotate
+  // back by +phiD). Exact inverse, so drags never drift.
+  stickerLocal(clientX, clientY) {
+    const g = this.clientToGame(clientX, clientY);
+    const dx = g.x - AX, dy = g.y - worldCY();
+    const c = Math.cos(this.phiD), s = Math.sin(this.phiD);
+    return { x: dx * c - dy * s, y: dx * s + dy * c };
   }
 
   floorBaseY() { return AY + 34; }
@@ -4377,6 +4604,13 @@ class Game extends Phaser.Scene {
     // (set in buildStreet), so nothing per-frame is needed here.
     this.frontC.setPosition(AX, worldCY());
     this.frontC.setRotation(-this.phiD);
+    // §102: sticker layers ride the identical rigid transform.
+    if (this.stickerC) {
+      this.stickerC.setPosition(AX, worldCY());
+      this.stickerC.setRotation(-this.phiD);
+      this.stickerDragC.setPosition(AX, worldCY());
+      this.stickerDragC.setRotation(-this.phiD);
+    }
     // Hero: the ground point follows the surface circle at surfR()
     // (via polar, the same transform as everything else) — inside the
     // camera buffer the hero walks along the curve, feet planted on
@@ -4588,6 +4822,49 @@ class Game extends Phaser.Scene {
       const room = roomFor(state.map);
       if (room) { this.buildDecorLayer(room); this.buildGridLayer(room); }
     }
+  }
+  // §102 decorate mode: cross overlays show only while the housing
+  // inventory is open; closing cancels any drag in flight.
+  w_setDecorateMode(on) {
+    this.decorateMode = !!on;
+    if (!on) this.stickerDrag = null;
+    this.stickerObjs.forEach(o => o.cross.setVisible(!!on));
+  }
+  w_refreshStickers() { this.buildStickers(); }
+  w_stickerDragStart(clientX, clientY) {
+    if (!this.decorateMode) return false;
+    const local = this.stickerLocal(clientX, clientY);
+    // Topmost first (last placed on top). Hit box = sprite bounds,
+    // padded to at least 76 world units so small stickers stay
+    // grabbable on a phone.
+    for (let i = this.stickerObjs.length - 1; i >= 0; i--) {
+      const o = this.stickerObjs[i];
+      const dx = local.x - o.spr.x, dy = local.y - o.spr.y;
+      const th = o.spr.rotation, c = Math.cos(-th), s = Math.sin(-th);
+      const lx = dx * c - dy * s, ly = dx * s + dy * c;
+      if (Math.abs(lx) <= Math.max(o.spr.width, 76) / 2 &&
+          Math.abs(ly) <= Math.max(o.spr.height, 76) / 2) {
+        this.stickerDrag = { obj: o, offX: local.x - o.spr.x, offY: local.y - o.spr.y };
+        return true;
+      }
+    }
+    return false;
+  }
+  w_stickerDragMove(clientX, clientY) {
+    if (!this.stickerDrag) return false;
+    const local = this.stickerLocal(clientX, clientY);
+    const x = local.x - this.stickerDrag.offX, y = local.y - this.stickerDrag.offY;
+    const p = state.housing.stickers[this.stickerDrag.obj.index];
+    // World-space, UNCLAMPED (user order): any angle, any height.
+    p.angleDeg = ((Math.atan2(x, -y) * 180 / Math.PI) % 360 + 360) % 360;
+    p.heightAboveSurface = Math.hypot(x, y) - surfR();
+    this.placeStickerObj(this.stickerDrag.obj);
+    return true;
+  }
+  w_stickerDragEnd() {
+    const was = !!this.stickerDrag;
+    this.stickerDrag = null;
+    return was;
   }
   w_showDecoration(area) {
     this.decorationArea = area;
