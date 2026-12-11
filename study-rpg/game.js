@@ -372,8 +372,9 @@ const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とて�
 // 하치마끼 (band) is deleted. Legacy owned ids migrate in readSave
 // (LEGACY_GEAR_IDS). vest/raincoat stay inert legacy body data.
 // §140: dragon-sword art made opaque; -4/-2 filenames bust cache.
-const gearArtVer = id => id === 'dragon-sword' ? '-4' : '-3';
-const wiconGearVer = id => id === 'dragon-sword' ? '-2' : '';
+const HAT_IDS = new Set(['yellow-cap','snapback','baseball-cap','army-cap','fedora','beanie','straw-hat','wizard-hat','afro-wig','crown-hat','helmet']); // §143 head slot need not be only hats (wig etc. fine); §145 hood dropped
+const gearArtVer = id => HAT_IDS.has(id) ? '-12' : id === 'dragon-sword' ? '-4' : '-3'; // §141 uniform spec; §145 hats lowered in-image, -12
+const wiconGearVer = id => id==='army-cap' ? '-4' : ['wizard-hat','afro-wig','helmet'].includes(id) ? '-3' : ['dragon-sword','beanie'].includes(id) ? '-2' : '';
 const FAMILIES = [
   { id: 'wood-sword', slot: 'weapon', effect: 'attack', grade: 1, name: 'きのつるぎ', price: 10, color: 0xc9a06a, desc: 'きで できた つるぎ。れんしゅうに ぴったり。' },
   { id: 'magic-rod', slot: 'weapon', effect: 'attack', grade: 1, name: 'まほうのつえ', price: 15, color: 0xff8358, desc: 'さきっぽに ひが ともる まほうの つえ。' },
@@ -387,12 +388,13 @@ const FAMILIES = [
   { id: 'dragon-sword', slot: 'weapon', effect: 'attack', grade: 3, name: 'りゅうの大剣', price: 120, color: 0x9a7fd4, desc: 'りゅうの つばさが ついた 大きな つるぎ。' },
   { id: 'yellow-cap', slot: 'head', effect: 'hp', grade: 1, name: 'きいろいぼうし', price: 10, color: 0xefbb68, desc: 'にこにこ きいろい ぼうし。' },
   { id: 'snapback', slot: 'head', effect: 'critical', grade: 1, name: 'スナップバック', price: 20, color: 0x4a7fd4, desc: 'かっこいい あおい キャップ。' },
-  { id: 'beret', slot: 'head', effect: 'heal', grade: 1, name: 'ベレーぼう', price: 20, color: 0xd43d3d, desc: 'あかい ベレーぼう。えかきさんみたい。' },
+  { id: 'army-cap', slot: 'head', effect: 'guard', grade: 1, name: 'ぐんたいぼう', price: 20, color: 0x6b7a3a, desc: 'ほしの マークの ぐんたいぼう。' },
   { id: 'baseball-cap', slot: 'head', effect: 'hp', grade: 1, name: 'やきゅうぼう', price: 20, color: 0x4caf50, desc: 'みどりの やきゅうぼう。' },
   { id: 'fedora', slot: 'head', effect: 'guard', grade: 2, name: 'ちゅうぜつぼう', price: 45, color: 0x4a4a4a, desc: 'おとなっぽい くろい ぼうし。' },
   { id: 'beanie', slot: 'head', effect: 'hp', grade: 2, name: 'ニットぼう', price: 45, color: 0x8a5fd4, desc: 'ぽんぽんが ついた あたたかい ぼうし。' },
   { id: 'straw-hat', slot: 'head', effect: 'heal', grade: 2, name: 'むぎわらぼうし', price: 45, color: 0xe8c86a, desc: 'なつに ぴったり むぎわらぼうし。' },
-  { id: 'hood', slot: 'head', effect: 'guard', grade: 2, name: 'フード', price: 45, color: 0xf07d2e, desc: 'すっぽり かぶれる オレンジの フード。' },
+  { id: 'wizard-hat', slot: 'head', effect: 'heal', grade: 2, name: 'まほうつかいのぼうし', price: 45, color: 0x2a4a9a, desc: 'ほしが きらめく まほうつかいの ぼうし。' },
+  { id: 'afro-wig', slot: 'head', effect: 'critical', grade: 2, name: 'アフロかつら', price: 45, color: 0x2a2a2a, desc: 'もこもこ 大きな アフロかつら。' },
   { id: 'crown-hat', slot: 'head', effect: 'critical', grade: 3, name: 'おうかん', price: 100, color: 0xffd34d, desc: 'ほうせきが ひかる きんの おうかん。' },
   { id: 'helmet', slot: 'head', effect: 'guard', grade: 3, name: 'てつのかぶと', price: 100, color: 0xb8c4cc, desc: 'きしの てつのかぶと。まもりは ばっちり。' },
   { id: 'vest', slot: 'body', effect: 'guard', grade: 1, name: 'ベスト', price: 8, color: 0x8dc483, desc: '' },
@@ -406,8 +408,9 @@ const LEGACY_GEAR_IDS = Object.freeze({
   'water-rod-1': 'magic-rod', 'water-rod-2': 'ice-sword', 'water-rod-3': 'ice-sword', 'water-rod-4': 'ice-sword', 'water-rod-5': 'ice-sword',
   'grass-rod-1': 'magic-rod', 'grass-rod-2': 'wind-sword', 'grass-rod-3': 'wind-sword', 'grass-rod-4': 'wind-sword', 'grass-rod-5': 'wind-sword',
   'cap-1': 'yellow-cap', 'cap-2': 'yellow-cap', 'cap-3': 'baseball-cap', 'cap-4': 'beanie', 'cap-5': 'crown-hat',
-  'band-1': 'beret', 'band-2': 'beret', 'band-3': 'straw-hat', 'band-4': 'hood', 'band-5': 'crown-hat',
-  'ruler-band-1': 'fedora', 'ruler-band-2': 'fedora', 'ruler-band-3': 'hood', 'ruler-band-4': 'helmet', 'ruler-band-5': 'helmet',
+  'hood': 'fedora', // §145 hood dropped (user); guard G2/45G -> fedora, same effect/grade/price
+  'beret': 'wizard-hat', 'band-1': 'wizard-hat', 'band-2': 'wizard-hat', 'band-3': 'straw-hat', 'band-4': 'fedora', 'band-5': 'crown-hat',
+  'ruler-band-1': 'fedora', 'ruler-band-2': 'fedora', 'ruler-band-3': 'fedora', 'ruler-band-4': 'helmet', 'ruler-band-5': 'helmet',
   'star-clip-1': 'snapback', 'star-clip-2': 'snapback', 'star-clip-3': 'crown-hat', 'star-clip-4': 'crown-hat', 'star-clip-5': 'crown-hat',
 });
 const GEAR = Object.freeze(FAMILIES.map(f => Object.freeze({ ...f, family: f.id })));
@@ -780,7 +783,7 @@ function placeResident(template, placement) {
 // =====================================================================
 const SHOP_ROLES = Object.freeze({
   head: { label: 'ぼうし', type: 'gear', x: 4, y: 7, ink: 0x9a7956, light: 0xe5bf8a,
-    wares: ['gear-yellow-cap', 'gear-snapback', 'gear-beret', 'gear-baseball-cap', 'gear-fedora', 'gear-beanie', 'gear-straw-hat', 'gear-hood', 'gear-crown-hat', 'gear-helmet'] },
+    wares: ['gear-yellow-cap', 'gear-snapback', 'gear-baseball-cap', 'gear-army-cap', 'gear-fedora', 'gear-beanie', 'gear-straw-hat', 'gear-wizard-hat', 'gear-afro-wig', 'gear-crown-hat', 'gear-helmet'] },
   body: { label: 'ふく', type: 'gear', x: 8, y: 7, ink: 0xaf725b, light: 0xffc596,
     wares: ['gear-vest', 'gear-raincoat'] },
   weapon: { label: 'ぶき', type: 'gear', x: 6, y: 11, ink: 0x9a5d51, light: 0xe5b495,
@@ -1820,6 +1823,7 @@ function makePanels() {
   const titleContent = document.querySelector('#title-content');
   let preview;
   const titleArt = appearance => `<img class="creation-portrait" src="assets/part-${appearance}-body.png" alt="">`;
+  const shopScroll = {}; // §141: list position survives detail/purchase/equip returns
   function purchaseList(role, items, gold, note) {
     // §54 (user order): NO bottom row in shops — the gold text and the
     // もどる (quit) button row is deleted; gold already shows in the
@@ -1828,11 +1832,14 @@ function makePanels() {
     // on that row and goes with it; a purchase still shows on the item
     // itself (もっている) with the coin sound.
     const previous = content.querySelector('.merchant-list');
-    const y = previous?.dataset.merchant === role ? previous.scrollTop : 0;
+    if (previous?.dataset.merchant) shopScroll[previous.dataset.merchant] = previous.scrollTop;
+    const y = shopScroll[role] ?? 0;
     content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role]?.label ?? SHOP_LABELS[role] ?? role)}">
       <div class="skills shop-list merchant-list" data-merchant="${role}">${items}</div>
     </section>`;
-    content.querySelector('.merchant-list').scrollTop = y;
+    const list = content.querySelector('.merchant-list');
+    list.scrollTop = y;
+    list.addEventListener('scroll', () => { shopScroll[role] = list.scrollTop; }, { passive: true });
   }
   const defense = document.querySelector('#defense-layer');
   const area = document.querySelector('.area-tag');
@@ -4078,21 +4085,14 @@ const EQUIP_ORIGIN = {
 // arc (origin y 0.60-0.62) so the ends drop over the head sides;
 // star clip seats near its teeth. All canvases are seat-centred
 // (x=0.5 by construction) so flipX mirrors exactly.
-const HAT_ORIGIN = {
-  'yellow-cap': [0.500, 0.995], 'snapback': [0.500, 0.97], 'beret': [0.500, 0.95],
-  'baseball-cap': [0.500, 0.97], 'fedora': [0.500, 0.92], 'beanie': [0.500, 0.95],
-  'straw-hat': [0.500, 0.90], 'hood': [0.500, 0.98], 'crown-hat': [0.500, 0.98],
-  'helmet': [0.500, 0.98],
-};
-const HAT_ANCHOR = {
-  // §83: pencil cap sits lower so the pink eraser shows as a band.
-  'yellow-cap': { pencil: 128, eraser: 112 },
-  'snapback': { pencil: 132, eraser: 110 }, 'beret': { pencil: 140, eraser: 116 },
-  'baseball-cap': { pencil: 132, eraser: 110 }, 'fedora': { pencil: 138, eraser: 114 },
-  'beanie': { pencil: 134, eraser: 110 }, 'straw-hat': { pencil: 136, eraser: 112 },
-  'hood': { pencil: 130, eraser: 106 }, 'crown-hat': { pencil: 144, eraser: 118 },
-  'helmet': { pencil: 132, eraser: 108 },
-};
+// §141 UNIFORM HAT SPEC: every hat image is 128x110 with the seat
+// point at (64,96) (work/normalize_hats141.py; §145 art shifted down
+// 6px in-image so hats sit lower — 눌러쓰기, user 2026-12-11); seat
+// depth is encoded in the image, so ONE origin + ONE anchor per hero
+// fits all hats. Future hats conform to the image spec — no per-hat
+// code tuning.
+const HAT_ORIGIN = [0.5, 96 / 110];
+const HAT_ANCHOR = { pencil: 124, eraser: 108 };
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
 // every situation, only rotates in place — the Earth doesn't wobble
@@ -4500,8 +4500,8 @@ class Game extends Phaser.Scene {
       this.equipWeaponSpr.setTexture('equip-' + w.family).setOrigin(o[0], o[1]).setVisible(true);
     } else this.equipWeaponSpr.setVisible(false);
     const h = GEAR_BY_ID[state.equipped.head];
-    if (h && HAT_ORIGIN[h.family]) {
-      const o = HAT_ORIGIN[h.family];
+    if (h) {
+      const o = HAT_ORIGIN;
       this.equipHatSpr.setTexture('equip-' + h.family).setOrigin(o[0], o[1]).setVisible(true);
       this.equipHatFam = h.family;
     } else { this.equipHatSpr.setVisible(false); this.equipHatFam = null; }
@@ -4683,7 +4683,7 @@ class Game extends Phaser.Scene {
     const H = this.equipHatSpr;
     if (H && H.visible && this.equipHatFam) {
       const b = P.body.spr;
-      const d = HAT_ANCHOR[this.equipHatFam][state.appearance];
+      const d = HAT_ANCHOR[state.appearance];
       H.setPosition(b.x + d * Math.sin(b.rotation), b.y - d * Math.cos(b.rotation));
       H.setRotation(b.rotation);
       // TRUE SIDE PROFILES (§68): both hats are now drawn facing
@@ -4694,7 +4694,7 @@ class Game extends Phaser.Scene {
       // seat points again (cap: centre of the dome's base line; band:
       // centre of the strip's lower edge).
       H.setFlipX(F < 0);
-      const o = HAT_ORIGIN[this.equipHatFam];
+      const o = HAT_ORIGIN;
       H.setOrigin(o[0], o[1]);
     }
   }
