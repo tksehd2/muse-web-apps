@@ -2557,16 +2557,26 @@ const fieldContext = {
   state, now: Date.now,
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
-    state.planet = target.toPlanet;
-    setActivePlanet(PLANET_BY_ID[target.toPlanet]);
-    state.s = target.toS;
-    state.map = 'street';
-    state.facing = 'up';
-    lastTargetShown = undefined;
-    if (SCENE) SCENE.playTravelIn();
-    refreshWorld();
-    persist();
-    enterWorld(true);
+    // §123 amend (user): hero climbs along the tape into the sky
+    // fading out, the other planet loads, then hero fades in
+    // descending along that planet's tape to the ground.
+    if (traveling) return;
+    traveling = true;
+    const arrive = () => {
+      state.planet = target.toPlanet;
+      setActivePlanet(PLANET_BY_ID[target.toPlanet]);
+      state.s = target.toS;
+      state.map = 'street';
+      state.facing = 'up';
+      lastTargetShown = undefined;
+      refreshWorld();
+      persist();
+      enterWorld(true);
+      if (SCENE) SCENE.playTravelIn(() => { traveling = false; });
+      else traveling = false;
+    };
+    if (SCENE) SCENE.playTravelOut(arrive);
+    else arrive();
   },
   showDialogue(value) { dialogue = value; showTalk(); },
   readSignpost(target) {
@@ -2679,6 +2689,7 @@ function refreshWorld(animate = false) {
 const isOutside = () => phase === 'world' && state.map === 'street' && !document.hidden;
 
 let worldLoopId = null, worldLoopLast = 0, moveVel = 0, stepTravel = 0, lastTargetShown;
+let traveling = false; // §123 tape climb/descend in progress — input locked
 
 function ensureWorldLoop() {
   if (worldLoopId !== null) return;
@@ -2699,6 +2710,7 @@ function ensureWorldLoop() {
 }
 
 function updatePlayerMotion(dt) {
+  if (traveling) { moveVel = 0; return; }
   const dir = heldMove?.dir;
   const sign = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
   // PURE STEP FUNCTION (§24, user order, amended): velocity is assigned,
@@ -3977,9 +3989,15 @@ class Game extends Phaser.Scene {
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
     this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
-    // §121: washi tape strip connecting planets (1280x112 pink star
-    // texture), anchored at the ground and rising off-screen.
-    this.load.image('tape-strip', A + 'tape-strip.png');
+    // §123: washi tape redesign (mint star/dot doodle, 1280x112).
+    // Main strip on BACK layer rising off-screen; torn tail (꼬다리)
+    // on FRONT layer at the hero's feet.
+    // §123 amend: tape color identifies the planet — earth pink,
+    // north blue (strip + tail each).
+    this.load.image('tape-pink', A + 'tape-pink.png');
+    this.load.image('tape-pink-tail', A + 'tape-pink-tail.png');
+    this.load.image('tape-blue', A + 'tape-blue.png');
+    this.load.image('tape-blue-tail', A + 'tape-blue-tail.png');
   }
 
   create() {
@@ -4654,19 +4672,76 @@ class Game extends Phaser.Scene {
     // carry their actions on the FIELD: the clinic's heal (§46) and
     // the shops' merchant panels (§47) — both targets are derived
     // from placements.js, see clinicTargets / shopTargets.)
+    // §123 (user design): main tape strip on the BACK layer rising
+    // off-screen to the other planet; the tape's tail end (꼬다리)
+    // on the FRONT layer stuck on the ground in front of the hero's
+    // feet — reads as the hero climbed onto the tape. Opaque washi,
+    // torn edge on the tail. Interaction/travel unchanged.
+    // Both parts are strip meshes over the drawn tape texture (code
+    // only cuts/assembles to spec). Mesh verts are supplied as
+    // (x, -y): the Mesh projection flips y (§34 calibration note).
+    this.tapeMeshes = [];
+    const stripMesh = (tex, stations) => {
+      const verts = [], uvs = [], idx = [];
+      stations.forEach((st, i) => {
+        verts.push(st.ax, -st.ay, st.bx, -st.by);
+        uvs.push(st.u, 0, st.u, 1);
+        if (i > 0) { const v = i * 2; idx.push(v - 2, v, v - 1, v - 1, v, v + 1); }
+      });
+      const mesh = this.add.mesh(0, 0, tex, null, verts, uvs, idx);
+      mesh.hideCCW = false;
+      this.setMeshCam(mesh);
+      this.tapeMeshes.push(mesh);
+      return mesh;
+    };
     TAPES.filter(t => t.planet === planet.id).forEach(t => {
-      // §121 (user correction): the tape CONNECTS the planets — an
-      // OPAQUE washi strip anchored at the ground point and rising
-      // diagonally up off the top of the screen toward the other
-      // planet. Layer: worldC (in front of sky/terrain, BEHIND the
-      // hero) so the hero is never covered. Interaction/travel
-      // unchanged; no destination silhouette.
-      const th = t.s / ACTIVE_R, r = surfR() - 16;
-      const spr = this.add.image(r * Math.sin(th), -r * Math.cos(th), 'tape-strip')
-        .setOrigin(0, 0.5)
-        .setRotation(th - Math.PI / 2 + 0.49); // ~28° off vertical
-      this.worldC.add(spr);
-      this.streetObjs.push({ spr, s: t.s, kind: 'tape', target: t });
+      const th = t.s / ACTIVE_R;
+      const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal
+      const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
+      // Adhered end: arc band hugging the surface, extending
+      // -tangent from just past the anchor; torn end at the far
+      // (-tangent) tip. Front layer (frontC) — pasted ON the planet
+      // at feet level, so it never hides the hero above the ankles.
+      const STUCK = 240, stuckSt = [];
+      for (let d = -STUCK; d <= 30; d += 30) {
+        const a = th + d / ACTIVE_R;
+        const rO = surfR() + 6, rI = surfR() - 30;
+        stuckSt.push({
+          ax: rO * Math.sin(a), ay: -rO * Math.cos(a),
+          bx: rI * Math.sin(a), by: -rI * Math.cos(a),
+          u: (d + STUCK) / 640,
+        });
+      }
+      const stuck = stripMesh(planet.id === 'ichichome' ? 'tape-pink-tail' : 'tape-blue-tail', stuckSt);
+      this.frontC.add(stuck);
+      this.streetObjs.push({ spr: stuck, s: t.s, kind: 'tape-tail', target: t });
+      // Peel + rise: centreline starts under the adhered end running
+      // along the tangent, curves up over ~420 units to 22° off
+      // vertical, then runs straight off the top of the screen.
+      // Width grows 40 -> 112 through the peel (foreshortened flat
+      // tape twisting to face the viewer). Behind the hero (worldC).
+      const riseSt = [];
+      let px = (surfR() - 10) * N.x - 10 * T.x;
+      let py = (surfR() - 10) * N.y - 10 * T.y;
+      let uRaw = (STUCK + 30) / 640;
+      const DS = 40, TOTAL = 1600, PEEL = 240, FINAL = 62 * Math.PI / 180;
+      for (let s = 0; s <= TOTAL; s += DS) {
+        const k = Math.min(1, s / PEEL), sm = k * k * (3 - 2 * k);
+        const al = FINAL * sm;
+        const dx = T.x * Math.cos(al) + N.x * Math.sin(al);
+        const dy = T.y * Math.cos(al) + N.y * Math.sin(al);
+        const half = 18 + 30 * sm;
+        const qx = -dy, qy = dx; // in-plane perpendicular
+        const tri = uRaw % 2, u = tri <= 1 ? tri : 2 - tri; // mirror tile
+        riseSt.push({
+          ax: px + qx * half, ay: py + qy * half,
+          bx: px - qx * half, by: py - qy * half, u,
+        });
+        px += dx * DS; py += dy * DS; uRaw += DS / 640;
+      }
+      const rise = stripMesh(planet.id === 'ichichome' ? 'tape-pink' : 'tape-blue', riseSt);
+      this.worldC.add(rise);
+      this.streetObjs.push({ spr: rise, s: t.s, kind: 'tape', target: t });
     });
     // Object placement (§41, user order): ALL placement is read from
     // the data file placements.js (the PLACEMENTS global, loaded
@@ -4996,15 +5071,28 @@ class Game extends Phaser.Scene {
     let hx = hp.x;
     let hy = hp.y;
     if (this.travelAnim) {
+      // §123 amend: climb along the tape (direction = tape rise,
+      // +tangent tilted to normal) fading out; descend the same
+      // line fading in. Hero alpha only — no veil.
       const a = this.travelAnim;
-      a.t += dt / 0.95;
-      const p = Math.min(1, a.t), e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      hx = Phaser.Math.Linear(a.fx, hx, e);
-      hy = Phaser.Math.Linear(a.fy, hy, e);
-      a.veil.clear(); a.veil.fillStyle(0xf7f3e7, Math.sin(Math.min(1, p * 1.15) * Math.PI) * 0.85);
-      const cam = this.cameras.main;
-      a.veil.fillRect(cam.scrollX, cam.scrollY, cam.width, cam.height);
-      if (p >= 1) { a.veil.destroy(); this.travelAnim = null; }
+      a.t += dt / 0.9;
+      const p = Math.min(1, a.t);
+      const CLIMB = 640, DX = Math.cos(62 * Math.PI / 180), DY = -Math.sin(62 * Math.PI / 180);
+      if (a.mode === 'out') {
+        const e = p * p;
+        hx += DX * CLIMB * e; hy += DY * CLIMB * e;
+        this.char.setAlpha(1 - p);
+      } else {
+        const e = 1 - Math.pow(1 - p, 2);
+        hx += DX * CLIMB * (1 - e); hy += DY * CLIMB * (1 - e);
+        this.char.setAlpha(p);
+      }
+      if (p >= 1) {
+        const done = a.onDone;
+        this.travelAnim = null;
+        if (a.mode === 'in') this.char.setAlpha(1);
+        if (done) done();
+      }
     }
     this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
     // Residents.
@@ -5137,7 +5225,7 @@ class Game extends Phaser.Scene {
   // is a speech-bubble frame holding the target's glyph — "…" for
   // talk-class targets, whose own glyph is already a bubble.)
   updateMarker(t) {
-    if (phase !== 'world' || !this.parts) { this.marker.setVisible(false); return; }
+    if (phase !== 'world' || !this.parts || traveling) { this.marker.setVisible(false); return; }
     const target = bridge.target();
     if (!target) { this.marker.setVisible(false); return; }
     const { icon } = fieldPresentation(target);
@@ -5345,6 +5433,7 @@ class Game extends Phaser.Scene {
     // view distance (§34): keep it matched to the game size on resize.
     if (this.ringMesh) this.setMeshCam(this.ringMesh);
     if (this.frontRing) this.setMeshCam(this.frontRing);
+    if (this.tapeMeshes) this.tapeMeshes.forEach(m => this.setMeshCam(m));
     if (cam.x !== 0 || cam.y !== 0 || cam.width !== gw || cam.height !== gh) cam.setViewport(0, 0, gw, gh);
     cam.setScroll(Math.round((VIEW_W - cam.width) / 2), Math.round((VIEW_H - cam.height) / 2));
     if (this.paperTiles) this.layoutPaper();
@@ -5406,10 +5495,8 @@ class Game extends Phaser.Scene {
       y: rect.top + (this.char.y - 170 - cam.scrollY) / cam.height * rect.height,
     };
   }
-  playTravelIn() {
-    const veil = this.add.graphics().setDepth(35);
-    this.travelAnim = { t: 0, fx: AX + 260, fy: 60, veil };
-  }
+  playTravelOut(onDone) { this.travelAnim = { mode: 'out', t: 0, onDone }; }
+  playTravelIn(onDone) { this.travelAnim = { mode: 'in', t: 0, onDone }; }
   playSound() { /* audio removed with the painted resource purge; toggle state kept harmless */ }
 
   // ---------- battle mode + bridge.arena ----------
