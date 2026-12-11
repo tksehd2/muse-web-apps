@@ -438,6 +438,8 @@ img.advance-cue {
    50.7px at 390px wide → ~34px). */
 .panel-body.correct-feedback { display: grid; place-items: center; text-align: center;
   color: #1d7a4d; font-size: clamp(30px, 8.7vw, 45px); font-weight: 800; letter-spacing: .04em; }
+/* §99: wrong-answer feedback — same centred size, red. */
+.panel-body.correct-feedback.wrong-feedback { color: #b03a2e; }
 /* §94: battle result — title only in the game view; panel detail
    lines appear one by one, then the next arrow (▼). */
 .panel-body.result-lines { position: relative; display: grid; align-content: start;

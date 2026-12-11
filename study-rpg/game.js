@@ -1210,7 +1210,7 @@ const ENEMY_PATTERNS = Object.freeze({
 const ENEMY_ACTIONS = Object.freeze({
   strike: {
     defensible: true,
-    message: (move, battle) => `${battle.foe.name}の${move.name ?? '攻撃'}！`,
+    message: (move, battle) => `${battle.foe.name}の${move.name ?? 'こうげき'}！`,
     run: (move, context) => context.hitPlayer(move.damage, move.element, move),
   },
   charge: {
@@ -2012,6 +2012,11 @@ function makePanels() {
     correctFeedback() {
       content.innerHTML = panel(null, '<div class="panel-body correct-feedback" role="status">せいかい！</div>');
     },
+    // §99 (user order): wrong-answer feedback mirrors せいかい！ —
+    // only 「まちがった！」, centred at the same size.
+    wrongFeedback() {
+      content.innerHTML = panel(null, '<div class="panel-body correct-feedback wrong-feedback" role="status">まちがった！</div>');
+    },
     // §94 (user spec): the game view carries ONLY the result title
     // (drawn WIN! / LOSE... lettering, §96) with looping effects;
     // the panel shows the
@@ -2554,6 +2559,12 @@ function lockedCorrect() {
   ui.correctFeedback();
 }
 
+// §99 (user order): wrong answer — only 「まちがった！」.
+function lockedWrong() {
+  setPhase('resolving');
+  ui.wrongFeedback();
+}
+
 async function submitAttack(index) {
   const selected = quiz.options[index];
   if (selected === undefined) return;
@@ -2564,7 +2575,7 @@ async function submitAttack(index) {
   // fizzles out.
   bridge.arena.endCast(selected !== activeQuiz.answer);
   if (selected !== activeQuiz.answer) {
-    lockedBattle('自分のターン', 'まちがい！ 相手の攻撃がくる！');
+    lockedWrong();
     await wait(BATTLE_MSG_MS);
     await takeHit(battle.foe.power, battle.foe.element);
     showBattleNote(activeQuiz, selected);
