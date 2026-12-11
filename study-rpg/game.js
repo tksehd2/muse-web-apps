@@ -271,8 +271,9 @@ function equipSkill(save, slot, id) {
   return true;
 }
 
-function rollDefense(save, rng = Math.random) {
-  save.defense += pickInt(rng, TUNING.defenseMinGain, TUNING.defenseMaxGain);
+function rollDefense(save, rng = Math.random, foe) {
+  // §134: boss guard-chance offset — defense chance comes readily.
+  save.defense += pickInt(rng, TUNING.defenseMinGain, TUNING.defenseMaxGain) + (foe?.guardOffset ?? 0);
   if (save.defense < TUNING.defenseMax) return false;
   save.defense = 0;
   return true;
@@ -962,6 +963,32 @@ const FOE_TYPES = Object.freeze({
     sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
     rig: Object.freeze({ canvas: [180, 87], hinge: [9.8, 68.0], clickRad: 0.09 }),
   },
+  // §134 (user approved art): triangle ruler 중/water, scotch-tape
+  // dispenser 소/fire, horseshoe-magnet boss 대 guarding the tape.
+  // Rig: top part cut from the same original sways on a mid hinge
+  // (overlap hides the seam); no limbs.
+  triangle: {
+    kind: 'foe', name: 'さんかくじくん', element: 'water', subject: 'english',
+    battlePlan: { cycle: ['water-shot', 'big-wave'] },
+    level: 3, hp: 58, power: 7, gold: 12, exp: 11, interval: 1300,
+    sizeClass: '중', texBase: 'foe-triangle-base', texArm: 'foe-triangle-arm',
+    rig: Object.freeze({ canvas: [158, 150], hinge: [79, 82.5], clickRad: 0.07 }),
+  },
+  scotch: {
+    kind: 'foe', name: 'テープくん', element: 'fire', subject: 'math',
+    battlePlan: { cycle: ['ember-strike', 'strong-hit'] },
+    level: 2, hp: 44, power: 6, gold: 9, exp: 8, interval: 1000,
+    sizeClass: '소', texBase: 'foe-scotch-base', texArm: 'foe-scotch-arm',
+    rig: Object.freeze({ canvas: [224, 120], hinge: [112, 66], clickRad: 0.06 }),
+  },
+  magnet: {
+    kind: 'foe', name: 'じしゃくおう', element: 'fire', subject: 'math',
+    battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass'] },
+    level: 5, hp: 120, power: 9, gold: 40, exp: 30, interval: 1600,
+    sizeClass: '대', boss: true, guardOffset: 45,
+    texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
+    rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
+  },
 });
 const FOE_SINK = 4;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 put the 240-wide plate's drawn bottom within ~2px of the feet's depth at the §48 size; §49 scales it with the sprite (5 × 0.75 ≈ 4) and re-measures. The battle foe uses this same sink + tangent rotation (see foe update)
 // 딸깍 click-spark anchor (§49 ADD, user): the sparks burst from the
@@ -1265,6 +1292,10 @@ const ENEMY_SKILLS = Object.freeze({
     charge: { tint: 0xffc986, incoming: .75 } },
   'leaf-strike': { style: 'japanese' },
   'leaf-renew': { name: 'ひかりの かいふく', heal: 6 },
+  // §134 boss: one skill per element, rotating.
+  'magnet-fire': { name: 'かえん', style: 'math', element: 'fire', subject: 'math', extra: 1 },
+  'magnet-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 1 },
+  'magnet-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 1 },
 });
 
 const rollPlayerHit = (skill, battle, player, rng) => damageFor(skill, battle.foe, rng, player);
@@ -1273,7 +1304,7 @@ const chargedSkill = battle => ENEMY_SKILLS[battle.memory?.charged];
 function enemyStrike(battle, skill = {}) {
   return {
     kind: 'strike', name: skill.name, damage: battle.foe.power + (skill.extra ?? 0),
-    element: battle.foe.element, defenseSubject: battle.foe.subject, style: skill.style ?? 'hit',
+    element: skill.element ?? battle.foe.element, defenseSubject: skill.subject ?? battle.foe.subject, style: skill.style ?? 'hit',
     projectile: skill.projectile, charged: !!skill.charge, shake: skill.shake ?? 0,
   };
 }
@@ -2572,6 +2603,11 @@ const fieldContext = {
   state, now: Date.now,
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
+    // §134: magnet boss guards the earth tape — no travel until beaten.
+    if (target.planet === 'ichichome') {
+      const boss = foes.find(f => f.boss && f.planet === 'ichichome' && !f.hidden);
+      if (boss) { startBattle(boss); return; }
+    }
     // §133 sequence (user): hero climbs the tape fully up/off,
     // THEN iris out (screen-centre circle shrinks), planet loads,
     // iris in (circle expands), THEN hero descends the tape.
@@ -2997,7 +3033,7 @@ async function submitAttack(index) {
 
   const incoming = prepareEnemyTurn(battle);
   lockedBattle('相手のターン', incoming.message);
-  if (incoming.defenseSubject && rollDefense(state)) {
+  if (incoming.defenseSubject && rollDefense(state, Math.random, battle.foe)) {
     persist();
     // §100: guard chance — the foe winds up WITH the message; the
     // defense quiz follows only after the 1.5s beat so the quiz
@@ -3162,7 +3198,7 @@ async function winBattle() {
   battle.won = true;
   foe.hidden = true;
   foe.alerted = false;
-  state.defeated[foe.id] = state.steps + TUNING.respawnAfterSteps;
+  state.defeated[foe.id] = foe.boss ? 1000000000 : state.steps + TUNING.respawnAfterSteps; // §134 boss stays defeated (tape opens)
   const reward = rewardFor(state, foe);
   reward.decor = awardDecor(state.housing);
   persist();
@@ -3946,6 +3982,8 @@ class Game extends Phaser.Scene {
      // plain decor. §113 small decor loads explicitly below.
      'memo-tree',
      'foe-stapler-base', 'foe-stapler-arm',
+     'foe-triangle-base', 'foe-triangle-arm', 'foe-scotch-base', 'foe-scotch-arm',
+     'foe-magnet-base', 'foe-magnet-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
     // §112: pencil streetlamp, tip buried/not drawn, body cut at
     // ground line, glowing eraser top; renamed for cache busting.
@@ -5252,7 +5290,7 @@ class Game extends Phaser.Scene {
           : ph < 0.8 ? CR * 0.4 + ((ph - 0.72) / 0.08) * CR * 0.6
           : (1 - (ph - 0.8) / 0.2) * CR;
         o.arm.setRotation(ang);
-        if (o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
+        if (foe.foeType === 'stapler' && o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
           // §49 ADD: click sparks burst from the MOUTH (front jaw),
           // not the rear hinge — anchor at the slam-closed jaw point.
           const jp = this.polar(foe.s + (foe.facing === 'left' ? -FOE_MOUTH_DX : FOE_MOUTH_DX), surfR() - FOE_SINK + FOE_MOUTH_DY);
@@ -5677,7 +5715,7 @@ class Game extends Phaser.Scene {
     // and the FOE RIGHT, both grounded, ±GAP around the battle point.
     // The camera rotation snaps to centre the battle point — the swap
     // happens under the transition curtain.
-    const GAP = 230;
+    const GAP = 150; // §134: keep big foes (대 211 wide) on-screen in portrait
     this.phiPx = (this.rs === null || this.rs === undefined) ? state.s : this.rs;
     this.battleMode = {
       foe, obj, centerS: state.s, heroS: state.s - GAP, sPx: state.s + GAP,

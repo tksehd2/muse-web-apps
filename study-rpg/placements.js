@@ -82,10 +82,14 @@ const PLACEMENTS = {
       // Signpost (§107): just right of the tape (78.8°), clear of
       // the foe patrol's left edge (94°).
       { type: 'signpost', deg: 86 },
+      // §134 boss: horseshoe magnet guards the tape (78.8°).
+      { type: 'foe', foe: 'magnet', deg: 78.8, range: 0 },
       // Piggy bank (§109): past the foe patrol (ends 106°), clear
       // of the 152.8° decor.
       { type: 'piggy-bank', deg: 130, variant: 'blue' },
       // Signpost (§107): approach to the shop cluster.
+      // §134: scotch-tape dispenser (소/fire) patrols 144–156°.
+      { type: 'foe', foe: 'scotch', deg: 150, range: 6 },
       { type: 'signpost', deg: 170 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
       // shops stuck right together (따닥), then the THREE skill
@@ -112,6 +116,8 @@ const PLACEMENTS = {
       { type: 'vending-machine', deg: 249.6 },
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
+      // §134: triangle ruler (중/water) patrols 273–283°.
+      { type: 'foe', foe: 'triangle', deg: 278, range: 5 },
       // Field foe (§48): stapler (소가), patrols 294–306°.
       { type: 'foe', foe: 'stapler', deg: 300, range: 6 },
       // Signpost (§107): quiet back side of the planet.
