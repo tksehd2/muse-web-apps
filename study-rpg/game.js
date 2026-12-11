@@ -35,15 +35,33 @@ const SUBJECTS = Object.freeze({
   japanese: { label: '国語', reading: 'こくご', element: 'grass', starter: 'petal' },
 });
 
+// §138 (user spec, replaces §137): skills per element = attack 4 +
+// heal 1. Existing two attacks per element kept (ids spark/sun,
+// wave/tide, petal/bloom, heal), two attacks + one heal added per
+// element. §137 tier-2/heal-line ids (inferno/whirl/forest/heal2/
+// heal3) are migrated in readSave (LEGACY_SKILL_IDS).
 const SKILLS = Object.freeze([
-  { id: 'spark', subject: 'math', name: 'ひのや', tier: 0, value: 10, price: 8, kind: 'attack' },
-  { id: 'wave', subject: 'english', name: 'みずのなみ', tier: 0, value: 10, price: 8, kind: 'attack' },
-  { id: 'petal', subject: 'japanese', name: 'はなのかぜ', tier: 0, value: 10, price: 8, kind: 'attack' },
-  { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 10, kind: 'heal' },
-  { id: 'sun', subject: 'math', name: 'たいようのひ', tier: 1, value: 16, price: 20, kind: 'attack' },
-  { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 20, kind: 'attack' },
-  { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 20, kind: 'attack' },
+  { id: 'spark', subject: 'math', name: 'ひのたま', tier: 0, value: 10, price: 8, kind: 'attack', desc: 'ちいさな ひのたまを とばす。' },
+  { id: 'sun', subject: 'math', name: 'たいようのひかり', tier: 1, value: 16, price: 20, kind: 'attack', desc: 'にこにこ たいようの ひざしで やっつける。' },
+  { id: 'fire-tornado', subject: 'math', name: 'ほのおのたつまき', tier: 2, value: 20, price: 35, kind: 'attack', desc: 'ぐるぐる まわる ほのおの たつまき。' },
+  { id: 'dragon-breath', subject: 'math', name: 'りゅうのいき', tier: 3, value: 26, price: 55, kind: 'attack', desc: 'りゅうが ほのおを ふきだす！' },
+  { id: 'campfire', subject: 'math', name: 'たきび', tier: 1, value: 14, price: 15, kind: 'heal', desc: 'あたたかい たきびで ひとやすみ。HPが かいふくする。' },
+  { id: 'wave', subject: 'english', name: 'みずのたま', tier: 0, value: 10, price: 8, kind: 'attack', desc: 'ちいさな みずのたまを とばす。' },
+  { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 20, kind: 'attack', desc: 'ざっぱーん！ おおきな なみが くだける。' },
+  { id: 'water-cannon', subject: 'english', name: 'みずでっぽう', tier: 2, value: 20, price: 35, kind: 'attack', desc: 'いきおいよく みずを ふきだす。' },
+  { id: 'tsunami', subject: 'english', name: 'つなみ', tier: 3, value: 26, price: 55, kind: 'attack', desc: 'でっかい つなみが おしよせる！' },
+  { id: 'spring', subject: 'english', name: 'わきみず', tier: 1, value: 14, price: 15, kind: 'heal', desc: 'きれいな わきみずで ひとやすみ。HPが かいふくする。' },
+  { id: 'petal', subject: 'japanese', name: 'はなびら', tier: 0, value: 10, price: 8, kind: 'attack', desc: 'はなびらが かぜに のって とんでいく。' },
+  { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 20, kind: 'attack', desc: 'さくらのはなが ふぶきみたいに まう。' },
+  { id: 'vine-whip', subject: 'japanese', name: 'つるのムチ', tier: 2, value: 20, price: 35, kind: 'attack', desc: 'びしっと つるの ムチで たたく。' },
+  { id: 'petal-storm', subject: 'japanese', name: 'はなのあらし', tier: 3, value: 26, price: 55, kind: 'attack', desc: 'はなびらが あらしみたいに うずまく！' },
+  { id: 'dew', subject: 'japanese', name: 'もりのしずく', tier: 1, value: 14, price: 15, kind: 'heal', desc: 'もりの しずくで ひとやすみ。HPが かいふくする。' },
+  { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 10, kind: 'heal', desc: 'ちょっと すわって ひとやすみ。HPが かいふくする。' },
 ]);
+const LEGACY_SKILL_IDS = Object.freeze({
+  inferno: 'fire-tornado', whirl: 'tsunami', forest: 'petal-storm',
+  heal2: 'campfire', heal3: 'spring',
+});
 const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
 
 const ENGLISH = [
@@ -172,6 +190,11 @@ function readSave(storage) {
   const initial = freshSave();
   try {
     const saved = JSON.parse(storage.getItem(STORAGE_KEY));
+    // §138: migrate §137 skill ids onto the new per-element set.
+    if (saved && Array.isArray(saved.ownedSkills))
+      saved.ownedSkills = [...new Set(saved.ownedSkills.map(id => LEGACY_SKILL_IDS[id] ?? id))];
+    if (saved && Array.isArray(saved.loadout))
+      saved.loadout = saved.loadout.map(id => id === null ? null : (LEGACY_SKILL_IDS[id] ?? id));
     if (saved?.version !== initial.version || !Object.hasOwn(SUBJECTS, saved.starterSubject) ||
         !Array.isArray(saved.notes) || !Array.isArray(saved.ownedSkills) ||
         !saved.ownedSkills.every(id => Object.hasOwn(SKILL_BY_ID, id)) ||
@@ -182,10 +205,10 @@ function readSave(storage) {
         !Number.isInteger(saved.x) || !Number.isInteger(saved.y) ||
         !Number.isFinite(saved.hp) || !Number.isInteger(saved.level) || saved.level < 1 ||
         !Number.isSafeInteger(saved.gold) || saved.gold < 0) return initial;
-    const ownedGear = Array.isArray(saved.ownedGear) ? saved.ownedGear.filter(id => Object.hasOwn(GEAR_BY_ID, id)) : [];
+    const ownedGear = Array.isArray(saved.ownedGear) ? [...new Set(saved.ownedGear.map(id => LEGACY_GEAR_IDS[id] ?? id).filter(id => Object.hasOwn(GEAR_BY_ID, id)))] : [];
     const equipped = emptyGear();
     for (const slot of Object.keys(GEAR_SLOTS)) {
-      const id = saved.equipped?.[slot];
+      const id = LEGACY_GEAR_IDS[saved.equipped?.[slot]] ?? saved.equipped?.[slot];
       if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
     }
     // §54 (user order): the body slot is abolished — equipment is weapon
@@ -341,21 +364,50 @@ function rewardFor(save, foe) {
 // =====================================================================
 const GEAR_SLOTS = Object.freeze({ weapon: 'ぶき', head: 'あたま', body: 'ふく' });
 const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とてもおおきく'];
+// §138 (user spec, replaces §137): every image is its OWN unique
+// equipment — no grade variations of one drawing. Grade (G1-G3 for
+// now, no ultimate yet; more will be added later) is the option
+// tier. Weapons are cool magic weapons kids want, NOT stationery.
+// 목검/철검/럭키검/지팡이 and the yellow cap keep their old art.
+// 하치마끼 (band) is deleted. Legacy owned ids migrate in readSave
+// (LEGACY_GEAR_IDS). vest/raincoat stay inert legacy body data.
 const FAMILIES = [
-  { id: 'sword', slot: 'weapon', name: 'きのつるぎ', effect: 'attack', color: 0xca9764 },
-  { id: 'fire-rod', slot: 'weapon', name: 'ひのつえ', effect: 'elementAttack', element: 'fire', color: 0xff8358 },
-  { id: 'water-rod', slot: 'weapon', name: 'みずのつえ', effect: 'elementAttack', element: 'water', color: 0x80d9ff },
-  { id: 'grass-rod', slot: 'weapon', name: 'くさのつえ', effect: 'elementAttack', element: 'grass', color: 0xa7db7d },
-  { id: 'keen-sword', slot: 'weapon', name: 'めいじんのつるぎ', effect: 'critical', color: 0xcadce9 },
-  { id: 'lucky-sword', slot: 'weapon', name: 'ラッキーソード', effect: 'instant', color: 0xffdb82 },
-  { id: 'cap', slot: 'head', name: 'ぼうし', effect: 'hp', color: 0xefbb68 },
-  { id: 'band', slot: 'head', name: 'はちまき', effect: 'heal', color: 0xff94b5 },
-  { id: 'vest', slot: 'body', name: 'ベスト', effect: 'guard', color: 0x8dc483 },
-  { id: 'raincoat', slot: 'body', name: 'レインコート', effect: 'elementGuard', element: 'water', color: 0x75baee },
+  { id: 'wood-sword', slot: 'weapon', effect: 'attack', grade: 1, name: 'きのつるぎ', price: 10, color: 0xc9a06a, desc: 'きで できた つるぎ。れんしゅうに ぴったり。' },
+  { id: 'magic-rod', slot: 'weapon', effect: 'attack', grade: 1, name: 'まほうのつえ', price: 15, color: 0xff8358, desc: 'さきっぽに ひが ともる まほうの つえ。' },
+  { id: 'iron-sword', slot: 'weapon', effect: 'attack', grade: 2, name: 'てつのつるぎ', price: 35, color: 0xb8c4cc, desc: 'てつで できた しっかりした つるぎ。' },
+  { id: 'flame-sword', slot: 'weapon', effect: 'elementAttack', element: 'fire', grade: 2, name: 'ほのおのつるぎ', price: 60, color: 0xff6a3d, desc: 'もえあがる ほのおの つるぎ。' },
+  { id: 'ice-sword', slot: 'weapon', effect: 'elementAttack', element: 'water', grade: 2, name: 'こおりのつるぎ', price: 60, color: 0x7fd4ff, desc: 'きらきら ひかる こおりの つるぎ。' },
+  { id: 'wind-sword', slot: 'weapon', effect: 'elementAttack', element: 'grass', grade: 2, name: 'かぜのつるぎ', price: 60, color: 0x8fd45e, desc: 'かぜと はっぱが うずまく つるぎ。' },
+  { id: 'lucky-sword', slot: 'weapon', effect: 'instant', grade: 3, name: 'ラッキーソード', price: 80, color: 0xffdb82, desc: 'よつばの クローバーが ついた きんの つるぎ。' },
+  { id: 'thunder-spear', slot: 'weapon', effect: 'critical', grade: 3, name: 'いかずちのやり', price: 90, color: 0xffd34d, desc: 'かみなりの ちからが やどる やり。' },
+  { id: 'star-wand', slot: 'weapon', effect: 'heal', grade: 3, name: 'ほしのつえ', price: 110, color: 0xffe066, desc: 'ほしの ひかりが きらめく つえ。' },
+  { id: 'dragon-sword', slot: 'weapon', effect: 'attack', grade: 3, name: 'りゅうの大剣', price: 120, color: 0x9a7fd4, desc: 'りゅうの つばさが ついた 大きな つるぎ。' },
+  { id: 'yellow-cap', slot: 'head', effect: 'hp', grade: 1, name: 'きいろいぼうし', price: 10, color: 0xefbb68, desc: 'にこにこ きいろい ぼうし。' },
+  { id: 'snapback', slot: 'head', effect: 'critical', grade: 1, name: 'スナップバック', price: 20, color: 0x4a7fd4, desc: 'かっこいい あおい キャップ。' },
+  { id: 'beret', slot: 'head', effect: 'heal', grade: 1, name: 'ベレーぼう', price: 20, color: 0xd43d3d, desc: 'あかい ベレーぼう。えかきさんみたい。' },
+  { id: 'baseball-cap', slot: 'head', effect: 'hp', grade: 1, name: 'やきゅうぼう', price: 20, color: 0x4caf50, desc: 'みどりの やきゅうぼう。' },
+  { id: 'fedora', slot: 'head', effect: 'guard', grade: 2, name: 'ちゅうぜつぼう', price: 45, color: 0x4a4a4a, desc: 'おとなっぽい くろい ぼうし。' },
+  { id: 'beanie', slot: 'head', effect: 'hp', grade: 2, name: 'ニットぼう', price: 45, color: 0x8a5fd4, desc: 'ぽんぽんが ついた あたたかい ぼうし。' },
+  { id: 'straw-hat', slot: 'head', effect: 'heal', grade: 2, name: 'むぎわらぼうし', price: 45, color: 0xe8c86a, desc: 'なつに ぴったり むぎわらぼうし。' },
+  { id: 'hood', slot: 'head', effect: 'guard', grade: 2, name: 'フード', price: 45, color: 0xf07d2e, desc: 'すっぽり かぶれる オレンジの フード。' },
+  { id: 'crown-hat', slot: 'head', effect: 'critical', grade: 3, name: 'おうかん', price: 100, color: 0xffd34d, desc: 'ほうせきが ひかる きんの おうかん。' },
+  { id: 'helmet', slot: 'head', effect: 'guard', grade: 3, name: 'てつのかぶと', price: 100, color: 0xb8c4cc, desc: 'きしの てつのかぶと。まもりは ばっちり。' },
+  { id: 'vest', slot: 'body', effect: 'guard', grade: 1, name: 'ベスト', price: 8, color: 0x8dc483, desc: '' },
+  { id: 'raincoat', slot: 'body', effect: 'elementGuard', element: 'water', grade: 1, name: 'レインコート', price: 8, color: 0x75baee, desc: '' },
 ];
-const PRICES = [8, 15, 24, 34, 45];
-const GEAR = Object.freeze(FAMILIES.flatMap(({ id, ...family }) => PRICES.map((price, index) =>
-  Object.freeze({ ...family, family: id, id: `${id}-${index + 1}`, price, grade: index + 1 }))));
+const LEGACY_GEAR_IDS = Object.freeze({
+  'sword-1': 'wood-sword', 'sword-2': 'wood-sword', 'sword-3': 'iron-sword', 'sword-4': 'iron-sword', 'sword-5': 'dragon-sword',
+  'keen-sword-1': 'iron-sword', 'keen-sword-2': 'iron-sword', 'keen-sword-3': 'iron-sword', 'keen-sword-4': 'dragon-sword', 'keen-sword-5': 'dragon-sword',
+  'lucky-sword-1': 'lucky-sword', 'lucky-sword-2': 'lucky-sword', 'lucky-sword-3': 'lucky-sword', 'lucky-sword-4': 'lucky-sword', 'lucky-sword-5': 'lucky-sword',
+  'fire-rod-1': 'magic-rod', 'fire-rod-2': 'flame-sword', 'fire-rod-3': 'flame-sword', 'fire-rod-4': 'flame-sword', 'fire-rod-5': 'flame-sword',
+  'water-rod-1': 'magic-rod', 'water-rod-2': 'ice-sword', 'water-rod-3': 'ice-sword', 'water-rod-4': 'ice-sword', 'water-rod-5': 'ice-sword',
+  'grass-rod-1': 'magic-rod', 'grass-rod-2': 'wind-sword', 'grass-rod-3': 'wind-sword', 'grass-rod-4': 'wind-sword', 'grass-rod-5': 'wind-sword',
+  'cap-1': 'yellow-cap', 'cap-2': 'yellow-cap', 'cap-3': 'baseball-cap', 'cap-4': 'beanie', 'cap-5': 'crown-hat',
+  'band-1': 'beret', 'band-2': 'beret', 'band-3': 'straw-hat', 'band-4': 'hood', 'band-5': 'crown-hat',
+  'ruler-band-1': 'fedora', 'ruler-band-2': 'fedora', 'ruler-band-3': 'hood', 'ruler-band-4': 'helmet', 'ruler-band-5': 'helmet',
+  'star-clip-1': 'snapback', 'star-clip-2': 'snapback', 'star-clip-3': 'crown-hat', 'star-clip-4': 'crown-hat', 'star-clip-5': 'crown-hat',
+});
+const GEAR = Object.freeze(FAMILIES.map(f => Object.freeze({ ...f, family: f.id })));
 const GEAR_BY_ID = Object.freeze(Object.fromEntries(GEAR.map(item => [item.id, item])));
 const emptyGear = () => ({ weapon: null, head: null, body: null });
 const hasGear = (save, id) => save.ownedGear.includes(id);
@@ -420,13 +472,49 @@ const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.0
 // §120 (user order): character cosmetic items deleted entirely
 // (magic-circle etc.) — DECOR is sky stickers only; old saves'
 // cosmetic entries are silently dropped in housingFrom.
+// §139 (user): inner outline darker/bolder inside the white border
+// (decor-*-2 / icon-decor-*-2 art, cache-busted names).
+// §138 (user spec): 30 common stickers, real die-cut sticker feel
+// (white border, doodle crayon), sizes S/M/L mixed. Prices keep the
+// §101 rarity ladder. §137 ids star/heart/rainbow/fish/rocket/
+// pencil-pal/eraser-pal/crown carry over; sun-face/galaxy migrate.
 const DECOR = Object.freeze([
-  { id: 'flower-pot', name: 'こばなの はち', rarity: 'N', width: 1, height: 1, blocks: true, price: 30 },
-  { id: 'patch-rug', name: 'つぎはぎマット', rarity: 'R', width: 2, height: 1, blocks: false, price: 80 },
-  { id: 'map-desk', name: 'ぼうけんの つくえ', rarity: 'SR', width: 2, height: 2, blocks: true, price: 200 },
-  { id: 'glass-shelf', name: 'ひかる たな', rarity: 'SSR', width: 2, height: 1, blocks: true, price: 400 },
-  { id: 'star-fountain', name: 'ほしぞらの いずみ', rarity: 'SSSR', width: 2, height: 2, blocks: true, price: 800 },
+  { id: 'star', name: 'ほしシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'moon', name: 'つきシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'sun', name: 'たいようシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'rainbow', name: 'にじシール', rarity: 'R', size: 'L', width: 2, height: 2, blocks: false, price: 80, desc: '' },
+  { id: 'cloud', name: 'くもシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'rocket', name: 'ロケットシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'cat', name: 'ねこシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'dog', name: 'いぬシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'rabbit', name: 'うさぎシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'bear', name: 'くまシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'penguin', name: 'ペンギンシール', rarity: 'SR', size: 'M', width: 1, height: 1, blocks: false, price: 200, desc: '' },
+  { id: 'fish', name: 'さかなシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'cake', name: 'ケーキシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'icecream', name: 'アイスシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'strawberry', name: 'いちごシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'donut', name: 'ドーナツシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'candy', name: 'キャンディシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'pencil-pal', name: 'えんぴつくんシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 200, desc: '' },
+  { id: 'eraser-pal', name: 'けしごむちゃんシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 200, desc: '' },
+  { id: 'crayon', name: 'クレヨンシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'eraser', name: 'けしごむシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'scissors', name: 'はさみシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 80, desc: '' },
+  { id: 'car', name: 'くるまシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 200, desc: '' },
+  { id: 'airplane', name: 'ひこうきシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 200, desc: '' },
+  { id: 'boat', name: 'ふねシール', rarity: 'SSR', size: 'L', width: 2, height: 2, blocks: false, price: 400, desc: '' },
+  { id: 'crown', name: 'おうかんシール', rarity: 'SSSR', size: 'M', width: 1, height: 1, blocks: false, price: 800, desc: '' },
+  { id: 'heart', name: 'ハートシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'lightning', name: 'かみなりシール', rarity: 'SR', size: 'S', width: 1, height: 1, blocks: false, price: 200, desc: '' },
+  { id: 'flower', name: 'はなシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 30, desc: '' },
+  { id: 'butterfly', name: 'ちょうちょシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 80, desc: '' },
 ]);
+const LEGACY_DECOR_IDS = Object.freeze({
+  'flower-pot': 'star', 'patch-rug': 'rainbow', 'map-desk': 'pencil-pal',
+  'glass-shelf': 'crown', 'star-fountain': 'crown',
+  'sun-face': 'sun', 'galaxy': 'crown',
+});
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
 // §119 (user order): PLANET decor — the twisted drawer objects are
 // gacha-only now (no pre-placed copies on earth) and decorate the
@@ -506,9 +594,16 @@ function housingFrom(value) {
     const amount = _count(value?.items?.[item.id]);
     if (amount) state.items[item.id] = amount; // §101: duplicates allowed
   }
+  // §137: legacy furniture-sticker ids migrate onto the new sticker
+  // set (same rarity) so owned counts survive.
+  for (const [legacy, id] of Object.entries(LEGACY_DECOR_IDS)) {
+    const amount = _count(value?.items?.[legacy]);
+    if (amount) state.items[id] = (state.items[id] ?? 0) + amount;
+  }
+  const migrateId = id => LEGACY_DECOR_IDS[id] ?? id;
   for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
-    state.placed[home] = value.placed[home].filter(item => knownDecor(item?.id) &&
-      coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id, x, y }));
+    state.placed[home] = value.placed[home].filter(item => knownDecor(migrateId(item?.id)) &&
+      coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id: migrateId(id), x, y }));
   }
   // §102: sticker placements round-trip EXACTLY (floats preserved by
   // JSON); only shape-valid entries survive, angle normalised to
@@ -520,9 +615,9 @@ function housingFrom(value) {
   // layer defaults to 'back', so they load unchanged.
   if (Array.isArray(value?.stickers)) {
     state.stickers = value.stickers
-      .filter(p => (knownDecor(p?.itemId) || knownPlanetDecor(p?.itemId)) && typeof p.planet === 'string' &&
+      .filter(p => (knownDecor(migrateId(p?.itemId)) || knownPlanetDecor(p?.itemId)) && typeof p.planet === 'string' &&
         Number.isFinite(p.angleDeg) && Number.isFinite(p.heightAboveSurface))
-      .map(p => ({ itemId: p.itemId, planet: p.planet,
+      .map(p => ({ itemId: migrateId(p.itemId), planet: p.planet,
         kind: knownPlanetDecor(p.itemId) ? 'planet' : 'sky',
         layer: p.layer === 'front' ? 'front' : 'back',
         angleDeg: ((p.angleDeg % 360) + 360) % 360,
@@ -682,17 +777,17 @@ function placeResident(template, placement) {
 // =====================================================================
 const SHOP_ROLES = Object.freeze({
   head: { label: 'ぼうし', type: 'gear', x: 4, y: 7, ink: 0x9a7956, light: 0xe5bf8a,
-    wares: ['gear-cap', 'gear-band'] },
+    wares: ['gear-yellow-cap', 'gear-snapback', 'gear-beret', 'gear-baseball-cap', 'gear-fedora', 'gear-beanie', 'gear-straw-hat', 'gear-hood', 'gear-crown-hat', 'gear-helmet'] },
   body: { label: 'ふく', type: 'gear', x: 8, y: 7, ink: 0xaf725b, light: 0xffc596,
     wares: ['gear-vest', 'gear-raincoat'] },
   weapon: { label: 'ぶき', type: 'gear', x: 6, y: 11, ink: 0x9a5d51, light: 0xe5b495,
-    wares: ['gear-sword', 'gear-keen-sword', 'gear-fire-rod'] },
+    wares: ['gear-wood-sword', 'gear-magic-rod', 'gear-iron-sword', 'gear-flame-sword', 'gear-ice-sword', 'gear-wind-sword', 'gear-lucky-sword', 'gear-thunder-spear', 'gear-star-wand', 'gear-dragon-sword'] },
   english: { label: 'えいごの わざ', type: 'skill', x: 14, y: 7, ink: 0x577d9a, light: 0xa8d4f2,
-    wares: ['skill-wave', 'skill-tide'] },
+    wares: ['skill-wave', 'skill-tide', 'skill-water-cannon', 'skill-tsunami', 'skill-spring'] },
   math: { label: 'さんすうの わざ', type: 'skill', x: 18, y: 7, ink: 0x696b9d, light: 0xc5c0ec,
-    wares: ['skill-spark', 'skill-heal', 'skill-sun'] },
+    wares: ['skill-spark', 'skill-sun', 'skill-fire-tornado', 'skill-dragon-breath', 'skill-campfire', 'skill-heal'] },
   japanese: { label: 'こくごの わざ', type: 'skill', x: 16, y: 11, ink: 0x946884, light: 0xe9b2c7,
-    wares: ['skill-petal', 'skill-bloom'] },
+    wares: ['skill-petal', 'skill-bloom', 'skill-vine-whip', 'skill-petal-storm', 'skill-dew'] },
 });
 
 // Extra shop labels for roles that are not interior merchants.
@@ -1693,8 +1788,8 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
   // art (icon-skill-* is the same drawing as the in-battle
   // wicon-skill-*, at full resolution).
   const art = item && command === 'view-gear'
-    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}.png" alt="">`
-    : item ? icon('gear', item.family) : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
+    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}-3.png" alt="">`
+    : item ? icon('gear', item.family + '-3') : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${art}</span><span class="label">${html(title)}</span>
     <small>${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}
@@ -1703,7 +1798,7 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
 
 // §119: planet decor pictures are the field sprites themselves
 // (item.img); sky stickers keep their icon-decor-* art.
-const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}.png`}" alt="">`;
+const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}-2.png`}" alt="">`;
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -2128,6 +2223,7 @@ function makePanels() {
             <span class="detail-art" aria-hidden="true">${icon('skill', skill.id)}</span>
             <div class="detail-head"><span class="detail-name">${html(skill.name)}</span><span class="detail-grade">グレード${skill.tier + 1}</span></div>
             <p class="detail-desc">${icon('element', elementId, element.label)}${html(skillValue(skill))}</p>
+            <p class="detail-desc">${html(skill.desc ?? '')}</p>
           </div>
         </div>`, owned
           ? confirmActions(button('そうびする', 'detail-equip', { primary: true }), button('やめる', 'detail-back'))
@@ -2144,6 +2240,7 @@ function makePanels() {
           <div class="item-detail" style="--accent:#e58bb1">
             <span class="detail-art" aria-hidden="true">${decorPicture(item)}</span>
             <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade decor-rank" data-rarity="${item.rarity}">${item.rarity}</span></div>
+            <p class="detail-desc">${html(item.desc ?? '')}</p>
             <p class="detail-desc">${owned ? `もっている ${owned}こ` : ''}</p>
           </div>
         </div>`, confirmActions(button(`${item.price}Gで かう`, 'detail-buy', { primary: true, disabled: poor }), button('やめる', 'detail-back')));
@@ -2155,8 +2252,9 @@ function makePanels() {
       const color = item.color.toString(16).padStart(6, '0');
       content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
         <div class="item-detail" style="--accent:#${color}">
-          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}.png" alt=""></span>
+          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}-3.png" alt=""></span>
           <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade">グレード${item.grade}</span></div>
+          <p class="detail-desc">${html(item.desc ?? '')}</p>
           <p class="detail-desc">${html(gearDescription(item))}</p>
         </div>
       </div>`, owned
@@ -2552,6 +2650,7 @@ function signpostDestinations(planetId) {
   for (const e of cfg?.back ?? []) {
     if (e.type === 'clinic') dests.push({ name: 'びょういん', s: at(e.deg) });
     else if (e.type === 'sticker-shop') dests.push({ name: 'シールショップ', s: at(e.deg) });
+    else if (e.type === 'vending-machine') dests.push({ name: 'ガチャ', s: at(e.deg) });
     else if (Object.hasOwn(FIELD_SHOP_ROLES, e.type)) dests.push({ name: 'しょうてんがい', s: at(e.deg) });
   }
   for (const t of TAPES.filter(t => t.planet === planetId))
@@ -3959,23 +4058,37 @@ const CK = 0.21; // character scale at Z = 1 (crop units -> screen px)
 // it at the grip (settled rule). HAT_ORIGIN is each hat's seat point; HAT_ANCHOR is
 // the distance from the body origin to that seat point along the body
 // axis, per hero (head top: pencil 151 / eraser 124 above the origin).
+// §137: stationery weapon art (work/normalize_itemdata137.py) — grip
+// centre re-measured from the bottom rows of the new sprites.
 const EQUIP_ORIGIN = {
-  'sword': [0.469, 0.813], 'fire-rod': [0.500, 0.895], 'water-rod': [0.474, 0.892],
-  'grass-rod': [0.514, 0.889], 'keen-sword': [0.475, 0.792], 'lucky-sword': [0.477, 0.837],
+  'wood-sword': [0.469, 0.88], 'magic-rod': [0.475, 0.88], 'iron-sword': [0.488, 0.88],
+  'flame-sword': [0.550, 0.88], 'ice-sword': [0.499, 0.88], 'wind-sword': [0.636, 0.88],
+  'lucky-sword': [0.486, 0.88], 'thunder-spear': [0.537, 0.88], 'star-wand': [0.476, 0.88],
+  'dragon-sword': [0.531, 0.88],
 };
 // CAP ROUND 2 (parent verdict): the cap art is redrawn with a tall
 // PLUMP dome and its canvas is padded so the dome's seat point sits at
 // the frame's horizontal centre (work/normalize_hat_cap_round2.py) —
 // origin x = 0.500 by construction, so flipX mirrors exactly and the
 // seat can never shift toward the back of the head.
-const HAT_ORIGIN = { cap: [0.500, 0.995], band: [0.500, 0.371] };
+// §137: paper hat seat = base line; band/ruler arcs seat inside the
+// arc (origin y 0.60-0.62) so the ends drop over the head sides;
+// star clip seats near its teeth. All canvases are seat-centred
+// (x=0.5 by construction) so flipX mirrors exactly.
+const HAT_ORIGIN = {
+  'yellow-cap': [0.500, 0.995], 'snapback': [0.500, 0.97], 'beret': [0.500, 0.95],
+  'baseball-cap': [0.500, 0.97], 'fedora': [0.500, 0.92], 'beanie': [0.500, 0.95],
+  'straw-hat': [0.500, 0.90], 'hood': [0.500, 0.98], 'crown-hat': [0.500, 0.98],
+  'helmet': [0.500, 0.98],
+};
 const HAT_ANCHOR = {
-  // §83 ADD (user order): the pencil cap sits 11 units lower (139 →
-  // 128) so ~a third of the pink eraser (34 tall) shows as a band
-  // between the cap's bottom edge and the ferrule. The pencil band
-  // hat and both eraser anchors are unchanged.
-  cap: { pencil: 128, eraser: 112 },
-  band: { pencil: 139, eraser: 112 },
+  // §83: pencil cap sits lower so the pink eraser shows as a band.
+  'yellow-cap': { pencil: 128, eraser: 112 },
+  'snapback': { pencil: 132, eraser: 110 }, 'beret': { pencil: 140, eraser: 116 },
+  'baseball-cap': { pencil: 132, eraser: 110 }, 'fedora': { pencil: 138, eraser: 114 },
+  'beanie': { pencil: 134, eraser: 110 }, 'straw-hat': { pencil: 136, eraser: 112 },
+  'hood': { pencil: 130, eraser: 106 }, 'crown-hat': { pencil: 144, eraser: 118 },
+  'helmet': { pencil: 132, eraser: 108 },
 };
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
@@ -4057,13 +4170,13 @@ class Game extends Phaser.Scene {
     this.load.image('fx-win', A + 'fx-win.png');
     this.load.image('fx-lose', A + 'fx-lose.png');
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
-    ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band', 'vest', 'raincoat']
-      .forEach(k => this.load.image('wicon-gear-' + k, A + 'wicon-gear-' + k + '.png'));
+    // §138: unique gear art per item; -3 filenames bust cache.
+    FAMILIES.forEach(f => this.load.image('wicon-gear-' + f.id, A + 'wicon-gear-' + f.id + '.png'));
     // Worn-item sprites (§54): one per weapon/head family.
-    ['sword', 'keen-sword', 'lucky-sword', 'fire-rod', 'water-rod', 'grass-rod', 'cap', 'band']
-      .forEach(k => this.load.image('equip-' + k, A + 'equip-' + k + '.png'));
+    FAMILIES.filter(f => f.slot !== 'body')
+      .forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + '-3.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
-    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '.png');
+    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '-2.png');
     // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
     // assets/icon-corner-bracket.png 96x96, one L per object corner,
     // sized to the object so small items stay visible — replaces
@@ -4350,7 +4463,7 @@ class Game extends Phaser.Scene {
     this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
     // Worn weapon (§54): created before the parts, then re-layered
     // below (§83 ADD) above the hat with the hands above it.
-    this.equipWeaponSpr = this.add.image(0, 0, 'equip-sword').setVisible(false);
+    this.equipWeaponSpr = this.add.image(0, 0, 'equip-wood-sword').setVisible(false);
     this.char.add(this.equipWeaponSpr);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
@@ -4361,7 +4474,7 @@ class Game extends Phaser.Scene {
     }
     this.char.bringToTop(this.parts.body.spr);
     // Worn hat (§54): on TOP of the body, glued to the head.
-    this.equipHatSpr = this.add.image(0, 0, 'equip-cap').setVisible(false);
+    this.equipHatSpr = this.add.image(0, 0, 'equip-yellow-cap').setVisible(false);
     this.char.add(this.equipHatSpr);
     // §83 ADD (user order): layering — where hat and weapon overlap
     // the WEAPON renders above the hat; the HANDS stay above the

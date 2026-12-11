@@ -90,6 +90,12 @@ const PLACEMENTS = {
       // Signpost (§107): approach to the shop cluster.
       // §134: scotch-tape dispenser (소/fire) patrols 144–156°.
       { type: 'foe', foe: 'scotch', deg: 150, range: 6 },
+      // Vending gacha (§137, user order): moved OUT of the shop
+      // cluster to its own spot on the approach road — 163° sits
+      // between the scotch patrol (ends 156°) and the 170°
+      // signpost; machine is 181 wide ≈ 8.5°, edges 158.8–167.2°,
+      // clear of both. Signposts name it ガチャ.
+      { type: 'vending-machine', deg: 163 },
       { type: 'signpost', deg: 170 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
       // shops stuck right together (따닥), then the THREE skill
@@ -109,11 +115,7 @@ const PLACEMENTS = {
       // content 256 wide, ~10-unit edge gap from skill-grass
       // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°.
       { type: 'sticker-shop', deg: 238.9 },
-      // Vending gacha (§108): stuck right onto the sticker shop —
-      // §114 flat-base redraw is 181 wide, ~10-unit edge gap from
-      // sticker-shop (256 wide): 238.9 + (128+10+90.5)/21.3 ≈ 249.6°.
-      // Clear of the 260° signpost.
-      { type: 'vending-machine', deg: 249.6 },
+      // (Vending gacha moved out of the cluster in §137 — see 163°.)
       // Signpost (§107): just past the sticker shop.
       { type: 'signpost', deg: 260 },
       // §136 distribution: triangle (중/water) patrols 285–295°.
