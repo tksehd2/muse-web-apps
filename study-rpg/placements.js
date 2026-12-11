@@ -17,14 +17,14 @@
 //          interacts with here.
 //
 // ENTRY FIELDS:
-//   type:    'pencil-cup' | 'paperclip' | 'button' | 'memo-pad' | 'pencil-lamp' |
+//   type:    'pencil-pot' | 'pin-mushroom' | 'button-rock' | 'memo-tree' | 'pencil-lamp' |
 //            'weapon-a' | 'weapon-b' |
 //            'skill-fire' | 'skill-water' | 'skill-grass' |
 //            'sticker-shop' | 'vending-machine' | 'clinic' |
 //            'signpost' | 'piggy-bank' |
 //            'foe'
 //            (§110: non-interactive decor is drawer-world stationery
-//            — pencil-cup/paperclip/button/memo-pad/pencil-lamp, back+front;
+//            — pencil-pot/pin-mushroom/button/memo-tree/pencil-lamp, back+front;
 //            interactive objects are common across worlds. Texture
 //            keys equal type names. All buildings are authored to
 //            fit a 256×256 box, §44/§45. The three skill shops are
@@ -71,7 +71,7 @@ const PLACEMENTS = {
     back: [
       // Piggy bank (§109): quiet stretch before the first decor.
       { type: 'piggy-bank', deg: 20 },
-      { type: 'paperclip',  deg: 39.6 },
+      { type: 'pin-mushroom',  deg: 39.6 },
       // Recovery clinic (§46): s≈1322 — a short walk LEFT of spawn
       // (s=1584) and clear of the tape tower (s=1680): no visual or
       // trigger-range overlap with either.
@@ -84,7 +84,7 @@ const PLACEMENTS = {
       // Piggy bank (§109): past the foe patrol (ends 106°), clear
       // of the 152.8° decor.
       { type: 'piggy-bank', deg: 130 },
-      { type: 'memo-pad',  deg: 152.8 },
+      { type: 'memo-tree',  deg: 152.8 },
       // Signpost (§107): approach to the shop cluster.
       { type: 'signpost', deg: 170 },
       // Shop cluster (§44 layout, §45 expansion): the two weapon
@@ -122,14 +122,14 @@ const PLACEMENTS = {
       { type: 'signpost', deg: 340 },
     ],
     front: [
-      { type: 'pencil-cup', deg: 59.4 },
-      { type: 'button', deg: 160 },
-      { type: 'paperclip', deg: 319.8 },
+      { type: 'pencil-pot', deg: 59.4 },
+      { type: 'button-rock', deg: 160 },
+      { type: 'pin-mushroom', deg: 319.8 },
     ],
   },
   'north-bank': {
     back: [
-      { type: 'memo-pad',  deg: 19.1 },
+      { type: 'memo-tree',  deg: 19.1 },
       // Recovery clinic (§46): s≈640 — a short walk RIGHT of the
       // tape/arrival point (s=240), clear of the tape's trigger
       // range and of the decor at 19.1° (s≈272).
@@ -140,7 +140,7 @@ const PLACEMENTS = {
       { type: 'piggy-bank', deg: 88 },
       // Signpost (§107): empty stretch past the clinic.
       { type: 'signpost', deg: 110 },
-      { type: 'pencil-cup',  deg: 149.0 },
+      { type: 'pencil-pot',  deg: 149.0 },
       // Piggy bank (§109): clear of the decor and foe patrol
       // (starts 202°).
       { type: 'piggy-bank', deg: 180 },
@@ -153,7 +153,7 @@ const PLACEMENTS = {
     ],
     front: [
       { type: 'pencil-lamp', deg: 70.7 },
-      { type: 'button', deg: 210.1 },
+      { type: 'button-rock', deg: 210.1 },
     ],
   },
 };

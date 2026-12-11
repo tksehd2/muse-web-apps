@@ -3862,13 +3862,14 @@ class Game extends Phaser.Scene {
     const A = 'assets/';
     ['disc-drawer', 'disc-mint', 'disc-earth', 'next-drawer', 'next-mint', 'next-earth', 'cloud', 'cloud-far', 'tape',
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending-machine', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
-     // §110: drawer-world field decor (replaces trees/flowers).
-     'pencil-cup', 'paperclip', 'button', 'memo-pad',
+     // §112: twisted drawer decor (memo tree / button rock /
+     // pencil pot / pin mushrooms) — replaces §110 plain decor.
+     'pencil-pot', 'pin-mushroom', 'button-rock', 'memo-tree',
      'foe-stapler-base', 'foe-stapler-arm',
      'door'].forEach(k => this.load.image(k, A + k + '.png'));
-    // §111: pencil streetlamp flipped (tip down, glowing eraser top) —
-    // renamed file for cache busting, texture key unchanged.
-    this.load.image('pencil-lamp', A + 'pencil-lamp2.png');
+    // §112: pencil streetlamp, tip buried/not drawn, body cut at
+    // ground line, glowing eraser top; renamed for cache busting.
+    this.load.image('pencil-lamp', A + 'pencil-lamp3.png');
     this.load.image('band-final', A + 'band-final.webp');
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
@@ -4639,9 +4640,9 @@ class Game extends Phaser.Scene {
     // §108 vending-machine: 6 — the dispensed capsule protrudes below
     // the machine's base line; at 10 a third of it buries.
     // §109 piggy-bank: 6 — tiny feet stay readable, base still buried.
-    // §110 drawer decor sinks: pencil-cup/memo-pad flat bases 8,
-    // paperclip bottom curve 6, button flat ellipse 4.
-    const SINK = { 'pencil-lamp': 6, 'pencil-cup': 8, paperclip: 6, button: 4, 'memo-pad': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 6, clinic: 10, signpost: 8, 'piggy-bank': 6 };
+    // §112 twisted decor sinks: trunk/pot flat bases 8,
+    // mushroom grass base 6, button-rock buried base 10.
+    const SINK = { 'pencil-lamp': 6, 'pencil-pot': 8, 'pin-mushroom': 6, 'button-rock': 10, 'memo-tree': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 6, clinic: 10, signpost: 8, 'piggy-bank': 6 };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
