@@ -3471,7 +3471,7 @@ class Game extends Phaser.Scene {
     this.makeBattleHud();
     this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
-    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.banzaiStart = null; this.charFx = { dx: 0, dy: 0 };
+    this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.banzaiStart = null; this.sulkStart = null; this.charFx = { dx: 0, dy: 0 };
     this.regionId = null; this.roomId = null; this.decorationArea = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
@@ -3864,6 +3864,24 @@ class Game extends Phaser.Scene {
       }
       P.footL.spr.y -= 7 * lift;
       P.footR.spr.y -= 7 * lift;
+    }
+    // §97 SULK (user order): lose-result dejected loop — body
+    // slumped forward with a slow sad sway/bob, both hands
+    // drooping low and inward, feet planted still. The weapon
+    // copies the front hand below, so it droops with it.
+    if (this.sulkStart != null) {
+      const ph = (t - this.sulkStart) / 620;
+      const sway = Math.sin(ph);
+      P.body.spr.y += 4 + 2.2 * sway;
+      P.body.spr.setRotation(P.body.spr.rotation + (0.055 + 0.02 * sway) * F);
+      for (const [hand, side] of [[P.handL, -1], [P.handR, 1]]) {
+        hand.spr.setPosition(
+          (hand.bx * 0.7 + 2.5 * sway * side) * F,
+          hand.by + 27 + 3 * Math.sin(ph + side * 0.7));
+        hand.spr.setRotation(0.35 * side * F);
+      }
+      P.footL.spr.setPosition(P.footL.bx * F, P.footL.by);
+      P.footR.spr.setPosition(P.footR.bx * F, P.footR.by);
     }
     // Worn items (§54) ride the rig every frame: the weapon copies the
     // FRONT hand (right hand when facing right) — position, sway and
@@ -5108,7 +5126,7 @@ class Game extends Phaser.Scene {
   // lose: darken + drawn LOSE... lettering + hero slump held.
   // Detail lines live in
   // the panel (controller runBattleResult reveals them one by
-  // one, then the next arrow; tap after the arrow exits, tap
+  // one, then the next arrow (▶); tap after the arrow exits, tap
   // during the reveal fast-forwards — a_snapResult lands the
   // title at its final state).
   resultWait(ms) {
@@ -5157,6 +5175,15 @@ class Game extends Phaser.Scene {
     this.resultFx = null;
     this.atkStart = null;
     this.banzaiStart = null;
+    this.sulkStart = null;
+    if (this.battleMode?.obj?.arm) {
+      this.tweens.killTweensOf(this.battleMode.obj.arm);
+      this.battleMode.obj.arm.setRotation(0);
+    }
+    if (this.battleMode?.fx) {
+      this.tweens.killTweensOf(this.battleMode.fx);
+      this.battleMode.fx.dx = 0;
+    }
     if (this.charFx) { this.tweens.killTweensOf(this.charFx); this.charFx.dy = 0; }
     if (this.char) { this.tweens.killTweensOf(this.char); this.char.setScale(1); }
   }
@@ -5288,7 +5315,26 @@ class Game extends Phaser.Scene {
     this.resultSkip = false;
     this.resultKind = 'lose';
     this.resultObjs = [];
+    this.resultTweens = [];
     this.resultFx = {};
+    // §97: lose loops for the whole result — hero sulks (rigUpdate
+    // pose) while the stapler keeps 딸깍-slamming toward the hero
+    // (motion only: no orbs, no damage). Cleaned in cleanupResultFx.
+    this.sulkStart = this.time.now;
+    if (this.battleMode.obj?.arm) {
+      const arm = this.battleMode.obj.arm;
+      arm.setRotation(0);
+      this.resultTweens.push(this.tweens.add({
+        targets: arm, rotation: this.battleMode.obj.clickRad,
+        duration: 130, yoyo: true, repeat: -1, repeatDelay: 430,
+        ease: 'Quad.easeIn',
+      }));
+      this.resultTweens.push(this.tweens.add({
+        targets: this.battleMode.fx, dx: -12,
+        duration: 130, yoyo: true, repeat: -1, repeatDelay: 430,
+        ease: 'Quad.easeIn',
+      }));
+    }
     const cam = this.cameras.main;
     const cx = VIEW_W / 2;
     this.resultBeat = 'lose';
