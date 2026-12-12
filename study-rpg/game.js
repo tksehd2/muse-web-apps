@@ -64,36 +64,57 @@ const LEGACY_SKILL_IDS = Object.freeze({
 });
 const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
 
+// §154 (user level design): skill grade = tier+1 (G1..G4, expandable —
+// add a bank row + a math branch to grow). G1 early-1st-grade,
+// G2 late-1st, G3 2nd, G4 late-2nd. Planet1 is beatable with G1.
 const ENGLISH = [
-  [
-    ['apple', 'りんご'], ['bird', 'とり'], ['chair', 'いす'], ['cloud', 'くも'],
-    ['door', 'ドア'], ['fish', 'さかな'], ['flower', 'はな'], ['rain', 'あめ'],
-    ['shoe', 'くつ'], ['snow', 'ゆき'], ['tree', '木'], ['water', '水'],
-    ['book', '本'], ['hand', '手'], ['moon', '月'], ['train', '電車'],
-    ['river', '川'], ['window', 'まど'], ['star', 'ほし'], ['garden', '庭'],
-  ],
-  [
-    ['borrow', 'かりる'], ['choose', 'えらぶ'], ['climb', 'のぼる'], ['close', 'しめる'],
-    ['draw', '絵をかく'], ['forget', 'わすれる'], ['listen', '耳をかたむける'], ['open', 'あける'],
-    ['return', 'かえす'], ['teach', 'おしえる'], ['wait', 'まつ'], ['wash', 'あらう'],
-    ['lend', 'かす'], ['push', 'おす'], ['pull', '引く'], ['carry', 'はこぶ'],
-  ],
+  // G1: animals / colors / numbers
+  [['cat','ねこ'],['dog','いぬ'],['bird','とり'],['fish','さかな'],['red','あか'],
+   ['blue','あお'],['yellow','きいろ'],['green','みどり'],['one','いち'],['two','に'],
+   ['three','さん'],['four','よん'],['five','ご'],['rabbit','うさぎ'],['bear','くま'],
+   ['pig','ぶた'],['white','しろ'],['black','くろ'],['six','ろく'],['ten','じゅう']],
+  // G2: food / body / family + short sentences
+  [['apple','りんご'],['bread','パン'],['milk','ぎゅうにゅう'],['egg','たまご'],['rice','ごはん'],
+   ['hand','て'],['eye','め'],['ear','みみ'],['nose','はな'],['mouth','くち'],
+   ['mother','おかあさん'],['father','おとうさん'],['sister','いもうと'],['brother','おとうと'],['baby','あかちゃん'],
+   ['I like apples.','わたしは りんごが すきです'],['This is a pen.','これは ペンです'],
+   ['I am happy.','わたしは うれしいです'],['Good morning.','おはようございます'],['Thank you.','ありがとう']],
+  // G3: days / weather / verbs
+  [['Monday','げつようび'],['Tuesday','かようび'],['Friday','きんようび'],['Sunday','にちようび'],
+   ['sunny','はれ'],['rainy','あめ'],['cloudy','くもり'],['snowy','ゆき'],['windy','かぜが つよい'],
+   ['run','はしる'],['jump','とぶ'],['swim','およぐ'],['sing','うたう'],['read','よむ'],
+   ['write','かく'],['eat','たべる'],['drink','のむ'],['sleep','ねる'],['play','あそぶ'],['walk','あるく']],
+  // G4: past tense / questions
+  [['went','いった'],['saw','みた'],['ate','たべた'],['played','あそんだ'],['ran','はしった'],
+   ['What is this?','これは なんですか'],['Where are you?','どこに いますか'],
+   ['How are you?','げんきですか'],['Can you swim?','およげますか'],['Do you like cats?','ねこは すきですか'],
+   ['yesterday','きのう'],['tomorrow','あした'],['morning','あさ'],['night','よる'],['school','がっこう'],
+   ['friend','ともだち'],['teacher','せんせい'],['book','ほん'],['water','みず'],['flower','はな']],
 ];
 
 const JAPANESE = [
-  [
-    ['毎朝', 'まいあさ'], ['毎日', 'まいにち'], ['毎晩', 'まいばん'], ['毎週', 'まいしゅう'],
-    ['教室', 'きょうしつ'], ['学校', 'がっこう'], ['図書館', 'としょかん'], ['体育館', 'たいいくかん'],
-    ['道具', 'どうぐ'], ['花火', 'はなび'], ['電車', 'でんしゃ'], ['天気', 'てんき'],
-    ['青空', 'あおぞら'], ['雨水', 'あまみず'], ['小雨', 'こさめ'], ['早起き', 'はやおき'],
-    ['帰り道', 'かえりみち'], ['風車', 'かざぐるま'], ['水玉', 'みずたま'], ['読書', 'どくしょ'],
-  ],
-  [
-    ['博物館', 'はくぶつかん'], ['水族館', 'すいぞくかん'], ['映画館', 'えいがかん'], ['運動場', 'うんどうじょう'],
-    ['横断歩道', 'おうだんほどう'], ['図書室', 'としょしつ'], ['通学路', 'つうがくろ'], ['交差点', 'こうさてん'],
-    ['観察', 'かんさつ'], ['発見', 'はっけん'], ['広場', 'ひろば'], ['植物', 'しょくぶつ'],
-    ['朝焼け', 'あさやけ'], ['夕焼け', 'ゆうやけ'], ['公園', 'こうえん'], ['食堂', 'しょくどう'],
-  ],
+  // G1: hiragana words -> kanji
+  [['ねこ','猫'],['いぬ','犬'],['とり','鳥'],['さかな','魚'],['はな','花'],
+   ['やま','山'],['かわ','川'],['うみ','海'],['そら','空'],['あめ','雨'],
+   ['ゆき','雪'],['つき','月'],['ほし','星'],['き','木'],['て','手'],
+   ['め','目'],['みみ','耳'],['くち','口'],['あし','足'],['むし','虫']],
+  // G2: food / body / family kanji + short sentences
+  [['牛乳','ぎゅうにゅう'],['卵','たまご'],['米','こめ'],['肉','にく'],['茶','ちゃ'],
+   ['顔','かお'],['頭','あたま'],['首','くび'],['指','ゆび'],['母','はは'],
+   ['父','ちち'],['姉','あね'],['兄','あに'],['弟','おとうと'],['妹','いもうと'],
+   ['学校へ行く','がっこうへ いく'],['本を読む','ほんを よむ'],['水を飲む','みずを のむ'],
+   ['朝ごはん','あさごはん'],['友だち','ともだち']],
+  // G3: days / weather / verbs
+  [['月曜日','げつようび'],['火曜日','かようび'],['金曜日','きんようび'],['日曜日','にちようび'],
+   ['天気','てんき'],['晴れ','はれ'],['曇り','くもり'],['風','かぜ'],['雲','くも'],
+   ['走る','はしる'],['泳ぐ','およぐ'],['歌う','うたう'],['読む','よむ'],['書く','かく'],
+   ['食べる','たべる'],['飲む','のむ'],['寝る','ねる'],['遊ぶ','あそぶ'],['歩く','あるく'],['笑う','わらう']],
+  // G4: past / questions
+  [['行った','いった'],['見た','みた'],['食べた','たべた'],['遊んだ','あそんだ'],['走った','はしった'],
+   ['何ですか','なんですか'],['どこですか','どこですか'],['元気ですか','げんきですか'],
+   ['昨日','きのう'],['明日','あした'],['今日','きょう'],['先生','せんせい'],['教室','きょうしつ'],
+   ['図書館','としょかん'],['電車','でんしゃ'],['公園','こうえん'],['天気予報','てんきよほう'],
+   ['質問','しつもん'],['答え','こたえ'],['言葉','ことば']],
 ];
 
 const pickInt = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
@@ -110,9 +131,9 @@ function shuffle(items, rng) {
 }
 
 function makeQuiz(subject, tier = 0, rng = Math.random) {
-  const advanced = tier > 0;
+  const grade = Math.min(4, Math.max(1, tier + 1)); // §154 G1..G4
   if (subject !== 'math') {
-    const rows = (subject === 'english' ? ENGLISH : JAPANESE)[Number(advanced)];
+    const rows = (subject === 'english' ? ENGLISH : JAPANESE)[grade - 1];
     const row = rows[pickInt(rng, 0, rows.length - 1)];
     const column = pickInt(rng, 0, 1);
     const answer = row[1 - column];
@@ -120,50 +141,74 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
       .slice(0, 3).map(item => item[1 - column]);
     const prompt = subject === 'english'
       ? (column === 0 ? '日本語では？' : '英語では？')
-      : (column === 0 ? '読み方は？' : '漢字で書くと？');
+      : grade === 1
+        ? (column === 0 ? '漢字では？' : 'ひらがなでは？')
+        : (column === 0 ? '読み方は？' : '漢字で書くと？');
     const question = row[column];
-    // One-line headline (§51, user order): the word and the hint are
-    // merged into a single question sentence — 「木」を 英語で？ —
-    // shown alone above the choices; there is no separate prompt row
-    // or footer anymore.
     const headline = subject === 'english'
       ? `「${question}」を ${column === 0 ? '日本語' : '英語'}で？`
-      : column === 0 ? `「${question}」の 読み方は？` : `「${question}」を 漢字で書くと？`;
-    return { subject, prompt, question, headline, answer, options: shuffle([answer, ...options], rng), explanation: `「${row[0]}」 ⇔ 「${row[1]}」` };
+      : grade === 1
+        ? `「${question}」を ${column === 0 ? '漢字' : 'ひらがな'}で？`
+        : column === 0 ? `「${question}」の 読み方は？` : `「${question}」を 漢字で書くと？`;
+    return { subject, grade, prompt, question, headline, answer, options: shuffle([answer, ...options], rng), explanation: `「${row[0]}」 ⇔ 「${row[1]}」` };
   }
-  const kind = pickInt(rng, 0, advanced ? 4 : 2);
-  let question, value, explanation;
-  if (kind === 0) {
-    const a = pickInt(rng, 21, advanced ? 195 : 69);
-    const b = pickInt(rng, 12, advanced ? 91 : 55);
-    value = a + b;
-    question = `${a} ＋ ${b}`;
-    explanation = `${a} ＋ ${b} ＝ ${value}`;
-  } else if (kind === 1) {
-    const a = pickInt(rng, 44, advanced ? 190 : 95);
-    const b = pickInt(rng, 16, a - 9);
-    value = a - b;
-    question = `${a} − ${b}`;
-    explanation = `${a} − ${b} ＝ ${value}`;
-  } else if (kind === 2) {
-    const a = pickInt(rng, 18, advanced ? 98 : 59);
-    const quotient = pickInt(rng, 6, 24);
-    const divisor = pickInt(rng, 2, advanced ? 5 : 3);
-    const b = quotient * divisor;
-    value = a + quotient;
-    question = `${a} ＋ ${b} ÷ ${divisor}`;
-    explanation = `わり算が先。 ${b} ÷ ${divisor} ＝ ${quotient}。 ${a} ＋ ${quotient} ＝ ${value}。`;
+  // Math per grade (§154): G1 1-2 digit add/sub (carry/borrow OK);
+  // G2 times table + division (no remainder) + 2-digit x/div 1-digit;
+  // G3 3-digit add/sub, 2x2 mul, division with remainder;
+  // G4 fraction/decimal basics + big mul. Ranges capped for
+  // cross-subject balance: math effort ~= word recall per grade.
+  let question, answer, distractors, explanation;
+  const num = (q, v, ex) => { question = q; answer = String(v); explanation = ex;
+    distractors = [1,-1,2,-2,5,-5,10,-10].map(n => String(v + n)).filter(x => Number(x) > 0 && x !== answer); };
+  const kind = pickInt(rng, 0, 3);
+  if (grade === 1) {
+    if (kind % 2 === 0) { const a = pickInt(rng, 3, 59), b = pickInt(rng, 3, 39);
+      num(`${a} ＋ ${b}`, a + b, `${a} ＋ ${b} ＝ ${a + b}`); }
+    else { const a = pickInt(rng, 11, 79), b = pickInt(rng, 3, a - 1);
+      num(`${a} − ${b}`, a - b, `${a} − ${b} ＝ ${a - b}`); }
+  } else if (grade === 2) {
+    if (kind === 0) { const a = pickInt(rng, 2, 9), b = pickInt(rng, 2, 9);
+      num(`${a} × ${b}`, a * b, `${a} × ${b} ＝ ${a * b}`); }
+    else if (kind === 1) { const b = pickInt(rng, 2, 9), q = pickInt(rng, 2, 9);
+      num(`${b * q} ÷ ${b}`, q, `${b * q} ÷ ${b} ＝ ${q}`); }
+    else if (kind === 2) { const a = pickInt(rng, 12, 29), b = pickInt(rng, 2, 9);
+      num(`${a} × ${b}`, a * b, `${a} × ${b} ＝ ${a * b}`); }
+    else { const b = pickInt(rng, 2, 9), q = pickInt(rng, 11, 19);
+      num(`${b * q} ÷ ${b}`, q, `${b * q} ÷ ${b} ＝ ${q}`); }
+  } else if (grade === 3) {
+    if (kind === 0) { const a = pickInt(rng, 120, 599), b = pickInt(rng, 110, 399);
+      num(`${a} ＋ ${b}`, a + b, `${a} ＋ ${b} ＝ ${a + b}`); }
+    else if (kind === 1) { const a = pickInt(rng, 300, 899), b = pickInt(rng, 110, a - 100);
+      num(`${a} − ${b}`, a - b, `${a} − ${b} ＝ ${a - b}`); }
+    else if (kind === 2) { const a = pickInt(rng, 12, 29), b = pickInt(rng, 12, 19);
+      num(`${a} × ${b}`, a * b, `${a} × ${b} ＝ ${a * b}`); }
+    else { const b = pickInt(rng, 3, 9), q = pickInt(rng, 6, 29), r = pickInt(rng, 1, b - 1);
+      const askRemainder = rng() < 0.5;
+      question = askRemainder ? `${b * q + r} ÷ ${b} の あまり` : `${b * q + r} ÷ ${b} の こたえ`;
+      answer = String(askRemainder ? r : q);
+      explanation = `${b * q + r} ÷ ${b} ＝ ${q} あまり ${r}`;
+      distractors = askRemainder
+        ? [...Array(b).keys(), b, b + 1].map(String).filter(x => x !== answer)
+        : [q + 1, q - 1, q + 2, q + 10].map(String); }
   } else {
-    const a = pickInt(rng, 3, 9), b = pickInt(rng, 3, 9), c = pickInt(rng, 12, 39);
-    const product = a * b;
-    value = product + c;
-    question = `${a} × ${b} ＋ ${c}`;
-    explanation = `かけ算が先。 ${a} × ${b} ＝ ${product}。 ${product} ＋ ${c} ＝ ${value}。`;
+    if (kind === 0) { const d = pickInt(rng, 3, 9), a = pickInt(rng, 1, d - 1), b = pickInt(rng, 1, d - a);
+      question = `${a}/${d} ＋ ${b}/${d}`; answer = `${a + b}/${d}`;
+      explanation = `${a}/${d} ＋ ${b}/${d} ＝ ${a + b}/${d}`;
+      distractors = [`${a + b}/${d + 1}`, `${a + b + 1}/${d}`, `${Math.abs(a - b) || 1}/${d}`, `${a + b}/${d * 2}`]; }
+    else if (kind === 1) { const a = pickInt(rng, 11, 89) / 10, b = pickInt(rng, 11, 89) / 10;
+      const v = Math.round((a + b) * 10) / 10;
+      question = `${a.toFixed(1)} ＋ ${b.toFixed(1)}`; answer = v.toFixed(1);
+      explanation = `${a.toFixed(1)} ＋ ${b.toFixed(1)} ＝ ${v.toFixed(1)}`;
+      distractors = [v + 0.1, v - 0.1, v + 1, v - 1].filter(x => x > 0).map(x => x.toFixed(1)); }
+    else if (kind === 2) { const a = pickInt(rng, 120, 399), b = pickInt(rng, 3, 9);
+      num(`${a} × ${b}`, a * b, `${a} × ${b} ＝ ${a * b}`); }
+    else { const d = pickInt(rng, 3, 9), a = pickInt(rng, 2, d - 1), b = pickInt(rng, 1, a - 1);
+      question = `${a}/${d} − ${b}/${d}`; answer = `${a - b}/${d}`;
+      explanation = `${a}/${d} − ${b}/${d} ＝ ${a - b}/${d}`;
+      distractors = [`${a - b}/${d + 1}`, `${a - b + 1}/${d}`, `${a + b}/${d}`, `${a - b}/${d * 2}`]; }
   }
-  const nearby = [1, -1, 2, -2, 5, -5, 10, -10].map(n => value + n).filter(n => n > 0);
-  const answer = String(value);
-  const options = shuffle([answer, ...shuffle(nearby, rng).slice(0, 3).map(String)], rng);
-  return { subject, prompt: '計算しよう', question, headline: question, answer, options, explanation };
+  const options = shuffle([answer, ...shuffle([...new Set(distractors)].filter(x => x !== answer), rng).slice(0, 3)], rng);
+  return { subject, grade, prompt: '計算しよう', question, headline: question, answer, options, explanation };
 }
 
 // §147 (user): new character spawns opposite the boss — boss/tape at
@@ -1061,8 +1106,8 @@ function bootResidents(save) {
 const FOE_TYPES = Object.freeze({
   stapler: {
     kind: 'foe', name: 'ホチくん', element: 'grass', subject: 'japanese',
-    battlePlan: { cycle: ['strong-hit'] },
-    level: 1, hp: 36, power: 5, gold: 7, exp: 6, interval: 1100,
+    battlePlan: { cycle: ['leaf-strike', 'charge', 'guard', 'leaf-renew'] }, skillGrade: 1,
+    level: 1, hp: 30, power: 4, gold: 7, exp: 6, interval: 1100,
     sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
     rig: Object.freeze({ canvas: [180, 87], hinge: [9.8, 68.0], clickRad: 0.09 }),
   },
@@ -1072,22 +1117,22 @@ const FOE_TYPES = Object.freeze({
   // (overlap hides the seam); no limbs.
   triangle: {
     kind: 'foe', name: 'さんかくじくん', element: 'water', subject: 'english',
-    battlePlan: { cycle: ['water-shot', 'big-wave'] },
-    level: 3, hp: 58, power: 7, gold: 12, exp: 11, interval: 1300,
+    battlePlan: { cycle: ['water-shot', 'charge', 'guard', 'water-renew'] }, skillGrade: 1,
+    level: 2, hp: 40, power: 5, gold: 12, exp: 11, interval: 1300,
     sizeClass: '중', texBase: 'foe-triangle-base', texArm: 'foe-triangle-arm',
     rig: Object.freeze({ canvas: [158, 150], hinge: [79, 82.5], clickRad: 0.07 }),
   },
   scotch: {
     kind: 'foe', name: 'テープくん', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['ember-strike', 'strong-hit'] },
-    level: 2, hp: 44, power: 6, gold: 9, exp: 8, interval: 1000,
+    battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 1,
+    level: 1, hp: 30, power: 4, gold: 9, exp: 8, interval: 1000,
     sizeClass: '소', texBase: 'foe-scotch-base', texArm: 'foe-scotch-arm',
     rig: Object.freeze({ canvas: [224, 120], hinge: [112, 66], clickRad: 0.06 }),
   },
   magnet: {
     kind: 'foe', name: 'じしゃくおう', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass'] },
-    level: 5, hp: 120, power: 9, gold: 40, exp: 30, interval: 1600,
+    battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass', 'magnet-renew'] }, skillGrade: 1,
+    level: 3, hp: 80, power: 6, gold: 40, exp: 30, interval: 1600,
     sizeClass: '대', boss: true, guardOffset: 45,
     texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
     rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
@@ -1387,18 +1432,21 @@ function makeFieldRunner(types = FIELD_TYPES) {
 // battle/enemy-patterns.js (ported verbatim)
 // =====================================================================
 const ENEMY_SKILLS = Object.freeze({
-  'water-shot': { style: 'english' },
-  'big-wave': { name: 'おおなみ', style: 'english', projectile: 'wave', extra: 2, shake: .007,
-    charge: { tint: 0x83d9ff } },
-  'ember-strike': { style: 'math' },
-  'strong-hit': { name: 'つよい こうげき', style: 'math', extra: 2, shake: .006,
-    charge: { tint: 0xffc986, incoming: .75 } },
-  'leaf-strike': { style: 'japanese' },
-  'leaf-renew': { name: 'ひかりの かいふく', heal: 6 },
-  // §134 boss: one skill per element, rotating.
+  // §154: normal mob = own-element skill + charge + guard + heal.
+  // Charge boosts its next strike; guard halves the player's next hit.
+  'water-shot': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english' },
+  'water-renew': { name: 'わきみず', heal: 6 },
+  'ember-strike': { name: 'ひのたま', style: 'math', element: 'fire', subject: 'math' },
+  'ember-renew': { name: 'たきび', heal: 6 },
+  'leaf-strike': { name: 'はなびら', style: 'japanese', element: 'grass', subject: 'japanese' },
+  'leaf-renew': { name: 'もりのしずく', heal: 6 },
+  'charge': { name: 'ちからを ためる', chargeAction: true },
+  'guard': { name: 'まもる', guardAction: true },
+  // §134/§154 boss: 3 element skills + heal, all G1 on planet1.
   'magnet-fire': { name: 'かえん', style: 'math', element: 'fire', subject: 'math', extra: 1 },
   'magnet-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 1 },
   'magnet-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 1 },
+  'magnet-renew': { name: 'じりょくかいふく', heal: 8 },
 });
 
 const rollPlayerHit = (skill, battle, player, rng) => damageFor(skill, battle.foe, rng, player);
@@ -1415,7 +1463,12 @@ function enemyStrike(battle, skill = {}) {
 function executeSkill(battle, id) {
   if (!Object.hasOwn(ENEMY_SKILLS, id)) throw new Error(`敵のわざがありません: ${id}`);
   const skill = ENEMY_SKILLS[id];
-  return skill.heal ? { kind: 'recover', name: skill.name, amount: skill.heal } : enemyStrike(battle, skill);
+  if (skill.heal) return { kind: 'recover', name: skill.name, amount: skill.heal };
+  if (skill.chargeAction) return { kind: 'charge', name: skill.name };
+  if (skill.guardAction) return { kind: 'guard', name: skill.name };
+  const move = enemyStrike(battle, skill);
+  if (battle.memory.chargeBoost) { move.damage += battle.memory.chargeBoost; move.charged = true; delete battle.memory.chargeBoost; }
+  return move;
 }
 
 const ENEMY_PATTERNS = Object.freeze({
@@ -1424,9 +1477,9 @@ const ENEMY_PATTERNS = Object.freeze({
     hint: battle => chargedSkill(battle) ? `つぎは ${chargedSkill(battle).name}` : '',
     playerHit(skill, battle, player, rng) {
       const hit = rollPlayerHit(skill, battle, player, rng);
-      const multiplier = chargedSkill(battle)?.charge?.incoming;
-      if (!multiplier || hit.instant) return hit;
-      return { ...hit, damage: Math.max(1, Math.floor(hit.damage * multiplier)), braced: true };
+      if (!battle.memory.braced || hit.instant) return hit;
+      delete battle.memory.braced;
+      return { ...hit, damage: Math.max(1, Math.floor(hit.damage * 0.5)), braced: true };
     },
     choose(battle) {
       const plan = battle.foe.battlePlan;
@@ -1443,11 +1496,6 @@ const ENEMY_PATTERNS = Object.freeze({
       const index = (memory.cursor ?? 0) % plan.cycle.length;
       const id = plan.cycle[index];
       memory.cursor = index + 1;
-      const skill = ENEMY_SKILLS[id];
-      if (skill?.charge) {
-        memory.charged = id;
-        return { kind: 'charge', name: skill.name, tint: skill.charge.tint };
-      }
       return executeSkill(battle, id);
     },
   },
@@ -1461,7 +1509,11 @@ const ENEMY_ACTIONS = Object.freeze({
   },
   charge: {
     message: (move, battle) => `${battle.foe.name}が ちからを ためている！`,
-    run: (move, context) => context.arena.prepareFoe(move.tint),
+    run: (move, context) => { context.battle.memory.chargeBoost = 3; return context.arena.prepareFoe(0xffc986); },
+  },
+  guard: {
+    message: (move, battle) => `${battle.foe.name}は まもっている！`,
+    run: (move, context) => { context.battle.memory.braced = true; return context.arena.prepareFoe(0xa5e487); },
   },
   recover: {
     message: (move, battle) => `${battle.foe.name}の ${move.name}！`,
@@ -1490,6 +1542,7 @@ function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACT
   return {
     message: action.message(move, battle),
     defenseSubject: action.defensible ? move.defenseSubject : undefined,
+    defenseTier: (battle.foe.skillGrade ?? 1) - 1,
     style: move.style, projectile: move.projectile, charged: move.charged,
     run: context => action.run(move, context),
   };
@@ -3320,7 +3373,7 @@ async function showDefense(turn) {
   bridge.arena.cueGuard();
   await wait(TUNING.defenseIntroMs);
 
-  quiz = makeQuiz(turn.defenseSubject);
+  quiz = makeQuiz(turn.defenseSubject, turn.defenseTier ?? 0);
   setPhase('defense');
   const { bar, clock, quizView } = ui.showDefense(quiz);
   guardDeadline = performance.now() + TUNING.defenseTimeMs;
