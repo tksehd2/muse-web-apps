@@ -213,7 +213,7 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
 
 // §147 (user): new character spawns opposite the boss — boss/tape at
 // 78.8°, antipode 258.8° (x=51 -> s=(51+6.5)*96=5520 on ichichome).
-const spawn = Object.freeze({ map: 'street', x: 51, y: 8, facing: 'up' });
+const spawn = Object.freeze({ map: 'street', x: -3, y: 8, facing: 'up' }); // §158 s=336 clear of clinic/sign
 
 function freshSave(subject = null, identity = {}) {
   const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
@@ -918,7 +918,7 @@ const BASE_R = 1024;                   // legacy fallback radius only
 // ACTIVE planet; every arc→angle conversion and wrap reads them, so
 // grounding, rotation rate (speed / R), tape placement and lap length
 // all follow from R automatically.
-let ACTIVE_R = 1222;
+let ACTIVE_R = 407;
 let CIRC = 2 * Math.PI * ACTIVE_R;     // active planet's circumference — one full lap
 function setActivePlanet(planet) {
   if (!planet) return;
@@ -937,14 +937,14 @@ const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female
 // Tape strips: the walkable washi-tape roads between planets (kept
 // mechanic). Standing at a tape and interacting travels to the other end.
 const TAPES = Object.freeze([
-  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: arcX(-6, 11),
+  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: 760, // §158 2-tile earth
     toPlanet: 'north-bank', toS: arcX(9, 11) },
   { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: arcX(9, 11),
-    toPlanet: 'ichichome', toS: arcX(-6, 11) },
+    toPlanet: 'ichichome', toS: 760 }, // §158
 ]);
 
 const PLANET_ICHICHOME = {
-  id: 'ichichome', name: '豊洲一丁目', disc: 'disc-earth', nextDisc: 'next-mint', R: 1222,
+  id: 'ichichome', name: 'つくえのなかのせかい', disc: 'disc-earth', nextDisc: 'next-mint', R: 407, // §158: 2 band tiles (circ≈2558)
   left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
   houses: [
     { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
@@ -971,25 +971,25 @@ const PLANET_ICHICHOME = {
   // trees (variants alternate), lamps at long intervals, and quiet
   // negative-space stretches on the back side with only low accents.
   // Every centre gap ≥ the two sprites' half-width sum (no overlaps).
-  props: [
-    { type: 'shrub-bed', s: 250 },
-    { type: 'tree', s: 700 }, { type: 'tree-gold', s: 1050 },
-    { type: 'bench', s: 1260 },
-    { type: 'flowers', s: 1880 },
-    { type: 'lamp', s: 2480 },
-    { type: 'tree', s: 2700 }, { type: 'flowers', s: 3050 },
-    { type: 'tree-gold', s: 3450 }, { type: 'shrub-bed', s: 3850 },
-    { type: 'lamp', s: 4350 },
-    { type: 'tree', s: 4800 }, { type: 'flowers', s: 5250 },
-    { type: 'tree-gold', s: 5650 }, { type: 'planter-pink', s: 5950 },
-    { type: 'bench', s: 6200 },
+  props: [ // §158 scaled to 2-tile circumference
+    { type: 'shrub-bed', s: 83 },
+    { type: 'tree', s: 233 }, { type: 'tree-gold', s: 350 },
+    { type: 'bench', s: 420 },
+    { type: 'flowers', s: 627 },
+    { type: 'lamp', s: 827 },
+    { type: 'tree', s: 900 }, { type: 'flowers', s: 1017 },
+    { type: 'tree-gold', s: 1150 }, { type: 'shrub-bed', s: 1283 },
+    { type: 'lamp', s: 1450 },
+    { type: 'tree', s: 1600 }, { type: 'flowers', s: 1750 },
+    { type: 'tree-gold', s: 1883 }, { type: 'planter-pink', s: 1983 },
+    { type: 'bench', s: 2067 },
   ],
   // Content sweep (§26, user blanket order): ALL old-game field content
   // is deleted — the fish-feed spot and the ported guide/sign NPCs with
   // their old dialogue are gone. The two signposts remain as pure
   // set-dressing (no text, no talk target) at their §23 fixed points.
   spots: [],
-  signs: [arcX(-6, 11) + 24, arcX(-6, -3)],
+  signs: [784, 288], // §158 scaled
   residents: [],
 };
 
@@ -2156,7 +2156,7 @@ function makePanels() {
       // in a side-view game.
       const arrow = ([dir, label]) =>
         `<button type="button" class="direction" data-dir="${dir}" data-cmd="move" data-arg="${dir}" aria-label="${label}">${uiPicture('advance', 'direction-icon')}</button>`;
-      // No panel-head row (user order 2026-12-10): the 豊洲クイズ探検
+      // No panel-head row (user order 2026-12-10): the えんぴつくんと けしごむちゃんの 大冒険
       // title + area-name row is deleted outright — the pad zone takes
       // the full panel-content height (mapName stays a parameter for
       // callers; it is no longer rendered here).
@@ -2731,7 +2731,7 @@ const persist = () => {
   saved = writeSave(window.localStorage, state);
   ui.status(state);
 };
-const mapName = () => roomFor(state.map)?.house.title ?? PLANET_BY_ID[state.planet]?.name ?? '豊洲一丁目';
+const mapName = () => roomFor(state.map)?.house.title ?? PLANET_BY_ID[state.planet]?.name ?? 'つくえのなかのせかい';
 const runFieldAction = makeFieldRunner();
 // Clinic interaction targets (§46): derived from the SAME placements.js
 // entries that place the sprites, so the trigger can never drift from
@@ -3508,7 +3508,7 @@ async function winBattle() {
 
 async function returnToTown() {
   setPhase('transition');
-  ui.message('豊洲一丁目', '探検にもどるよ。');
+  ui.message('つくえのなかのせかい', '探検にもどるよ。');
   await transition();
   if (!battle.won) {
     // Lose (§48, user order): respawn at the CURRENT planet's clinic

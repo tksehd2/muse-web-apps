@@ -51,7 +51,7 @@
 //            Degrees increase CLOCKWISE on screen — the direction the
 //            hero travels when walking right — and wrap at 360°.
 //            Arc length along the ground = deg × π/180 × R
-//            (ichichome R=1222 → 1° ≈ 21.3 units;
+//            (ichichome R=407 → 1° ≈ 7.11 units (§158 2 tiles);
 //             north-bank R=815 → 1° ≈ 14.2 units).
 //   flip:    (optional) true mirrors the sprite horizontally
 //            (e.g. a building whose door sits on the other side).
@@ -70,77 +70,40 @@
 
 const PLACEMENTS = {
   'ichichome': {
+    // §158 (user 2026-12-13): earth shrunk 6 -> 2 band tiles
+    // (R=407, circ≈2558, 1°≈7.11u). Buildings (~215-256u each)
+    // respread non-overlapping in the same relative order;
+    // shop row contiguous. Foes sit in building-edge gaps
+    // (patrol range 2°) so shop triggers stay reachable.
+    // Boss/tape s=760 (107°), spawn s=336 (47.3°).
+    // Entry ORDER unchanged from §136 so saved foe ids
+    // (incl. boss defeated flag) stay stable.
     back: [
-      // Piggy bank (§109): quiet stretch before the first decor.
-      { type: 'piggy-bank', deg: 20, variant: 'pink' },
-      // Recovery clinic (§46): s≈1322, clear of the tape tower
-      // (s=1680): no visual or
-      // trigger-range overlap with either.
-      { type: 'clinic', deg: 62 },
-      // §136 distribution: stapler (소/grass) patrols 92–104°.
-      { type: 'foe', foe: 'stapler', deg: 98, range: 6 },
-      // Signpost (§107): just right of the tape (78.8°), clear of
-      // the foe patrol's left edge (94°).
-      { type: 'signpost', deg: 86 },
-      // §134 boss: horseshoe magnet guards the tape (78.8°).
-      { type: 'foe', foe: 'magnet', deg: 78.8, range: 0 },
-      // Piggy bank (§109): past the foe patrol (ends 106°), clear
-      // of the 152.8° decor.
-      { type: 'piggy-bank', deg: 130, variant: 'blue' },
-      // Signpost (§107): approach to the shop cluster.
-      // §134: scotch-tape dispenser (소/fire) patrols 144–156°.
-      { type: 'foe', foe: 'scotch', deg: 150, range: 6 },
-      // Vending gacha (§137, user order): moved OUT of the shop
-      // cluster to its own spot on the approach road — 163° sits
-      // between the scotch patrol (ends 156°) and the 170°
-      // signpost; machine is 181 wide ≈ 8.5°, edges 158.8–167.2°,
-      // clear of both. Signposts name it ガチャ.
-      { type: 'vending-machine', deg: 163 },
-      { type: 'signpost', deg: 170 },
-      // Shop cluster (§44 layout, §45 expansion): the two weapon
-      // shops stuck right together (따닥), then the THREE skill
-      // shops (one per element, §45) as next-door neighbours — five
-      // buildings in one row so buying never needs a long walk.
-      // Spacing computed from the placed sprite widths (weapon-a
-      // 231, weapon-b 215, skill-fire 229, skill-water 230,
-      // skill-grass 212 units) for ~10-unit edge gaps at R=1222
-      // (1° ≈ 21.3 units); the row is centred on the §44 cluster's
-      // span centre (≈205.3°).
-      { type: 'weapon-a',    deg: 183.6 },
-      { type: 'weapon-b',    deg: 194.5 },
-      { type: 'skill-fire',  deg: 205.4 },
-      { type: 'skill-water', deg: 216.7 },
-      { type: 'skill-grass', deg: 227.5 },
-      // Sticker shop (§101): stuck right onto the cluster's end —
-      // content 256 wide, ~10-unit edge gap from skill-grass
-      // (212 wide): 227.5 + (106+10+128)/21.3 ≈ 238.9°.
-      { type: 'sticker-shop', deg: 238.9 },
-      // (Vending gacha moved out of the cluster in §137 — see 163°.)
-      // Signpost (§107): just past the sticker shop.
-      { type: 'signpost', deg: 260 },
-      // §136 distribution: triangle (중/water) patrols 285–295°.
-      { type: 'foe', foe: 'triangle', deg: 290, range: 5 },
-      // §136 distribution: stapler (소/grass) patrols 269–279°
-      // (§147: shifted from 266 so the new spawn at the boss
-      // antipode 258.8° does not start inside its trigger range).
-      { type: 'foe', foe: 'stapler', deg: 274, range: 5 },
-      // Signpost (§107): quiet back side of the planet.
-      { type: 'signpost', deg: 340 },
-      // §136 (user order): 3 of each element foe on earth, evenly
-      // distributed outside the clinic/tape-boss/shop-cluster arcs.
-      // Appended AFTER the existing foe entries so saved foe ids
-      // (incl. the boss's defeated flag) stay stable. Final layout:
-      // scotch 32/150/312, stapler 98/266/334, triangle 124/290/356.
-      { type: 'foe', foe: 'stapler',  deg: 334, range: 5 },
-      { type: 'foe', foe: 'scotch',   deg: 32,  range: 6 },
-      { type: 'foe', foe: 'scotch',   deg: 312, range: 6 },
-      { type: 'foe', foe: 'triangle', deg: 124, range: 5 },
-      { type: 'foe', foe: 'triangle', deg: 356, range: 5 },
+      { type: 'piggy-bank', deg: 164.6, variant: 'pink' },
+      { type: 'clinic', deg: 73.2 },
+      { type: 'foe', foe: 'stapler', deg: 139.3, range: 2 },
+      { type: 'signpost', deg: 128.1 },
+      { type: 'foe', foe: 'magnet', deg: 107.0, range: 0 },
+      { type: 'piggy-bank', deg: 213.9, variant: 'blue' },
+      { type: 'foe', foe: 'scotch', deg: 175.9, range: 2 },
+      { type: 'vending-machine', deg: 197.0 },
+      { type: 'signpost', deg: 216.7 },
+      { type: 'weapon-a',    deg: 226.7 },
+      { type: 'weapon-b',    deg: 258.9 },
+      { type: 'skill-fire',  deg: 290.8 },
+      { type: 'skill-water', deg: 323.8 },
+      { type: 'skill-grass', deg: 355.6 },
+      { type: 'sticker-shop', deg: 29.3 },
+      { type: 'signpost', deg: 52.1 },
+      { type: 'foe', foe: 'triangle', deg: 153.4, range: 2 },
+      { type: 'foe', foe: 'stapler', deg: 274.3, range: 2 },
+      { type: 'signpost', deg: 170.3 },
+      { type: 'foe', foe: 'stapler',  deg: 340.3, range: 2 },
+      { type: 'foe', foe: 'scotch',   deg: 209.7, range: 2 },
+      { type: 'foe', foe: 'scotch',   deg: 307.2, range: 2 },
+      { type: 'foe', foe: 'triangle', deg: 243.3, range: 2 },
+      { type: 'foe', foe: 'triangle', deg: 10.8, range: 2 },
     ],
-    // §119 (user order): NO pre-placed twist decor on earth — the
-    // memo-tree/button-rock/pencil-pot/pin-mushroom/pencil-lamp set
-    // is gacha-only now; the player places it via decorate mode
-    // (front/back layer toggle). North keeps its placements for now.
     front: [],
   },
   'north-bank': {
