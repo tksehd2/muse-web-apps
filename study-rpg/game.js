@@ -3561,14 +3561,15 @@ const showDebugResetConfirm = () => {
   setPhase('debug-reset');
   ui.debugResetConfirm();
 };
-// §81 (user order): キャラクター初期化 — gold is KEPT, everything
-// else goes back to a fresh save (level/EXP/HP, skills+loadout,
-// owned+equipped gear, notes/chests/defeated/housing/defense,
-// steps). Appearance, starter subject, name and the current
-// position/planet stay, so the hero resets in place.
+// §81 (user order): キャラクター初期化 — everything goes back to a
+// fresh save (level/EXP/HP, skills+loadout, owned+equipped gear,
+// notes/chests/defeated/housing/defense, steps). §156 (user order,
+// supersedes §81's gold-KEPT): gold also resets to the starting
+// amount (freshSave gold = 0). Appearance, starter subject, name
+// and the current position/planet stay, so the hero resets in place.
 function resetCharacter() {
   const keep = {
-    gold: state.gold, appearance: state.appearance, name: state.name,
+    appearance: state.appearance, name: state.name,
     starterSubject: state.starterSubject, map: state.map, x: state.x, y: state.y,
     facing: state.facing, planet: state.planet, s: state.s, roomS: state.roomS,
     muted: state.muted,
