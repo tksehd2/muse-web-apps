@@ -1966,11 +1966,16 @@ function makePanels() {
       const status = titleContent.querySelector('.title-status');
       if (status) status.textContent = text;
     },
-    async revealAdventure(point) {
+    async revealAdventure(load) {
       // §147 (user): entering the game is an iris OUT then iris IN,
       // focused on the character — the visible circle shrinks onto
       // the title hero, then expands from the in-game hero. Same for
       // continue and right after character creation (both funnel here).
+      // §151 (user): loading runs only AFTER the iris out has fully
+      // closed — the closed iris is the loading screen. The 1.0s
+      // wait and the load start together (parallel); iris IN begins
+      // only after BOTH are done. load() returns the in-game hero
+      // client point to focus the iris IN on.
       const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (!reduced) {
         let iris = game.querySelector('#entry-iris');
@@ -2002,11 +2007,20 @@ function makePanels() {
         const maxR = Math.hypot(Math.max(fx, box.width - fx), Math.max(fy, box.height - fy)) + 12;
         iris.hidden = false;
         await animateHole(fx, fy, maxR, 0, 550, 'out');
+        // Iris fully closed. Let the black frame actually paint
+        // before any loading work starts (§151).
+        iris.dataset.phase = 'loading';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         preview?.stop(); preview = null;
         titleLayer.hidden = true;
         titleLayer.classList.remove('title-opening');
         titleContent.replaceChildren();
-        await new Promise(resolve => setTimeout(resolve, 90));
+        // §151: 1.0s wait and loading start together; iris IN only
+        // after both finish (long loads stay behind the closed iris).
+        const [point] = await Promise.all([
+          load(),
+          new Promise(resolve => setTimeout(resolve, 1000)),
+        ]);
         const px = point.x - box.left, py = point.y - box.top;
         const maxR2 = Math.hypot(Math.max(px, box.width - px), Math.max(py, box.height - py)) + 12;
         await animateHole(px, py, 0, maxR2, 650, 'in');
@@ -2019,6 +2033,7 @@ function makePanels() {
       titleLayer.hidden = true;
       titleLayer.classList.remove('title-opening');
       titleContent.replaceChildren();
+      await load();
     },
     enterArea(name) {
       areaName.textContent = name;
@@ -2591,7 +2606,13 @@ const cancelGachaBeat = () => {
   if (gachaTimer !== null) { clearTimeout(gachaTimer); gachaTimer = null; }
 };
 let selectedDecor = null;
-let worldReady = false, waitingToOpen = false;
+let worldReady = false;
+// §151: Phaser boot/asset loading is deferred until the entry iris
+// has fully closed (the closed iris IS the loading screen), so the
+// load is awaited through this promise inside the iris, never on
+// the title screen.
+let resolveWorldReady;
+const worldReadyPromise = new Promise(resolve => { resolveWorldReady = resolve; });
 const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
 let fieldTimer, heldMove;
 
@@ -2812,9 +2833,14 @@ const fieldContext = {
     // §133 sequence (user): hero climbs the tape fully up/off,
     // THEN iris out (screen-centre circle shrinks), planet loads,
     // iris in (circle expands), THEN hero descends the tape.
+    // §151 (user): the planet load runs only AFTER the iris out has
+    // fully closed (closed iris = loading screen); the 1.0s wait
+    // and the load start together, iris in after both are done.
     if (traveling) return;
     traveling = true;
     const arrive = () => {
+      // Loading step + 1.0s wait start together here.
+      const loadStart = performance.now();
       state.planet = target.toPlanet;
       setActivePlanet(PLANET_BY_ID[target.toPlanet]);
       state.s = target.toS;
@@ -2824,11 +2850,16 @@ const fieldContext = {
       refreshWorld();
       persist();
       enterWorld(true);
-      if (SCENE) SCENE.playTravelIn(() => { traveling = false; }, target.toS);
+      const holdLeft = Math.max(0, 1.0 - (performance.now() - loadStart) / 1000);
+      if (SCENE) SCENE.playTravelIn(() => { traveling = false; }, target.toS, holdLeft);
       else traveling = false;
     };
-    if (SCENE) SCENE.playTravelOut(arrive, target.s);
-    else arrive();
+    if (SCENE) {
+      // Let the fully-closed iris frame paint before loading work.
+      SCENE.playTravelOut(
+        () => requestAnimationFrame(() => requestAnimationFrame(arrive)),
+        target.s);
+    } else arrive();
   },
   showDialogue(value) { dialogue = value; showTalk(); },
   readSignpost(target) {
@@ -2868,7 +2899,7 @@ function onReady() {
   worldReady = true;
   const label = document.getElementById('loading-label');
   if (label) label.remove();
-  if (waitingToOpen) void revealAdventure();
+  resolveWorldReady();
 }
 
 function showTitle() {
@@ -2901,20 +2932,25 @@ function startAdventure() {
   if (!state.starterSubject || phase === 'adventure-opening') return;
   setPhase('adventure-opening');
   ui.game.querySelector('[data-cmd="start-adventure"]')?.setAttribute('disabled', '');
-  if (!worldReady) {
-    waitingToOpen = true;
-    ui.titleStatus('まちを よみこみ中…');
-  } else void revealAdventure();
+  // §151: iris OUT starts immediately — loading no longer waits on
+  // the title screen; it runs behind the closed iris.
+  void revealAdventure();
 }
 
 async function revealAdventure() {
-  waitingToOpen = false;
   ui.titleStatus('');
-  refreshWorld();
-  persist();
-  ui.world(mapName(), bridge.target());
-  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  await ui.revealAdventure(bridge.world.heroClientPoint());
+  await ui.revealAdventure(async () => {
+    // §151 loading step: runs only after the iris out has closed,
+    // in parallel with the 1.0s wait. First entry boots Phaser and
+    // loads every asset here; later entries resolve instantly.
+    bootWorld();
+    await worldReadyPromise;
+    refreshWorld();
+    persist();
+    ui.world(mapName(), bridge.target());
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return bridge.world.heroClientPoint();
+  });
   enterWorld(true);
 }
 
@@ -5425,13 +5461,20 @@ class Game extends Phaser.Scene {
           done = p >= 1;
         }
       } else {
-        if (a.t < IRIS_T) {
+        // §151: hold the iris fully closed for the remainder of the
+        // 1.0s wait (loading already ran in parallel with it).
+        const HOLD_T = a.hold ?? 1.0;
+        if (a.t < HOLD_T) {
+          a.phase = 'hold';
+          hx = top.x; hy = top.y; // hero still off-screen above
+          this.drawIris(icx, icy, 0);
+        } else if (a.t < HOLD_T + IRIS_T) {
           a.phase = 'iris-in';
           hx = top.x; hy = top.y; // hero still off-screen above
-          this.drawIris(icx, icy, a.t / IRIS_T);
+          this.drawIris(icx, icy, (a.t - HOLD_T) / IRIS_T);
         } else {
           a.phase = 'descend';
-          const p = Math.min(1, (a.t - IRIS_T) / MOVE_T);
+          const p = Math.min(1, (a.t - HOLD_T - IRIS_T) / MOVE_T);
           const e = 1 - Math.pow(1 - p, 2);
           hx = top.x + (hx - top.x) * e; hy = top.y + (hy - top.y) * e;
           this.drawIris(icx, icy, 1); // fully open while descending
@@ -5899,13 +5942,15 @@ class Game extends Phaser.Scene {
     this.travelIris.clear(); this.irisR = null;
     this.travelAnim = { mode: 'out', phase: 'climb', t: 0, onDone, tapeS };
   }
-  playTravelIn(onDone, tapeS) {
+  playTravelIn(onDone, tapeS, hold = 1.0) {
     if (this.travelBufOff) this.phiPx = this.rs - this.travelBufOff;
     // Start fully closed (screen-centre iris) so the destination
     // never flashes before the iris-in phase opens it (§133).
+    // §151: stay closed for `hold` seconds (the remainder of the
+    // 1.0s wait that started together with the planet load).
     const cam = this.cameras.main;
     this.drawIris(cam.scrollX + cam.width / 2, cam.scrollY + cam.height / 2, 0);
-    this.travelAnim = { mode: 'in', phase: 'iris-in', t: 0, onDone, tapeS };
+    this.travelAnim = { mode: 'in', phase: 'hold', t: 0, onDone, tapeS, hold };
   }
   playSound() { /* audio removed with the painted resource purge; toggle state kept harmless */ }
 
@@ -6649,15 +6694,24 @@ window.addEventListener('error', event => {
   if (label) label.textContent = `エラー: ${event.message}`;
 });
 
-new Phaser.Game({
-  type: Phaser.WEBGL,
-  parent: 'canvas',
-  resolution: Math.min(window.devicePixelRatio || 1, 2),
-  render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
-  // Phaser 3.60 has no built-in COVER resize policy: COVER framing is
-  // implemented manually in fitCamera() via scale.resize() — see there.
-  scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
-  scene: [Game],
-  backgroundColor: '#f8f3e4',
-});
+// §151 (user): Phaser boot + asset preload do NOT start on page
+// load. They start only after the entry iris out has fully closed,
+// so the closed iris is the actual loading screen. Idempotent:
+// later entries (title -> game again) reuse the booted world.
+let worldBooted = false;
+function bootWorld() {
+  if (worldBooted) return;
+  worldBooted = true;
+  new Phaser.Game({
+    type: Phaser.WEBGL,
+    parent: 'canvas',
+    resolution: Math.min(window.devicePixelRatio || 1, 2),
+    render: { mipmapFilter: 'LINEAR_MIPMAP_LINEAR' },
+    // Phaser 3.60 has no built-in COVER resize policy: COVER framing is
+    // implemented manually in fitCamera() via scale.resize() — see there.
+    scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.CENTER_BOTH, width: 1280, height: 720 },
+    scene: [Game],
+    backgroundColor: '#f8f3e4',
+  });
+}
 
