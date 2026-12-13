@@ -1689,6 +1689,7 @@ function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACT
     message: action.message(move, battle),
     defenseSubject: action.defensible ? move.defenseSubject : undefined,
     defenseTier: (battle.foe.skillGrade ?? 1) - 1,
+    kind: move.kind, // §175 sfx routing
     style: move.style, projectile: move.projectile, charged: move.charged,
     run: context => action.run(move, context),
   };
@@ -2749,6 +2750,244 @@ function makePanels() {
 }
 
 
+
+// =====================================================================
+// §175 (user order): BGM + SFX, all procedural WebAudio — no audio
+// files, NOT 8-bit. BGM is per-planet (title / desk-drawer world /
+// north planet / battle), warm plucked/pad instruments with sparse
+// paper-and-pencil textures for the doodle style. SFX only on key
+// moments (correct/wrong, hits, heal, guard, win/lose, coin, travel,
+// gacha) — never on ordinary taps. The existing sound toggle mutes
+// the master gain. AudioContext is created/resumed only inside a
+// user gesture (pointerdown/keydown), per autoplay policy.
+// =====================================================================
+const Audio175 = (() => {
+  let ctx = null, master = null, bgmGain = null, sfxGain = null, noiseBuf = null;
+  let muted = false, desiredTheme = 'title', theme = null, pendingTheme = null;
+  let step = 0, nextTime = 0, timer = null;
+  const lastSfx = {};
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+
+  // chords: [rootMidi, [chordToneMidis]] per bar; melody: 32 eighth
+  // steps (4 bars), midi or 0 = rest. bassEvery: steps between bass
+  // notes; pad: sustained chord; paper: sparse rustle at bar starts.
+  const THEMES = {
+    title: { bpm: 84, wave: 'sine', decay: 1.6, vel: 0.10, pad: 0.028, bassEvery: 8, paper: 0,
+      chords: [[48, [60, 64, 67, 71]], [45, [57, 60, 64, 67]], [41, [53, 57, 60, 64]], [43, [55, 59, 62, 64]]],
+      melody: [72,0,76,0,79,0,76,0, 69,0,72,0,76,0,72,0, 65,0,69,0,72,0,69,0, 67,0,71,0,74,0,71,0] },
+    ichichome: { bpm: 96, wave: 'triangle', decay: 0.55, vel: 0.13, pad: 0.016, bassEvery: 4, paper: 0.012,
+      chords: [[48, [60, 64, 67]], [45, [57, 60, 64]], [41, [53, 57, 60]], [43, [55, 59, 62]]],
+      melody: [72,0,0,69,0,67,0,0, 69,0,0,64,0,67,0,0, 65,0,0,69,0,72,0,0, 71,0,0,67,0,62,0,0] },
+    'north-bank': { bpm: 72, wave: 'sine', decay: 2.2, vel: 0.085, pad: 0.034, bassEvery: 8, paper: 0.008,
+      chords: [[45, [57, 60, 64, 71]], [41, [53, 57, 60, 67]], [48, [60, 64, 67, 74]], [43, [55, 59, 62, 69]]],
+      melody: [76,0,0,0,72,0,0,0, 69,0,0,0,65,0,0,0, 72,0,0,0,76,0,79,0, 74,0,0,0,71,0,0,0] },
+    battle: { bpm: 138, wave: 'triangle', decay: 0.32, vel: 0.11, pad: 0, bassEvery: 2, paper: 0, thump: true,
+      chords: [[45, [57, 60, 64]], [45, [57, 60, 64]], [41, [53, 57, 60]], [40, [52, 56, 59]]],
+      melody: [69,0,72,0,76,0,72,0, 69,0,72,0,74,0,72,0, 65,0,69,0,72,0,69,0, 68,0,71,0,76,0,71,0] },
+    // §176 (user): boss battle BGM distinct from normal battle —
+    // faster, lower, D-minor drive with a tense rising line.
+    boss: { bpm: 156, wave: 'triangle', decay: 0.26, vel: 0.12, pad: 0.02, bassEvery: 2, paper: 0, thump: true,
+      chords: [[38, [50, 53, 57]], [38, [50, 53, 57]], [46, [58, 62, 65]], [45, [57, 61, 64]]],
+      melody: [74,0,74,77,0,74,72,0, 74,0,74,77,79,0,77,0, 77,0,74,0,70,0,74,0, 76,0,73,0,69,0,73,0] },
+  };
+
+  function ensure() {
+    if (ctx) return true;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    ctx = new AC();
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.9;
+    const comp = ctx.createDynamicsCompressor();
+    master.connect(comp); comp.connect(ctx.destination);
+    bgmGain = ctx.createGain(); bgmGain.gain.value = 0.85; bgmGain.connect(master);
+    sfxGain = ctx.createGain(); sfxGain.gain.value = 1; sfxGain.connect(master);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return true;
+  }
+  function tone(dest, freq, t, { type = 'sine', vel = 0.1, decay = 0.5, attack = 0.005, slideTo = 0 } = {}) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + decay);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + decay + 0.05);
+  }
+  // Paper/pencil texture: filtered noise burst. bandpass ~2-4kHz =
+  // pencil scratch; lowpass sweep = page flip / eraser rub.
+  function paper(dest, t, { dur = 0.18, vel = 0.05, freq = 2800, q = 0.8, type = 'bandpass', sweepTo = 0 } = {}) {
+    const src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vel, t + dur * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.05);
+  }
+  function scheduleStep(th, s, t) {
+    const bar = Math.floor(s / 8) % 4, inBar = s % 8;
+    const [root, tones] = th.chords[bar];
+    if (inBar === 0) {
+      if (th.pad) for (const m of tones)
+        tone(bgmGain, mf(m - 12), t, { type: 'triangle', vel: th.pad, decay: 60 / th.bpm * 4.4, attack: 0.6 });
+      if (th.paper && bar % 2 === 0) paper(bgmGain, t + 0.02, { dur: 0.35, vel: th.paper, freq: 1800, sweepTo: 900 });
+    }
+    if (s % th.bassEvery === 0)
+      tone(bgmGain, mf(root), t, { type: 'sine', vel: 0.11, decay: th.bassEvery === 2 ? 0.22 : 0.9 });
+    if (th.thump && inBar % 2 === 0)
+      tone(bgmGain, 120, t, { type: 'sine', vel: 0.16, decay: 0.16, slideTo: 55 });
+    const m = th.melody[s % 32];
+    if (m) {
+      tone(bgmGain, mf(m), t, { type: th.wave, vel: th.vel, decay: th.decay });
+      tone(bgmGain, mf(m) * 2, t, { type: 'sine', vel: th.vel * 0.25, decay: th.decay * 0.6 });
+    }
+    // soft chord pluck on off-beats (field themes only)
+    if (!th.thump && inBar === 4)
+      tone(bgmGain, mf(tones[1]), t, { type: th.wave, vel: th.vel * 0.45, decay: th.decay });
+  }
+  function tick() {
+    if (!ctx || ctx.state !== 'running') return;
+    while (nextTime < ctx.currentTime + 0.28) {
+      if (pendingTheme && step % 8 === 0) { theme = pendingTheme; pendingTheme = null; }
+      const th = THEMES[theme] || THEMES.title;
+      scheduleStep(th, step, Math.max(nextTime, ctx.currentTime + 0.02));
+      nextTime += 60 / th.bpm / 2;
+      step = (step + 1) % 32;
+    }
+  }
+  function startBgm() {
+    if (!ctx || timer) return;
+    theme = desiredTheme; pendingTheme = null; step = 0;
+    nextTime = ctx.currentTime + 0.06;
+    timer = setInterval(tick, 90); tick();
+  }
+  const SFX = {
+    coin(t) { tone(sfxGain, mf(88), t, { type: 'triangle', vel: 0.12, decay: 0.35 });
+      tone(sfxGain, mf(93), t + 0.07, { type: 'triangle', vel: 0.12, decay: 0.5 }); },
+    correct(t) { paper(sfxGain, t, { dur: 0.16, vel: 0.06, freq: 3400, sweepTo: 2200 });
+      tone(sfxGain, mf(79), t + 0.05, { vel: 0.11, decay: 0.5 });
+      tone(sfxGain, mf(84), t + 0.14, { vel: 0.11, decay: 0.7 }); },
+    wrong(t) { paper(sfxGain, t, { dur: 0.3, vel: 0.07, freq: 700, type: 'lowpass', sweepTo: 300 });
+      tone(sfxGain, mf(57), t + 0.05, { type: 'triangle', vel: 0.09, decay: 0.45, slideTo: mf(53) }); },
+    hit(t) { tone(sfxGain, 160, t, { vel: 0.2, decay: 0.18, slideTo: 70 });
+      paper(sfxGain, t, { dur: 0.12, vel: 0.08, freq: 2400, sweepTo: 800 }); },
+    'hit-big'(t) { tone(sfxGain, 200, t, { vel: 0.26, decay: 0.3, slideTo: 55 });
+      paper(sfxGain, t, { dur: 0.22, vel: 0.11, freq: 3000, sweepTo: 600 });
+      tone(sfxGain, mf(91), t + 0.03, { vel: 0.08, decay: 0.4 }); },
+    hurt(t) { tone(sfxGain, 140, t, { type: 'triangle', vel: 0.18, decay: 0.25, slideTo: 65 });
+      paper(sfxGain, t, { dur: 0.14, vel: 0.06, freq: 1500, sweepTo: 500 }); },
+    heal(t) { [72, 76, 79].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.09, { vel: 0.09, decay: 0.8 })); },
+    guard(t) { tone(sfxGain, mf(84), t, { vel: 0.09, decay: 0.6 });
+      tone(sfxGain, mf(88), t + 0.06, { vel: 0.07, decay: 0.7 });
+      paper(sfxGain, t, { dur: 0.2, vel: 0.03, freq: 4200 }); },
+    'guard-tick'(t) { tone(sfxGain, mf(93), t, { vel: 0.07, decay: 0.12 }); },
+    charge(t) { tone(sfxGain, mf(52), t, { type: 'triangle', vel: 0.1, decay: 0.7, slideTo: mf(64) }); },
+    'battle-start'(t) { paper(sfxGain, t, { dur: 0.4, vel: 0.1, freq: 600, sweepTo: 3200 });
+      tone(sfxGain, 130, t + 0.18, { vel: 0.22, decay: 0.3, slideTo: 60 }); },
+    win(t) { [72, 76, 79, 84, 79, 84].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.13, { type: 'triangle', vel: 0.12, decay: 0.9 })); },
+    levelup(t) { [79, 84, 88, 91].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.1, { vel: 0.11, decay: 1 })); },
+    lose(t) { [64, 60, 57, 52].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.22, { type: 'triangle', vel: 0.1, decay: 0.9 })); },
+    // §176 (user): tape travel = 슈웅 flying whoosh, NOT tape
+    // tearing — resonant noise sweeping up then down past the ear,
+    // with a soft pitch glide riding it.
+    travel(t) { paper(sfxGain, t, { dur: 1.1, vel: 0.11, freq: 350, q: 2.4, sweepTo: 3400 });
+      paper(sfxGain, t + 0.55, { dur: 0.9, vel: 0.09, freq: 3200, q: 2.4, sweepTo: 420 });
+      tone(sfxGain, 320, t, { type: 'sine', vel: 0.035, decay: 0.8, slideTo: 980 });
+      tone(sfxGain, 980, t + 0.7, { type: 'sine', vel: 0.03, decay: 0.8, slideTo: 300 }); },
+    gacha(t) { for (let i = 0; i < 5; i++)
+      paper(sfxGain, t + i * 0.09, { dur: 0.05, vel: 0.07, freq: 3600 });
+      tone(sfxGain, mf(86), t + 0.5, { type: 'triangle', vel: 0.11, decay: 0.6 }); },
+    page(t) { paper(sfxGain, t, { dur: 0.22, vel: 0.045, freq: 1200, sweepTo: 2400 }); },
+    // §176 (user): title game-start button — pencil scratch into a
+    // bright little launch arpeggio.
+    start(t) { paper(sfxGain, t, { dur: 0.18, vel: 0.07, freq: 3200, sweepTo: 1800 });
+      [72, 76, 79, 84].forEach((m, i) =>
+        tone(sfxGain, mf(m), t + 0.04 + i * 0.09, { type: 'triangle', vel: 0.13, decay: 0.9 })); },
+    // §176 SFX list: button click = short pencil tap.
+    click(t) { paper(sfxGain, t, { dur: 0.05, vel: 0.05, freq: 2600 });
+      tone(sfxGain, mf(81), t, { type: 'triangle', vel: 0.05, decay: 0.12 }); },
+    'panel-open'(t) { paper(sfxGain, t, { dur: 0.24, vel: 0.05, freq: 900, sweepTo: 2200 }); },
+    'panel-close'(t) { paper(sfxGain, t, { dur: 0.2, vel: 0.04, freq: 2000, sweepTo: 800 }); },
+    equip(t) { paper(sfxGain, t, { dur: 0.07, vel: 0.06, freq: 3000 });
+      tone(sfxGain, mf(79), t + 0.03, { vel: 0.09, decay: 0.5 });
+      tone(sfxGain, mf(86), t + 0.11, { vel: 0.09, decay: 0.7 }); },
+    // Gacha result by rarity: longer/brighter arpeggio per rank.
+    'gacha-N'(t) { tone(sfxGain, mf(76), t, { type: 'triangle', vel: 0.1, decay: 0.5 }); },
+    'gacha-R'(t) { [76, 81].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.1, { type: 'triangle', vel: 0.11, decay: 0.7 })); },
+    'gacha-SR'(t) { [76, 81, 86].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.1, { type: 'triangle', vel: 0.11, decay: 0.9 })); },
+    'gacha-SSR'(t) { [76, 81, 86, 91].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.1, { type: 'triangle', vel: 0.12, decay: 1.1 }));
+      paper(sfxGain, t, { dur: 0.4, vel: 0.04, freq: 4200 }); },
+    'gacha-SSSR'(t) { [76, 81, 86, 91, 96].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.11, { type: 'triangle', vel: 0.13, decay: 1.4 }));
+      paper(sfxGain, t, { dur: 0.6, vel: 0.05, freq: 4600 });
+      tone(sfxGain, mf(103), t + 0.55, { vel: 0.08, decay: 1.2 }); },
+    // Walk: very soft paper footstep.
+    walk(t) { paper(sfxGain, t, { dur: 0.07, vel: 0.018, freq: 1100, type: 'lowpass', sweepTo: 600 }); },
+    // Interaction bubble pop.
+    bubble(t) { tone(sfxGain, 620, t, { type: 'sine', vel: 0.06, decay: 0.14, slideTo: 940 }); },
+    // Piggy shake: coins rattling inside.
+    piggy(t) { for (let i = 0; i < 6; i++)
+      tone(sfxGain, mf(88 + (i % 3) * 4), t + i * 0.06, { type: 'triangle', vel: 0.07, decay: 0.25 });
+      paper(sfxGain, t, { dur: 0.3, vel: 0.03, freq: 3400 }); },
+    // Sticker place: paper slap + stick pop.
+    sticker(t) { paper(sfxGain, t, { dur: 0.12, vel: 0.07, freq: 1600, sweepTo: 700 });
+      tone(sfxGain, 480, t + 0.05, { type: 'sine', vel: 0.07, decay: 0.16, slideTo: 760 }); },
+    'skill-select'(t) { tone(sfxGain, mf(79), t, { type: 'triangle', vel: 0.08, decay: 0.35 });
+      paper(sfxGain, t, { dur: 0.08, vel: 0.03, freq: 3000 }); },
+    // Enemy attack: incoming whoosh (hurt thump layers on landing).
+    'enemy-attack'(t) { paper(sfxGain, t, { dur: 0.32, vel: 0.09, freq: 2800, q: 1.6, sweepTo: 500 });
+      tone(sfxGain, 520, t, { type: 'triangle', vel: 0.05, decay: 0.3, slideTo: 180 }); },
+    defeat(t) { [64, 60, 57, 52].forEach((m, i) =>
+      tone(sfxGain, mf(m), t + i * 0.24, { type: 'triangle', vel: 0.11, decay: 1 }));
+      paper(sfxGain, t + 0.7, { dur: 0.5, vel: 0.04, freq: 900, type: 'lowpass', sweepTo: 350 }); },
+  };
+  return {
+    unlock() {
+      if (!ensure()) return;
+      if (ctx.state === 'suspended') ctx.resume();
+      startBgm();
+    },
+    setMuted(v) {
+      muted = !!v;
+      if (master) master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.03);
+    },
+    bgm(name) {
+      if (!THEMES[name]) return;
+      desiredTheme = name;
+      if (!ctx) return;
+      if (theme !== name) pendingTheme = name;
+    },
+    sfx(name) {
+      if (!ctx || ctx.state !== 'running' || muted || !SFX[name]) return;
+      const now = performance.now();
+      if (now - (lastSfx[name] ?? 0) < 70) return;
+      lastSfx[name] = now;
+      try { SFX[name](ctx.currentTime + 0.01); } catch { /* audio never breaks the game */ }
+    },
+    suspend() { if (ctx && ctx.state === 'running') ctx.suspend(); },
+    resume() { if (ctx && ctx.state === 'suspended') ctx.resume(); },
+    debug() { return { ctxState: ctx?.state ?? 'none', theme, desiredTheme, muted, timer: !!timer }; },
+  };
+})();
+window.__audio175 = Audio175; // §175 verification hook
+for (const type of ['pointerdown', 'keydown'])
+  window.addEventListener(type, () => Audio175.unlock(), { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) Audio175.suspend(); else Audio175.resume();
+});
+
+
 // =====================================================================
 // main.js — game flow controller (ported; bridge.world/arena/sound are
 // implemented by the single Phaser scene below)
@@ -2774,7 +3013,9 @@ const scenes = {
   open: foe => SCENE ? SCENE.enterBattle(foe) : Promise.resolve(),
   close: () => { if (SCENE) SCENE.exitBattle(); },
 };
-bridge.sound = name => { if (SCENE) SCENE.playSound(name, bridge.muted); };
+bridge.sound = name => Audio175.sfx(name); // §175
+bridge.bgm = name => Audio175.bgm(name); // §175
+Audio175.setMuted(bridge.muted); // §175
 bridge.arena = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.arenaCall(prop, ...args) : Promise.resolve() });
 bridge.world = new Proxy({}, { get: (_, prop) => (...args) => SCENE ? SCENE.worldCall(prop, ...args) : undefined });
 
@@ -3039,6 +3280,7 @@ const fieldContext = {
     // and the load start together, iris in after both are done.
     if (traveling) return;
     traveling = true;
+    bridge.sound('travel'); // §175
     const arrive = () => {
       // Loading step + 1.0s wait start together here.
       const loadStart = performance.now();
@@ -3071,7 +3313,7 @@ const fieldContext = {
   shakePiggy(target) {
     const reward = shakePiggyBank(state, target);
     bridge.world.shakePiggy(target, reward.gold > 0);
-    if (reward.gold) bridge.sound('coin');
+    bridge.sound(reward.gold ? 'piggy' : 'click'); // §176 piggy coin rattle
     persist();
     dialogue = { name: 'ちょきんばこ', cursor: 0, lines: [reward.gold
       ? `${reward.gold}G てにいれた！`
@@ -3104,6 +3346,7 @@ function onReady() {
 }
 
 function showTitle() {
+  bridge.bgm('title'); // §175
   setPhase('title');
   ui.title(state.starterSubject ? state : { appearance: randomTitleSkin });
 }
@@ -3131,6 +3374,7 @@ function createCharacter(form) {
 
 function startAdventure() {
   if (!state.starterSubject || phase === 'adventure-opening') return;
+  bridge.sound('start'); // §176 title game-start button SFX
   setPhase('adventure-opening');
   ui.game.querySelector('[data-cmd="start-adventure"]')?.setAttribute('disabled', '');
   // §151: iris OUT starts immediately — loading no longer waits on
@@ -3164,6 +3408,7 @@ function enterWorld(area = false) {
   shopItem = null;
   shopDetour = false;
   setPhase('world');
+  bridge.bgm(state.planet); // §175 per-planet theme
   ensureWorldLoop();
   ui.world(mapName(), bridge.target());
   if (area) ui.enterArea(mapName());
@@ -3178,6 +3423,7 @@ function refreshWorld(animate = false) {
 const isOutside = () => phase === 'world' && state.map === 'street' && !document.hidden;
 
 let worldLoopId = null, worldLoopLast = 0, moveVel = 0, stepTravel = 0, lastTargetShown;
+let walkTravel = 0, lastBubbleTarget = null; // §176 walk/bubble SFX
 let traveling = false; // §123 tape climb/descend in progress — input locked
 
 function ensureWorldLoop() {
@@ -3193,6 +3439,8 @@ function ensureWorldLoop() {
     syncSaveCoords();
     const t = currentTarget();
     if (t !== lastTargetShown) { lastTargetShown = t; ui.updateWorld(t); }
+    if (t && t !== lastBubbleTarget) { lastBubbleTarget = t; bridge.sound('bubble'); } // §176
+    if (!t) lastBubbleTarget = null;
     worldLoopId = requestAnimationFrame(loop);
   };
   worldLoopId = requestAnimationFrame(loop);
@@ -3235,6 +3483,8 @@ function updatePlayerMotion(dt) {
   // last action (entry/purchase) and a reload teleported the player
   // back to it, desyncing the saved position from the room layout.
   if (travelled) {
+    walkTravel += travelled; // §176 soft paper footsteps
+    if (walkTravel >= 110) { walkTravel = 0; bridge.sound('walk'); }
     stepTravel += travelled;
     while (stepTravel >= TILEPX) { stepTravel -= TILEPX; state.steps++; persist(); }
   }
@@ -3357,6 +3607,7 @@ function transition() {
 async function startBattle(foe) {
   if (phase !== 'world' || foe.hidden) return;
   battle = { foe, hp: foe.hp, won: false, enemyTurns: 0, memory: {}, pendingEnemyTurn: null };
+  bridge.bgm(foe.boss ? 'boss' : 'battle'); bridge.sound('battle-start'); // §175/§176 boss BGM
   setPhase('transition');
   ui.message(foe.name, foe.duel ? '対戦スタート！' : 'バトルスタート！');
   await transition();
@@ -3393,6 +3644,7 @@ function cancelDefenseQuiz() {
 
 function chooseSkill(id) {
   if (!state.loadout.includes(id) || !SKILL_BY_ID[id]) return;
+  bridge.sound('skill-select'); // §176
   chosenSkill = SKILL_BY_ID[id];
   quiz = makeQuiz(chosenSkill.subject, chosenSkill.tier);
   setPhase('attack-quiz');
@@ -3427,12 +3679,14 @@ function lockedBattle(label, message) {
 // §93 (user order): correct-answer feedback — big 「せいかい！」
 // only, no explanation sentence.
 function lockedCorrect() {
+  bridge.sound('correct'); // §175
   setPhase('resolving');
   ui.correctFeedback();
 }
 
 // §99 (user order): wrong answer — only 「まちがった！」.
 function lockedWrong() {
+  bridge.sound('wrong'); // §175
   setPhase('resolving');
   ui.wrongFeedback();
 }
@@ -3449,6 +3703,7 @@ async function submitAttack(index) {
   if (selected !== activeQuiz.answer) {
     lockedWrong();
     await wait(BATTLE_MSG_MS);
+    bridge.sound('enemy-attack'); // §176 free hit is an enemy attack too
     await takeHit(battle.foe.power, battle.foe.element);
     showBattleNote(activeQuiz, selected);
     return;
@@ -3460,6 +3715,7 @@ async function submitAttack(index) {
     // §52: no word callout for the crit — the arena shows it (burst).
     // §93: correct feedback is only the big 「せいかい！」.
     lockedCorrect();
+    bridge.sound('heal'); // §175
     await bridge.arena.heal(amount, critical, gearBonus);
     state.hp += amount;
   } else {
@@ -3468,6 +3724,7 @@ async function submitAttack(index) {
     // glam particles and the floater's colour carry the crit/weak now.
     // §93: correct feedback is only the big 「せいかい！」.
     lockedCorrect();
+    bridge.sound(braced ? 'guard' : (weak || critical || instant) ? 'hit-big' : 'hit'); // §175
     await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant, braced });
     battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
     bridge.arena.showEnemyHp(battle.hp);
@@ -3506,6 +3763,7 @@ async function takeHit(amount, element, move) {
   const damage = incomingDamageFor(state, amount, element);
   const gearMsg = damage < amount;
   if (gearMsg) lockedBattle('相手のターン', 'そうびで ダメージを へらした！');
+  bridge.sound('hurt'); // §175
   const strikeDone = bridge.arena.strike({ fromEnemy: true, amount: damage, gearBonus: amount - damage,
     enemyStyle: move?.style, projectile: move?.projectile, charged: move?.charged, quake: move?.shake });
   // §98: the gear-reduction message stays readable for BATTLE_MSG_MS
@@ -3516,6 +3774,10 @@ async function takeHit(amount, element, move) {
 }
 
 function runEnemyTurn(turn) {
+  if (turn.kind === 'charge') bridge.sound('charge'); // §175
+  else if (turn.kind === 'guard') bridge.sound('guard'); // §175
+  else if (turn.kind === 'recover') bridge.sound('heal'); // §175
+  else if (turn.kind === 'strike') bridge.sound('enemy-attack'); // §176
   return turn.run({
     battle, state, hitPlayer: takeHit, arena: bridge.arena,
     restoreEnemy(amount) {
@@ -3573,6 +3835,7 @@ async function submitGuard(index) {
     // §93: defense correct feedback is only the big 「せいかい！」
     // (held through the guard animation; no explanation text).
     lockedCorrect();
+    bridge.sound('guard'); // §175
     await bridge.arena.guard(() => lockedCorrect(), incoming);
     showBattle();
     return;
@@ -3598,6 +3861,7 @@ function continueBattle() {
     // §94: LOSE... title in the game view; panel lines one by one
     // (EXP 0 / gold 0 / hospital), next arrow, tap → respawn.
     (async () => {
+      bridge.sound('defeat'); // §175/§176
       await runBattleResult([
         { cls: 'exp', html: '+0 EXP' },
         { cls: 'gold', html: '+0G' },
@@ -3662,6 +3926,7 @@ async function winBattle() {
     const item = DECOR_BY_ID[id];
     if (item) lines.push({ cls: 'item', html: `${decorPicture(item)} ${html(item.rarity)} ${html(item.name)}` });
   }
+  bridge.sound('win'); if (reward.levelUp) setTimeout(() => bridge.sound('levelup'), 700); // §175
   await runBattleResult(lines, () => bridge.arena.resultWin());
   await returnToTown();
 }
@@ -3790,16 +4055,17 @@ function pullGacha() {
   const item = rollGacha();
   state.housing.items[item.id] = (state.housing.items[item.id] ?? 0) + 1;
   if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
-  bridge.sound('coin');
+  bridge.sound('gacha'); // §175 capsule rattle (coin replaced)
   persist();
   ui.vending(state, 'pull', item);
   gachaTimer = setTimeout(() => {
     gachaTimer = null;
-    if (phase === 'vending') ui.vending(state, 'result', item);
+    if (phase === 'vending') { bridge.sound('gacha-' + (item.rolledRarity ?? item.rarity)); ui.vending(state, 'result', item); } // §176 rarity result
   }, 1100);
 }
 
 function openShop(role) {
+  bridge.sound('page'); // §175
   // 'sticker' (§101): housing/decor shop, duplicates allowed.
   if (role === 'sticker') {
     shopRole = role;
@@ -3917,6 +4183,7 @@ const showShopSlotSelect = () => {
 // 「○○を はずしたよ！」. The skill loadout has no slot-clear
 // action (pickSkill only swaps owned skills), so skills are equip-only.
 function showEquipBeat(beatPhase, message, returnTo) {
+  bridge.sound('equip'); // §176 every equip/unequip path lands here
   cancelEquipBeat();
   equipBeatReturn = returnTo;
   setPhase(beatPhase);
@@ -4078,6 +4345,7 @@ function placeSticker(id) {
     });
   }
   persist();
+  bridge.sound('sticker'); // §176
   bridge.world.refreshStickers();
   ui.stickerInventory(state);
 }
@@ -4129,7 +4397,7 @@ const commands = {
   // (The もどる buttons stay deleted.)
   menu: {
     'close-menu': menuBack,
-    sound: () => { bridge.muted = state.muted = !state.muted; persist(); showMenu(); },
+    sound: () => { bridge.muted = state.muted = !state.muted; Audio175.setMuted(bridge.muted); persist(); showMenu(); }, // §175
     loadout: showLoadout,
     equipment: showEquipment,
     review: () => { page = 0; showReview(); },
@@ -4200,6 +4468,17 @@ ui.game.addEventListener('click', event => {
   const button = event.target.closest('button[data-cmd]');
   if (button?.disabled || !button) return;
   if (button.dataset.cmd === 'move' && event.detail > 0) return;
+  // §176 button click / panel open-close SFX. Commands with their
+  // own dedicated sound (start/skill/equip/gacha/sticker/answers/
+  // purchase/move/interact/sound-toggle) are excluded to avoid
+  // doubling.
+  const cmd = button.dataset.cmd;
+  if (cmd === 'open-menu' || cmd === 'open-decorate') bridge.sound('panel-open');
+  else if (cmd.startsWith('close-')) bridge.sound('panel-close');
+  else if (!['move', 'interact', 'start-adventure', 'skill', 'place-sticker',
+    'equip', 'detail-equip', 'confirm-equip', 'equip-gear', 'shop-slot',
+    'gacha-pull', 'answer', 'guard-answer', 'detail-buy', 'sound'].includes(cmd))
+    bridge.sound('click');
   commands[phase]?.[button.dataset.cmd]?.(button.dataset.arg);
 });
 
