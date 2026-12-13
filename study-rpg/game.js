@@ -1562,7 +1562,7 @@ function makeFieldRunner(types = FIELD_TYPES) {
 // =====================================================================
 const ENEMY_SKILLS = Object.freeze({
   // §154: normal mob = own-element skill + charge + guard + heal.
-  // Charge boosts its next strike; guard halves the player's next hit.
+  // Charge boosts its next strike; guard nullifies the player's next hit (§173).
   'water-shot': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english' },
   'water-renew': { name: 'わきみず', heal: 6 },
   'ember-strike': { name: 'ひのたま', style: 'math', element: 'fire', subject: 'math' },
@@ -1625,7 +1625,7 @@ const ENEMY_PATTERNS = Object.freeze({
       const hit = rollPlayerHit(skill, battle, player, rng);
       if (!battle.memory.braced || hit.instant) return hit;
       delete battle.memory.braced;
-      return { ...hit, damage: Math.max(1, Math.floor(hit.damage * 0.5)), braced: true };
+      return { ...hit, damage: 0, braced: true }; // §173 (user): まもる nullifies the next hit
     },
     choose(battle) {
       const plan = battle.foe.battlePlan;
@@ -1659,7 +1659,7 @@ const ENEMY_ACTIONS = Object.freeze({
   },
   guard: {
     message: (move, battle) => `${battle.foe.name}は まもっている！`,
-    run: (move, context) => { context.battle.memory.braced = true; return context.arena.prepareFoe(0xa5e487); },
+    run: (move, context) => { context.battle.memory.braced = true; return context.arena.guardFoe(); }, // §174
   },
   recover: {
     message: (move, battle) => `${battle.foe.name}の ${move.name}！`,
@@ -2034,7 +2034,9 @@ const NO_PROC_RNG = () => 1;
 const battleSkillValue = (skill, battle, player) => {
   const value = skill.kind === 'heal'
     ? healingFor(skill, player, NO_PROC_RNG).amount
-    : playerHitFor(skill, battle, player, ENEMY_PATTERNS, NO_PROC_RNG).damage;
+    // §173: preview on a cloned memory — reading the effective power
+    // must not consume the foe's braced (まもる) state.
+    : playerHitFor(skill, { ...battle, memory: { ...battle.memory } }, player, ENEMY_PATTERNS, NO_PROC_RNG).damage;
   return `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${value}`;
 };
 
@@ -3466,7 +3468,7 @@ async function submitAttack(index) {
     // glam particles and the floater's colour carry the crit/weak now.
     // §93: correct feedback is only the big 「せいかい！」.
     lockedCorrect();
-    await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant });
+    await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant, braced });
     battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
     bridge.arena.showEnemyHp(battle.hp);
     if (battle.hp === 0) {
@@ -6212,6 +6214,7 @@ class Game extends Phaser.Scene {
   }
   exitBattle() {
     this.clearFoeCue();
+    this.clearFoeGuard();
     this.clearCast();
     this.cleanupResultFx();   // §91 safety: no result object outlives battle
     if (this.battleMode?.obj) {
@@ -6342,7 +6345,7 @@ class Game extends Phaser.Scene {
   heroPoint() { const h = this.heroScreen(); return { x: h.x, y: h.y - 95 }; }
 
   async a_strike({ fromEnemy = false, subject = 'math', amount, weak = false, critical = false, gearBonus = 0, instant = false,
-    enemyStyle = 'hit', projectile, charged = false, quake = 0 }) {
+    enemyStyle = 'hit', projectile, charged = false, quake = 0, braced = false }) {
     if (!this.battleMode) return;
     const bm = this.battleMode;
     const style = fromEnemy ? enemyStyle : subject;
@@ -6403,6 +6406,11 @@ class Game extends Phaser.Scene {
     }
     this.burstAt(toPt.x, toPt.y, style, major ? 35 : weak ? 27 : 18);
     if (glam) this.glamBurstAt(toPt.x, toPt.y, style, critical);
+    if (braced) { // §174: the hit lands on the foe's barrier ring
+      this.burstAt(toPt.x, toPt.y, 'guard', 28);
+      this.guardRingFx(toPt.x, toPt.y);
+      this.clearFoeGuard(true);
+    }
     await wait(major ? 104 : weak ? 78 : 56);
     const recoil = (major ? 9 : weak ? 7 : 5) * (fromEnemy ? -1 : 1);
     if (fromEnemy) {
@@ -6529,6 +6537,28 @@ class Game extends Phaser.Scene {
     if (this.fxRing) { this.fxRing.setParticleTint(0x9be8f5); this.fxRing.explode(18, x, y); }
     if (this.fxStar) { this.fxStar.setParticleTint(0xa8fff4); this.fxStar.explode(14, x, y); }
     if (this.fxSpark) { this.fxSpark.setParticleTint(0xbdf7ff); this.fxSpark.explode(12, x, y); }
+  }
+  // §174 (user order): enemy まもる shows the SAME shield/barrier
+  // visual as the player's guard chance — the light-blue doodle
+  // barrier ring pops in around the foe and stays up while braced,
+  // until the player's hit lands on it (a_strike braced) or battle ends.
+  async a_guardFoe() {
+    if (!this.battleMode) return;
+    this.clearFoeGuard();
+    const f = this.foePoint();
+    const shield = this.add.image(f.x, f.y, 'fx-barrier')
+      .setDepth(43).setAlpha(0).setScale(0.65);
+    this.foeGuardShield = shield;   // probe/verify handle
+    this.guardRingFx(f.x, f.y);
+    await this.tw({ targets: shield, alpha: 0.95, scale: 0.9, duration: 180, ease: 'Back.easeOut' });
+  }
+  clearFoeGuard(fade = false) {
+    const shield = this.foeGuardShield;
+    if (!shield) return;
+    this.foeGuardShield = null;
+    if (fade) this.tw({ targets: shield, alpha: 0, scale: 0.97, duration: 340, ease: 'Sine.easeIn' })
+      .then(() => shield.destroy());
+    else shield.destroy();
   }
   async a_guardLabel(success) {
     const h = this.heroScreen();
@@ -6836,6 +6866,7 @@ class Game extends Phaser.Scene {
   async a_resultWin() {
     if (!this.battleMode) return;
     this.clearFoeCue();
+    this.clearFoeGuard();
     // §49 addendum: foe HUD hides in the SAME frame as the burst.
     this.hud.setVisible(false);
     this.resultSkip = false;
