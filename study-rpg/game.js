@@ -1440,15 +1440,15 @@ function applyHomeRespawn(save) {
 const FIELD_TYPES = Object.freeze({
   door: {
     label: target => `${target.house?.title ?? '家'}に入る`, icon: 'door', markerHeight: 27,
-    run: (target, context) => context.enterHouse(target.house),
+    run: (target, context) => { bridge.sound('panel-open'); context.enterHouse(target.house); }, // §186
   },
   exit: {
     label: '外に出る', icon: 'door',
-    run: (target, context) => context.exitHouse(target.house),
+    run: (target, context) => { bridge.sound('panel-close'); context.exitHouse(target.house); }, // §186
   },
   talk: {
     label: '話す・読む', icon: 'talk',
-    run: (target, context) => context.showDialogue({ name: target.name, lines: target.lines, cursor: 0 }),
+    run: (target, context) => { bridge.sound('bubble'); context.showDialogue({ name: target.name, lines: target.lines, cursor: 0 }); }, // §186
   },
   foe: {
     label: target => target.duel ? '対戦する' : '戦う', icon: 'battle',
@@ -1463,7 +1463,7 @@ const FIELD_TYPES = Object.freeze({
   },
   decorate: {
     label: 'かぐを かざる', icon: 'decorate',
-    run: (target, context) => context.openDecoration(),
+    run: (target, context) => { bridge.sound('panel-open'); context.openDecoration(); }, // §186
   },
   chest: {
     label: '宝箱を調べる', icon: 'chest', originY: .86,
@@ -1472,6 +1472,7 @@ const FIELD_TYPES = Object.freeze({
     refreshAt: (target, state) => state.chests[target.id],
     run(target, context) {
       const reward = openChest(context.state, target, context.now());
+      bridge.sound(reward.gold ? 'coin' : 'click'); // §186
       if (!reward.gold) return context.showDialogue(closedChestDialogue(reward.remaining));
       context.floatAt(target, `+${reward.gold}G`);
       return context.fieldChanged();
@@ -3162,10 +3163,11 @@ const fieldContext = {
   },
   showDialogue(value) { dialogue = value; showTalk(); },
   readSignpost(target) {
+    bridge.sound('page'); // §186
     dialogue = { name: 'みちしるべ', cursor: 0, lines: signpostLines(target) };
     showTalk();
   },
-  openVending() { openVending(); },
+  openVending() { bridge.sound('panel-open'); openVending(); }, // §186
   shakePiggy(target) {
     const reward = shakePiggyBank(state, target);
     bridge.world.shakePiggy(target, reward.gold > 0);
@@ -3177,6 +3179,7 @@ const fieldContext = {
     showTalk();
   },
   healAtClinic() {
+    bridge.sound(state.hp >= playerMaxHp(state) ? 'click' : 'heal'); // §186
     const wasFull = state.hp >= playerMaxHp(state);
     state.hp = playerMaxHp(state);
     persist();
@@ -3391,6 +3394,7 @@ function startHold(dir, source) {
   if (phase !== 'world' || heldMove?.source === source) return;
   stopHold();
   heldMove = { dir, source };
+  walkTravel = 110; // §186 first step sounds immediately (even a tap)
   state.facing = dir;
   lastTargetShown = undefined;
   ui.updateWorld(bridge.target());
@@ -3419,7 +3423,7 @@ function useAction() {
   // §83 ADD (user order): A with no action target plays the hero's
   // §65 attack swing in the field — motion only, no orb, no foe.
   // With a target present, A is exactly the field interaction.
-  if (!target) { bridge.world.fieldSwing(); return; }
+  if (!target) { if (bridge.world.fieldSwing()) bridge.sound('orb-launch'); return; } // §186 swing whoosh
   runFieldAction(target, fieldContext);
 }
 
@@ -3652,6 +3656,7 @@ async function showDefense(turn) {
   setPhase('defense-intro');
   ui.message('あいての ターン', 'ゲーム画面で ガード！');
   ui.defenseIntro();
+  bridge.sound('guard-tick'); // §186 guard-chance cue
   bridge.arena.cueGuard();
   await wait(TUNING.defenseIntroMs);
 
@@ -3700,6 +3705,7 @@ async function submitGuard(index) {
     showBattle();
     return;
   }
+  bridge.sound('wrong'); // §186 guard miss/expire
   lockedBattle('あいての ターン', expired ? 'じかんぎれ！' : 'こたえが ちがう！');
   // §98: hold the message readable (guard-label animation runs
   // alongside) before the enemy attack replaces it.
@@ -3894,6 +3900,7 @@ function setSkill(id) {
   // shop list. §86: the menu flow shows the equip-result beat,
   // then returns to the loadout.
   if (shopDetour) {
+    bridge.sound('equip'); // §186 detour path has no equip beat
     shopDetour = false;
     backToShopList();
     return;
@@ -4027,6 +4034,7 @@ function detailBuy() {
 // わざの入れかえ flow (loadout -> choose-skill -> setSkill) is
 // unchanged, and its shopDetour return path stays as it was.
 const showShopSlotSelect = () => {
+  bridge.sound('panel-open'); // §186 equip-skill opens slot select
   setPhase('shop-slot');
   ui.shopSlotSelect(state, shopItem);
 };
@@ -4123,7 +4131,7 @@ function equipGear(id) {
   // はずす while the slot is already empty removes nothing, so
   // it returns directly without a false result message.
   if (!id) {
-    if (!previousId) { showEquipment(); return; }
+    if (!previousId) { bridge.sound('click'); showEquipment(); return; } // §186
     showMenuEquipResult(`${GEAR_BY_ID[previousId].name}を はずしたよ！`, showEquipment);
     return;
   }
@@ -4155,6 +4163,7 @@ function editDecoration(point) {
   const changed = stored
     ? storeFurniture(state.housing, house.id, x, y)
     : !onPlayer && placeFurniture(state.housing, house.id, house.placement, selectedDecor, x, y);
+  bridge.sound(changed ? 'sticker' : 'click'); // §186
   if (changed) {
     bridge.world.refreshHousing();
     bridge.world.showDecoration(house.placement);
@@ -4214,6 +4223,7 @@ function placeSticker(id) {
 // (owned pool untouched, available = owned - placed).
 function unplaceSticker(index) {
   if (!state.housing.stickers[index]) return;
+  bridge.sound('sticker'); // §186 remove
   state.housing.stickers.splice(index, 1);
   persist();
   bridge.world.refreshStickers();
@@ -4224,6 +4234,7 @@ function unplaceSticker(index) {
 function toggleStickerLayer(index) {
   const p = state.housing.stickers[index];
   if (!p || p.kind !== 'planet') return;
+  bridge.sound('click'); // §186 layer toggle
   p.layer = p.layer === 'front' ? 'back' : 'front';
   persist();
   bridge.world.refreshStickers();
@@ -4257,7 +4268,7 @@ const commands = {
   // (The もどる buttons stay deleted.)
   menu: {
     'close-menu': menuBack,
-    sound: () => { bridge.muted = state.muted = !state.muted; Audio175.setMuted(bridge.muted); persist(); showMenu(); }, // §175
+    sound: () => { const turningOff = !state.muted; if (turningOff) bridge.sound('click'); bridge.muted = state.muted = !state.muted; Audio175.setMuted(bridge.muted); if (!turningOff) bridge.sound('click'); persist(); showMenu(); }, // §175/§186 toggle feedback
     loadout: showLoadout,
     equipment: showEquipment,
     review: () => { page = 0; showReview(); },
@@ -4295,6 +4306,9 @@ const commands = {
   // the final state holds until one tap (click listener below).
 };
 
+ui.game.addEventListener('change', event => { // §186 creation option select
+  if (event.target.matches?.('#character-form input[type="radio"]')) bridge.sound('click');
+});
 ui.game.addEventListener('submit', event => {
   if (event.target.id !== 'character-form') return;
   event.preventDefault();
@@ -4306,17 +4320,20 @@ ui.game.addEventListener('click', event => {
   // the shop list — except the toolbar ✕, which closes the shop.
   // §86: the menu beat likewise skips back to its menu screen.
   if (phase === 'shop-equipped') {
+    bridge.sound(event.target.closest('button[data-cmd="close-shop"]') ? 'panel-close' : 'click'); // §186
     if (event.target.closest('button[data-cmd="close-shop"]')) enterWorld();
     else backToShopList();
     return;
   }
   if (phase === 'menu-equipped') {
+    bridge.sound('click'); // §186
     finishEquipBeat();
     return;
   }
   // §94: tap during the panel line reveal fast-forwards to all
   // lines + next arrow; tap after the arrow ends the result.
   if (phase === 'result') {
+    bridge.sound('click'); // §186 result tap
     if (resultFlow && !resultFlow.ready) finishResultReveal();
     else resultFlow?.exitResolve();
     return;
@@ -4379,7 +4396,7 @@ for (const type of ['pointerup', 'pointercancel']) {
     if (phase === 'decorate' && event.isPrimary) {
       const ended = bridge.world.stickerDragEnd();
       if (ended?.tapped != null) toggleStickerLayer(ended.tapped);
-      else if (ended) persist();
+      else if (ended) { bridge.sound('sticker'); persist(); } // §186 drag drop
     }
   });
 }
@@ -4418,6 +4435,7 @@ window.addEventListener('keydown', event => {
     else if (phase === 'attack-quiz') submitAttack(index);
     else if (phase === 'defense') submitGuard(index);
   } else if (key === 'Escape' && !event.repeat) {
+    bridge.sound(phase === 'world' ? 'panel-open' : phase === 'attack-quiz' || phase === 'defense' || phase === 'shop-slot' || phase === 'menu-equipped' ? 'click' : 'panel-close'); // §186
     if (phase === 'character-create') showTitle();
     else if (phase === 'attack-quiz') commands[phase]['cancel-quiz']();
     else if (phase === 'defense') cancelDefenseQuiz();
