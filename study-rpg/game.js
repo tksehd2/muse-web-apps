@@ -1578,7 +1578,24 @@ const ENEMY_SKILLS = Object.freeze({
   'magnet-renew': { name: 'じりょくかいふく', heal: 20 },
 });
 
-const rollPlayerHit = (skill, battle, player, rng) => damageFor(skill, battle.foe, rng, player);
+// §171 (user order): the boss's element rotates each turn, synced
+// with its attack cycle (fire->water->grass->heal): on a turn where
+// it will use a fire skill it IS fire (weak to water), etc. The
+// heal turn keeps the previous element (grass). Weakness badge,
+// effective power and damage all read this; the HUD element icon
+// over the boss shows it.
+function currentFoeElement(battle) {
+  const foe = battle.foe;
+  if (!foe.boss || !foe.battlePlan) return foe.element;
+  const cycle = foe.battlePlan.cycle;
+  for (let back = 0; back < cycle.length; back++) {
+    const id = cycle[(((battle.memory.cursor ?? 0) - back) % cycle.length + cycle.length) % cycle.length];
+    if (ENEMY_SKILLS[id]?.element) return ENEMY_SKILLS[id].element;
+  }
+  return foe.element;
+}
+const rollPlayerHit = (skill, battle, player, rng) =>
+  damageFor(skill, { ...battle.foe, element: currentFoeElement(battle) }, rng, player);
 const chargedSkill = battle => ENEMY_SKILLS[battle.memory?.charged];
 
 function enemyStrike(battle, skill = {}) {
@@ -2652,7 +2669,7 @@ function makePanels() {
         const skill = SKILL_BY_ID[id];
         // §56: the battle select shows the REAL effective power
         // (battleSkillValue), not the base value.
-        return skillButton(skill, 'skill', id, skill && battleSkillValue(skill, battle, state), skill && isWeakHit(skill, battle.foe));
+        return skillButton(skill, 'skill', id, skill && battleSkillValue(skill, battle, state), skill && isWeakHit(skill, { ...battle.foe, element: currentFoeElement(battle) }));
       }).join('')}</div>`);
     },
     attackQuiz(skill, quiz) {
@@ -6239,6 +6256,9 @@ class Game extends Phaser.Scene {
     part(this.hudLag, this.meter.lag > this.meter.fill ? this.meter.lag : 0);
     part(this.hudFill, this.meter.fill);
     this.hudElement.setPosition(x + 62, y + 9);
+    // §171: boss element icon follows the rotating element.
+    if (typeof battle !== 'undefined' && battle?.foe === foe)
+      this.hudElement.setTexture('el-' + currentFoeElement(battle));
   }
   updateBattleHud() { this.drawMeter(); }
   arenaCall(name, ...args) { const m = this['a_' + name]; return m ? m.apply(this, args) : Promise.resolve(); }
