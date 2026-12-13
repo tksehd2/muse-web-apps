@@ -213,7 +213,7 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
 
 // §147 (user): new character spawns opposite the boss — boss/tape at
 // 78.8°, antipode 258.8° (x=51 -> s=(51+6.5)*96=5520 on ichichome).
-const spawn = Object.freeze({ map: 'street', x: -3, y: 8, facing: 'up' }); // §158 s=336 clear of clinic/sign
+const spawn = Object.freeze({ map: 'street', x: 34, y: 8, facing: 'up' }); // §159 s=3888 (273.2°), antipode of boss 95°
 
 function freshSave(subject = null, identity = {}) {
   const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
@@ -918,7 +918,7 @@ const BASE_R = 1024;                   // legacy fallback radius only
 // ACTIVE planet; every arc→angle conversion and wrap reads them, so
 // grounding, rotation rate (speed / R), tape placement and lap length
 // all follow from R automatically.
-let ACTIVE_R = 407;
+let ACTIVE_R = 815; // §159 4-tile minimum
 let CIRC = 2 * Math.PI * ACTIVE_R;     // active planet's circumference — one full lap
 function setActivePlanet(planet) {
   if (!planet) return;
@@ -937,15 +937,15 @@ const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female
 // Tape strips: the walkable washi-tape roads between planets (kept
 // mechanic). Standing at a tape and interacting travels to the other end.
 const TAPES = Object.freeze([
-  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: 760, // §158 2-tile earth
+  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: 1351, // §159 4-tile earth, boss/tape 95°
     toPlanet: 'north-bank', toS: arcX(9, 11) },
   { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: arcX(9, 11),
-    toPlanet: 'ichichome', toS: 760 }, // §158
+    toPlanet: 'ichichome', toS: 1351 }, // §159
 ]);
 
 const PLANET_ICHICHOME = {
-  id: 'ichichome', name: 'つくえのなかのせかい', disc: 'disc-earth', nextDisc: 'next-mint', R: 407, // §158: 2 band tiles (circ≈2558)
-  left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 2496,
+  id: 'ichichome', name: 'つくえのなかのせかい', disc: 'disc-earth', nextDisc: 'next-mint', R: 815, // §159: 4 band tiles (circ≈5121), minimum world size
+  left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 5056,
   houses: [
     { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
       layout: 4, signpost: true,
@@ -971,25 +971,25 @@ const PLANET_ICHICHOME = {
   // trees (variants alternate), lamps at long intervals, and quiet
   // negative-space stretches on the back side with only low accents.
   // Every centre gap ≥ the two sprites' half-width sum (no overlaps).
-  props: [ // §158 scaled to 2-tile circumference
-    { type: 'shrub-bed', s: 83 },
-    { type: 'tree', s: 233 }, { type: 'tree-gold', s: 350 },
-    { type: 'bench', s: 420 },
-    { type: 'flowers', s: 627 },
-    { type: 'lamp', s: 827 },
-    { type: 'tree', s: 900 }, { type: 'flowers', s: 1017 },
-    { type: 'tree-gold', s: 1150 }, { type: 'shrub-bed', s: 1283 },
-    { type: 'lamp', s: 1450 },
-    { type: 'tree', s: 1600 }, { type: 'flowers', s: 1750 },
-    { type: 'tree-gold', s: 1883 }, { type: 'planter-pink', s: 1983 },
-    { type: 'bench', s: 2067 },
+  props: [ // §159 scaled to 4-tile circumference
+    { type: 'shrub-bed', s: 166 },
+    { type: 'tree', s: 466 }, { type: 'tree-gold', s: 700 },
+    { type: 'bench', s: 840 },
+    { type: 'flowers', s: 1254 },
+    { type: 'lamp', s: 1654 },
+    { type: 'tree', s: 1800 }, { type: 'flowers', s: 2034 },
+    { type: 'tree-gold', s: 2300 }, { type: 'shrub-bed', s: 2566 },
+    { type: 'lamp', s: 2900 },
+    { type: 'tree', s: 3200 }, { type: 'flowers', s: 3500 },
+    { type: 'tree-gold', s: 3766 }, { type: 'planter-pink', s: 3966 },
+    { type: 'bench', s: 4134 },
   ],
   // Content sweep (§26, user blanket order): ALL old-game field content
   // is deleted — the fish-feed spot and the ported guide/sign NPCs with
   // their old dialogue are gone. The two signposts remain as pure
   // set-dressing (no text, no talk target) at their §23 fixed points.
   spots: [],
-  signs: [784, 288], // §158 scaled
+  signs: [1568, 576], // §159 scaled
   residents: [],
 };
 

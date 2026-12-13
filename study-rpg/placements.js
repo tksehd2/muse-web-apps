@@ -51,7 +51,7 @@
 //            Degrees increase CLOCKWISE on screen — the direction the
 //            hero travels when walking right — and wrap at 360°.
 //            Arc length along the ground = deg × π/180 × R
-//            (ichichome R=407 → 1° ≈ 7.11 units (§158 2 tiles);
+//            (ichichome R=815 → 1° ≈ 14.2 units (§159 4 tiles);
 //             north-bank R=815 → 1° ≈ 14.2 units).
 //   flip:    (optional) true mirrors the sprite horizontally
 //            (e.g. a building whose door sits on the other side).
@@ -70,39 +70,37 @@
 
 const PLACEMENTS = {
   'ichichome': {
-    // §158 (user 2026-12-13): earth shrunk 6 -> 2 band tiles
-    // (R=407, circ≈2558, 1°≈7.11u). Buildings (~215-256u each)
-    // respread non-overlapping in the same relative order;
-    // shop row contiguous. Foes sit in building-edge gaps
-    // (patrol range 2°) so shop triggers stay reachable.
-    // Boss/tape s=760 (107°), spawn s=336 (47.3°).
-    // Entry ORDER unchanged from §136 so saved foe ids
-    // (incl. boss defeated flag) stay stable.
+    // §159 (user 2026-12-13): earth 2 -> 4 band tiles (R=815,
+    // circ≈5121, 1°≈14.2u) — 4 is the minimum world size.
+    // Respread in the same relative order, buildings non-overlapping
+    // (shop row 168-258°, 18° spacing), boss/tape 95°, spawn 273.2°
+    // (antipode, clear of sticker shop). Foes in gaps/open stretches,
+    // patrol range 2°. Entry ORDER unchanged so saved foe ids stable.
     back: [
-      { type: 'piggy-bank', deg: 164.6, variant: 'pink' },
-      { type: 'clinic', deg: 73.2 },
-      { type: 'foe', foe: 'stapler', deg: 139.3, range: 2 },
-      { type: 'signpost', deg: 128.1 },
-      { type: 'foe', foe: 'magnet', deg: 107.0, range: 0 },
-      { type: 'piggy-bank', deg: 213.9, variant: 'blue' },
-      { type: 'foe', foe: 'scotch', deg: 175.9, range: 2 },
-      { type: 'vending-machine', deg: 197.0 },
-      { type: 'signpost', deg: 216.7 },
-      { type: 'weapon-a',    deg: 226.7 },
-      { type: 'weapon-b',    deg: 258.9 },
-      { type: 'skill-fire',  deg: 290.8 },
-      { type: 'skill-water', deg: 323.8 },
-      { type: 'skill-grass', deg: 355.6 },
-      { type: 'sticker-shop', deg: 29.3 },
-      { type: 'signpost', deg: 52.1 },
-      { type: 'foe', foe: 'triangle', deg: 153.4, range: 2 },
-      { type: 'foe', foe: 'stapler', deg: 274.3, range: 2 },
-      { type: 'signpost', deg: 170.3 },
-      { type: 'foe', foe: 'stapler',  deg: 340.3, range: 2 },
-      { type: 'foe', foe: 'scotch',   deg: 209.7, range: 2 },
-      { type: 'foe', foe: 'scotch',   deg: 307.2, range: 2 },
-      { type: 'foe', foe: 'triangle', deg: 243.3, range: 2 },
-      { type: 'foe', foe: 'triangle', deg: 10.8, range: 2 },
+      { type: 'piggy-bank', deg: 132, variant: 'pink' },
+      { type: 'clinic', deg: 70 },
+      { type: 'foe', foe: 'stapler', deg: 118, range: 2 },
+      { type: 'signpost', deg: 83 },
+      { type: 'foe', foe: 'magnet', deg: 95, range: 0 },
+      { type: 'piggy-bank', deg: 302, variant: 'blue' },
+      { type: 'foe', foe: 'scotch', deg: 177, range: 2 },
+      { type: 'vending-machine', deg: 150 },
+      { type: 'signpost', deg: 199 },
+      { type: 'weapon-a',    deg: 168 },
+      { type: 'weapon-b',    deg: 186 },
+      { type: 'skill-fire',  deg: 204 },
+      { type: 'skill-water', deg: 222 },
+      { type: 'skill-grass', deg: 240 },
+      { type: 'sticker-shop', deg: 258 },
+      { type: 'signpost', deg: 327 },
+      { type: 'foe', foe: 'triangle', deg: 140, range: 2 },
+      { type: 'foe', foe: 'stapler', deg: 290, range: 2 },
+      { type: 'signpost', deg: 22 },
+      { type: 'foe', foe: 'stapler',  deg: 12, range: 2 },
+      { type: 'foe', foe: 'scotch',   deg: 315, range: 2 },
+      { type: 'foe', foe: 'scotch',   deg: 32, range: 2 },
+      { type: 'foe', foe: 'triangle', deg: 340, range: 2 },
+      { type: 'foe', foe: 'triangle', deg: 52, range: 2 },
     ],
     front: [],
   },
