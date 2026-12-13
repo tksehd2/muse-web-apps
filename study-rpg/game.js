@@ -514,7 +514,7 @@ function recordMiss(save, quiz, selected) {
   return note;
 }
 
-const expForNext = level => 12 + (level - 1) * 8;
+const expForNext = level => (12 + (level - 1) * 8) * 10; // §167 (user): required EXP x10, Lv1->2 = 120
 
 function rewardFor(save, foe) {
   const gap = Math.max(0, save.level - foe.level);
