@@ -2755,10 +2755,13 @@ function makePanels() {
 // =====================================================================
 // §181 (user order): BGM + SFX are audio FILES, never code-synthesized
 // sound (same rule as code-drawn art). Files in assets/audio/ were
-// generated with the video model and its audio track extracted;
-// BGM loops are tail/head crossfaded for clean looping, SFX are
-// trimmed slices. Code here only plays files. Existing sound toggle
-// mutes everything; playback starts on first user gesture.
+// generated with the video model and its audio track extracted.
+// §183 (user: loop cut was unbearable, battle BGM redone): BGM loops
+// are pre-roll-crossfaded .ogg files (boundary sample-continuous,
+// verified numerically) played as WebAudio buffer loops — sample-
+// accurate looping with no MP3 padding gap. Code here only plays
+// files. Existing sound toggle mutes everything; playback starts on
+// first user gesture.
 // =====================================================================
 const Audio175 = (() => {
   const BGM_FILES = { title: 'bgm-title', ichichome: 'bgm-world1',
@@ -2770,20 +2773,53 @@ const Audio175 = (() => {
     'bubble','piggy','sticker','skill-select','enemy-attack','defeat'];
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
   const lastSfx = {}, played = [];
-  const bgmEl = new Audio(); bgmEl.loop = true; bgmEl.preload = 'auto'; bgmEl.volume = 0.55;
+  let ctx = null, bgmGain = null, bgmSrc = null;
+  const buffers = {};
   const sfxEls = {};
   for (const n of SFX_NAMES) { const a = new Audio(`assets/audio/sfx-${n}.mp3`); a.preload = 'auto'; sfxEls[n] = a; }
-  function playBgm() {
+  async function loadBuffer(name) {
+    if (!buffers[name]) buffers[name] = fetch(`assets/audio/${BGM_FILES[name]}.ogg`)
+      .then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b));
+    return buffers[name];
+  }
+  async function playBgm() {
     if (!unlocked || muted || theme === desiredTheme) return;
-    theme = desiredTheme;
-    bgmEl.src = `assets/audio/${BGM_FILES[theme]}.mp3`;
-    bgmEl.play().catch(() => { theme = null; });
+    const want = desiredTheme;
+    theme = want;
+    try {
+      const buf = await loadBuffer(want);
+      if (theme !== want || muted) return; // superseded while loading
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.loop = true; // sample-accurate seamless loop
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(g); g.connect(bgmGain); src.start();
+      const now = ctx.currentTime;
+      g.gain.linearRampToValueAtTime(1, now + 0.4);
+      if (bgmSrc) { const old = bgmSrc;
+        old.gain.gain.cancelScheduledValues(now);
+        old.gain.gain.setValueAtTime(old.gain.gain.value, now);
+        old.gain.gain.linearRampToValueAtTime(0, now + 0.4);
+        try { old.src.stop(now + 0.45); } catch {}
+      }
+      bgmSrc = { src, gain: g };
+    } catch { if (theme === want) theme = null; }
+  }
+  function stopBgm() {
+    if (bgmSrc) { try { bgmSrc.src.stop(); } catch {} bgmSrc = null; }
+    theme = null;
   }
   return {
-    unlock() { if (!unlocked) { unlocked = true; playBgm(); }
-      else if (!muted && bgmEl.paused && !document.hidden) bgmEl.play().catch(() => {}); },
+    unlock() {
+      if (!unlocked) {
+        unlocked = true;
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        bgmGain = ctx.createGain(); bgmGain.gain.value = 0.55;
+        bgmGain.connect(ctx.destination);
+        playBgm();
+      } else if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {});
+    },
     setMuted(v) { muted = !!v;
-      if (muted) bgmEl.pause(); else if (unlocked) { theme = null; playBgm(); } },
+      if (muted) stopBgm(); else if (unlocked) playBgm(); },
     bgm(name) { if (!BGM_FILES[name]) return; desiredTheme = name; playBgm(); },
     sfx(name) {
       if (!unlocked || muted || !sfxEls[name]) return;
@@ -2793,10 +2829,12 @@ const Audio175 = (() => {
       const a = sfxEls[name].cloneNode(); a.volume = 0.9;
       a.play().catch(() => {});
     },
-    suspend() { bgmEl.pause(); },
-    resume() { if (unlocked && !muted) bgmEl.play().catch(() => {}); },
-    debug() { return { ctxState: unlocked ? 'running' : 'none', theme,
-      desiredTheme, muted, timer: !bgmEl.paused, played: [...played] }; },
+    suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
+    resume() { if (ctx && !muted && ctx.state === 'suspended') ctx.resume().catch(() => {}); },
+    debug() { return { ctxState: ctx ? ctx.state : 'none', theme,
+      desiredTheme, muted, timer: !!bgmSrc && !!ctx && ctx.state === 'running',
+      loop: bgmSrc ? bgmSrc.src.loop : false,
+      loopDur: bgmSrc ? bgmSrc.src.buffer.duration : 0, played: [...played] }; },
   };
 })();
 window.__audio175 = Audio175; // verification hook
