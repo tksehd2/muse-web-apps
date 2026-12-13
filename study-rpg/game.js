@@ -1066,8 +1066,8 @@ const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female
 // mechanic). Standing at a tape and interacting travels to the other end.
 const TAPES = Object.freeze([
   { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: 1351, // §159 4-tile earth, boss/tape 95°
-    toPlanet: 'north-bank', toS: arcX(9, 11) },
-  { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: arcX(9, 11),
+    toPlanet: 'north-bank', toS: 2026 }, // §190 school tape 95° on R=1222
+  { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: 2026, // §190
     toPlanet: 'ichichome', toS: 1351 }, // §159
 ]);
 
@@ -1121,24 +1121,21 @@ const PLANET_ICHICHOME = {
   residents: [],
 };
 
+// §190 (user, 2026-12-14): WORLD 2 = school, 6 band tiles
+// (R=1222, circ≈7679). Replaces the north-bank placeholder; the id
+// stays 'north-bank' so existing saves/housing keep working.
+// Floor band = user-approved school corridor cross-section
+// (bright wood floor / concrete slab+pipes / earth). Content
+// (shops common, clinic, vending, piggy, foes, teacher boss
+// guarding the tape) lives in placements.js like world 1.
 const PLANET_NORTH_BANK = {
-  id: 'north-bank', name: '運河の北広場', disc: 'disc-mint', nextDisc: 'next-earth', R: 815,
+  id: 'north-bank', name: 'がっこう', disc: 'disc-mint', nextDisc: 'next-earth', R: 1222,
+  band: { tex: 'band-school', fill: 0x4a3423 },
   left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
   houses: [],
-  // Planet-native placement (§23): quiet nature/canal mood — sparse
-  // props over the full circumference. Fixed points: tape s=1152 (zone
-  // kept clear), north-sign s=1248, arrival at the tape.
-  props: [
-    { type: 'tree', s: 500 }, { type: 'flowers', s: 900 },
-    { type: 'bench', s: 1500 }, { type: 'tree-gold', s: 1850 },
-    { type: 'shrub-bed', s: 2400 }, { type: 'lamp', s: 3100 },
-    { type: 'tree', s: 3900 }, { type: 'flowers', s: 4700 },
-    { type: 'tree-gold', s: 5500 }, { type: 'planter-pink', s: 6050 },
-  ],
+  props: [],
   spots: [],
-  // Content sweep (§26): the ported north-sign NPC/dialogue is deleted;
-  // its signpost stays as set-dressing only. Quiet nature + tape arrival.
-  signs: [arcX(9, 12)],
+  signs: [],
   residents: [],
 };
 
@@ -1266,6 +1263,60 @@ const FOE_TYPES = Object.freeze({
     texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
     rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
   },
+  // §190 WORLD 2 (user-approved art, sizes user-set: drawing 소,
+  // textbook/eraser 중, teacher boss 대). Parts cut from ONE
+  // original each (work/cut_world2.py): limbs/ears/feet/strap
+  // rotate on their hinges — no squash, ever.
+  drawing: {
+    kind: 'foe', name: 'えのこ', element: 'grass', subject: 'japanese',
+    battlePlan: { cycle: ['leaf-strike', 'charge', 'guard', 'leaf-renew'] }, skillGrade: 2,
+    level: 3, hp: 45, power: 6, gold: 14, exp: 14, interval: 1100,
+    sizeClass: '소', texBase: 'foe-drawing-base',
+    rig: Object.freeze({ canvas: [119, 120], clickRad: 0.35, parts: Object.freeze([
+      { role: 'armL', tex: 'foe-drawing-armL', hinge: [21.4, 62.4] },
+      { role: 'armR', tex: 'foe-drawing-armR', hinge: [100, 57.6] },
+      { role: 'legL', tex: 'foe-drawing-legL', hinge: [53.6, 102] },
+      { role: 'legR', tex: 'foe-drawing-legR', hinge: [65.5, 102] },
+    ]) }),
+  },
+  textbook: {
+    kind: 'foe', name: 'きょうかしょくん', element: 'water', subject: 'english',
+    battlePlan: { cycle: ['water-shot', 'charge', 'guard', 'water-renew'] }, skillGrade: 2,
+    level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
+    sizeClass: '중', texBase: 'foe-textbook-base',
+    rig: Object.freeze({ canvas: [233, 150], clickRad: 0.35, parts: Object.freeze([
+      { role: 'armL', tex: 'foe-textbook-armL', hinge: [37.3, 79.5] },
+      { role: 'armR', tex: 'foe-textbook-armR', hinge: [209.7, 78] },
+      { role: 'legL', tex: 'foe-textbook-legL', hinge: [109.5, 121.5] },
+      { role: 'legR', tex: 'foe-textbook-legR', hinge: [132.8, 121.5] },
+    ]) }),
+  },
+  eraser: {
+    kind: 'foe', name: 'こくばんけしくん', element: 'fire', subject: 'math',
+    battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 2,
+    level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
+    sizeClass: '중', texBase: 'foe-eraser-base',
+    rig: Object.freeze({ canvas: [89, 150], clickRad: 0.18, parts: Object.freeze([
+      { role: 'earL', tex: 'foe-eraser-earL', hinge: [18.7, 13.5] },
+      { role: 'earR', tex: 'foe-eraser-earR', hinge: [57, 13.5] },
+      { role: 'strap', tex: 'foe-eraser-strap', hinge: [75.6, 69] },
+      { role: 'footL', tex: 'foe-eraser-footL', hinge: [19.6, 133.5] },
+      { role: 'footR', tex: 'foe-eraser-footR', hinge: [65, 133.5] },
+    ]) }),
+  },
+  teacher: {
+    kind: 'foe', name: 'せんせい', element: 'fire', subject: 'math',
+    battlePlan: { cycle: ['teacher-fire', 'teacher-water', 'teacher-grass', 'teacher-renew'] }, skillGrade: 2,
+    level: 6, hp: 140, power: 9, gold: 80, exp: 60, interval: 1500,
+    sizeClass: '대', boss: true, guardOffset: 45,
+    texBase: 'foe-teacher-base',
+    rig: Object.freeze({ canvas: [180, 225], clickRad: 0.4, parts: Object.freeze([
+      { role: 'armL', tex: 'foe-teacher-armL', hinge: [41.4, 96.8] },
+      { role: 'armR', tex: 'foe-teacher-armR', hinge: [149.4, 94.5] },
+      { role: 'legL', tex: 'foe-teacher-legL', hinge: [72, 168.8] },
+      { role: 'legR', tex: 'foe-teacher-legR', hinge: [115.2, 168.8] },
+    ]) }),
+  },
 });
 const FOE_SINK = 4;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 put the 240-wide plate's drawn bottom within ~2px of the feet's depth at the §48 size; §49 scales it with the sprite (5 × 0.75 ≈ 4) and re-measures. The battle foe uses this same sink + tangent rotation (see foe update)
 // 딸깍 click-spark anchor (§49 ADD, user): the sparks burst from the
@@ -1287,7 +1338,8 @@ function bootFoes(save) {
       const type = FOE_TYPES[e.foe];
       if (!type) return;
       const id = `foe-${e.foe}-${planetId}-${i}`;
-      const homeS = wrapS((e.deg ?? 0) * Math.PI / 180 * R);
+      const circP = 2 * Math.PI * R; // §190 wrap on THIS planet (school R≠world1)
+      const homeS = ((e.deg ?? 0) * Math.PI / 180 * R % circP + circP) % circP;
       const half = (e.range ?? 6) * Math.PI / 180 * R;
       list.push({ ...type, id, planet: planetId, foeType: e.foe,
         s: homeS, homeS, patrolS: [homeS - half, homeS + half],
@@ -1577,6 +1629,11 @@ const ENEMY_SKILLS = Object.freeze({
   'magnet-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 1 },
   'magnet-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 1 },
   'magnet-renew': { name: 'じりょくかいふく', heal: 20 },
+  // §190 teacher boss: 3 element skills + heal, G2.
+  'teacher-fire': { name: 'かえん', style: 'math', element: 'fire', subject: 'math', extra: 2 },
+  'teacher-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 2 },
+  'teacher-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 2 },
+  'teacher-renew': { name: 'きゅうけい', heal: 24 },
 });
 
 // §171 (user order): the boss's element rotates each turn, synced
@@ -3137,11 +3194,10 @@ function currentTarget() {
     // is not an interaction target at all — near the boss/tape area
     // the interaction is always the boss battle. After defeat the
     // tape is a normal target again.
-    const boss = state.planet === 'ichichome'
-      ? foes.find(f => f.boss && f.planet === 'ichichome' && !f.hidden)
-      : null;
+    // §190: same guard on every planet (teacher guards school tape).
+    const boss = foes.find(f => f.boss && f.planet === state.planet && !f.hidden) ?? null;
     if (boss) {
-      const tape = TAPES.find(t => t.planet === 'ichichome');
+      const tape = TAPES.find(t => t.planet === state.planet);
       const range = TARGET_RANGE.tape * TILEPX;
       if (wrapDist(state.s, boss.s) <= range ||
           (tape && wrapDist(state.s, tape.s) <= range)) return boss;
@@ -3151,7 +3207,7 @@ function currentTarget() {
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
       ...foes.filter(f => f.planet === state.planet && !f.hidden),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
-      ...TAPES.filter(t => t.planet === state.planet && !(boss && t.planet === 'ichichome')),
+      ...TAPES.filter(t => t.planet === state.planet && !boss),
       ...clinicTargets(state.planet),
       ...shopTargets(state.planet),
       ...signpostTargets(state.planet),
@@ -3168,9 +3224,9 @@ const fieldContext = {
   state, now: Date.now,
   enterHouse, exitHouse, startBattle, openShop, openDecoration,
   travelTape(target) {
-    // §134: magnet boss guards the earth tape — no travel until beaten.
-    if (target.planet === 'ichichome') {
-      const boss = foes.find(f => f.boss && f.planet === 'ichichome' && !f.hidden);
+    // §134/§190: planet boss guards its tape — no travel until beaten.
+    {
+      const boss = foes.find(f => f.boss && f.planet === target.planet && !f.hidden);
       if (boss) { startBattle(boss); return; }
     }
     // §133 sequence (user): hero climbs the tape fully up/off,
@@ -3715,7 +3771,7 @@ async function showDefense(turn) {
     if (phase !== 'defense') return;
     const remaining = Math.max(0, guardDeadline - now);
     const fraction = remaining / TUNING.defenseTimeMs;
-    bar.style.transform = `scaleX(${fraction})`;
+    bar.style.transform = `scaleX(${fraction})`; // §189 rollback: guard timer scaleX fill
     const seconds = Math.ceil(remaining / 1000);
     if (seconds !== lastSeconds) {
       clock.textContent = `あと ${seconds} 秒`;
@@ -4677,6 +4733,13 @@ class Game extends Phaser.Scene {
       this.load.image('piggy-bank-' + v, A + 'piggy-bank-' + v + '.png'));
     // §117: drawer cross-section band (user chose §116 variant 1).
     this.load.image('band-variant1-drawer', A + 'band-variant1-drawer.webp');
+    // §190 world2 school band + enemy parts (cut from approved art).
+    this.load.image('band-school', A + 'band-school.webp');
+    ['drawing-base','drawing-armL','drawing-armR','drawing-legL','drawing-legR',
+     'textbook-base','textbook-armL','textbook-armR','textbook-legL','textbook-legR',
+     'eraser-base','eraser-earL','eraser-earR','eraser-strap','eraser-footL','eraser-footR',
+     'teacher-base','teacher-armL','teacher-armR','teacher-legL','teacher-legR']
+      .forEach(k => this.load.image('foe-' + k, A + 'foe-' + k + '.png'));
     // §80: backdrop is the user's own supplied photo of slightly crumpled
     // white graph paper (faint pale-blue grid), toned down 18% toward white
     // so it sits behind the foreground — the §78 drawn grid read too sharp.
@@ -4984,16 +5047,16 @@ class Game extends Phaser.Scene {
   // 화려하게"): glamour via variety/density, with a sane mobile cap —
   // no single emitter burst exceeds ~48 live particles.
   makeFxEmitters() {
-    this.fxStar = this.add.particles(0, 0, 'p-star', { speed: { min: 40, max: 170 }, lifespan: { min: 300, max: 650 }, alpha: { start: 1, end: 0 }, scale: { start: 1, end: 0.4 }, emitting: false }).setDepth(44);
-    this.fxSpark = this.add.particles(0, 0, 'p-spark', { speed: { min: 12, max: 70 }, lifespan: { min: 260, max: 560 }, alpha: { start: 1, end: 0 }, scale: { start: 0.9, end: 0.3 }, emitting: false }).setDepth(44);
+    this.fxStar = this.add.particles(0, 0, 'p-star', { speed: { min: 40, max: 170 }, lifespan: { min: 300, max: 650 }, alpha: { start: 1, end: 0 }, scale: { start: 0.8, end: 0 }, emitting: false }).setDepth(44);
+    this.fxSpark = this.add.particles(0, 0, 'p-spark', { speed: { min: 12, max: 70 }, lifespan: { min: 260, max: 560 }, alpha: { start: 1, end: 0 }, scale: { start: 0.7, end: 0 }, emitting: false }).setDepth(44);
     this.fxConfetti = this.add.particles(0, 0, 'p-confetti', { speed: { min: 90, max: 300 }, angle: { min: 200, max: 340 }, gravityY: 340, lifespan: { min: 700, max: 1200 }, rotate: { min: 0, max: 360 }, emitting: false }).setDepth(44);
     // Orb trail: §49 — frequency 34→17 ms (2× denser dots)…
-    this.fxTrail = this.add.particles(0, 0, 'p-dot', { speed: 6, lifespan: { min: 220, max: 380 }, alpha: { start: 0.85, end: 0 }, scale: { start: 0.9, end: 0.2 }, frequency: 17, emitting: false }).setDepth(42);
+    this.fxTrail = this.add.particles(0, 0, 'p-dot', { speed: 6, lifespan: { min: 220, max: 380 }, alpha: { start: 0.85, end: 0 }, scale: { start: 0.65, end: 0 }, frequency: 17, emitting: false }).setDepth(42);
     // …plus a sparse sparkle mixed into the same trail.
-    this.fxTrailSpark = this.add.particles(0, 0, 'p-spark', { speed: 4, lifespan: { min: 260, max: 460 }, alpha: { start: 0.9, end: 0 }, scale: { start: 0.8, end: 0.2 }, frequency: 110, emitting: false }).setDepth(42);
+    this.fxTrailSpark = this.add.particles(0, 0, 'p-spark', { speed: 4, lifespan: { min: 260, max: 460 }, alpha: { start: 0.9, end: 0 }, scale: { start: 0.6, end: 0 }, frequency: 110, emitting: false }).setDepth(42);
     // Hit-burst dot ring (§49): narrow speed band so the dots leave
     // the impact point as an expanding ring around the star burst.
-    this.fxRing = this.add.particles(0, 0, 'p-dot', { speed: { min: 100, max: 130 }, lifespan: { min: 300, max: 420 }, alpha: { start: 1, end: 0 }, scale: { start: 1.1, end: 0.25 }, emitting: false }).setDepth(44);
+    this.fxRing = this.add.particles(0, 0, 'p-dot', { speed: { min: 100, max: 130 }, lifespan: { min: 300, max: 420 }, alpha: { start: 1, end: 0 }, scale: { start: 0.8, end: 0 }, emitting: false }).setDepth(44);
   }
 
   // ---------- character rig (parts at authored size, scale 1) ----------
@@ -5308,7 +5371,7 @@ class Game extends Phaser.Scene {
   // See PORT_REPORT §42/§43.
   // Returns { mesh, inner, segs } — inner = ring's inner radius (fill
   // size), segs = segment count (front-ring phase quantum, §42).
-  makeRing(R) {
+  makeRing(R, band = BAND) {
     const TAU = Math.PI * 2;
     const segs = Math.max(1, Math.round((TAU * R) / BAND.segPx));
     const CPS = 120;                       // angle columns per segment
@@ -5331,7 +5394,7 @@ class Game extends Phaser.Scene {
       idx.push(vi, vi + 2, vi + 1, vi + 1, vi + 2, vi + 3);
       vi += 4;
     }
-    const mesh = this.add.mesh(0, 0, BAND.tex, null, verts, uvs, idx);
+    const mesh = this.add.mesh(0, 0, band.tex, null, verts, uvs, idx); // §190 per-planet band
     // Phaser 3.60 Mesh defaults hideCCW=true and its renderer skips
     // CCW faces; in y-down space the whole ring is CCW, so without
     // this the terrain is culled entirely (probes 3–5: structurally
@@ -5365,15 +5428,16 @@ class Game extends Phaser.Scene {
     // Flat deep fill behind the ring: the planet core is NEVER visible
     // (planets are larger than the screen) — this only guarantees no
     // hole can ever show below/behind the ring.
-    const back = this.makeRing(R);
+    const band = planet.band ?? BAND; // §190
+    const back = this.makeRing(R, band);
     const g = this.add.graphics();
-    g.fillStyle(BAND.fill, 1);
+    g.fillStyle(band.fill, 1);
     g.fillCircle(0, 0, back.inner + 24);
     this.worldC.add(g);
     this.ringFill = g;
     this.ringMesh = back.mesh;
     this.worldC.add(this.ringMesh);
-    const front = this.makeRing(R);
+    const front = this.makeRing(R, band);
     this.frontRing = front.mesh;
     // Fresh random rotation PHASE offset for the FRONT ring on every
     // planet build (§25): the front pattern never aligns with the back
@@ -5578,13 +5642,22 @@ class Game extends Phaser.Scene {
     if (this.foeObjs) this.foeObjs.forEach(o => o.spr.destroy());
     this.foeObjs = new Map();
     foes.filter(f => f.planet === planet.id).forEach(foe => {
-      const [cw, chh] = foe.rig.canvas, [hx, hy] = foe.rig.hinge;
+      const [cw, chh] = foe.rig.canvas;
       const spr = this.add.container(0, 0).setDepth(2);
       const base = this.add.image(0, 0, foe.texBase).setOrigin(0.5, 1);
-      const arm = this.add.image(hx - cw / 2, hy - chh, foe.texArm).setOrigin(hx / cw, hy / chh);
-      spr.add([base, arm]);
+      // §190 multi-part rigs (world2 limbs/ears/feet/strap); world1
+      // foes keep the single texArm part. Every part pivots on its
+      // hinge; obj.arm = primary part for battle slam/windup tweens.
+      const partDefs = foe.rig.parts ?? [{ role: 'arm', tex: foe.texArm, hinge: foe.rig.hinge }];
+      const parts = partDefs.map(pd => {
+        const [hx, hy] = pd.hinge;
+        const img = this.add.image(hx - cw / 2, hy - chh, pd.tex).setOrigin(hx / cw, hy / chh);
+        return { role: pd.role, img };
+      });
+      spr.add([base, ...parts.map(p => p.img)]);
       this.worldC.add(spr);
-      this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
+      const arm = (parts.find(p => p.role === 'armR') ?? parts.find(p => p.role === 'strap') ?? parts[0]).img;
+      this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, parts, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
     });
     this.buildStickers();
   }
@@ -5968,6 +6041,20 @@ class Game extends Phaser.Scene {
             .setRotation(bm.sPx / ACTIVE_R - this.phiD);
           o.spr.setAlpha(bm.fx.alpha);
           o.spr.setScale(this.faceSign > 0 ? -1 : 1, 1);
+          // §190 battle idle: parts sway (rotation only); primary arm
+          // is left to the strike/windup tweens.
+          if (o.parts && o.parts.length > 1) {
+            o.click += dt * 0.9;
+            const t2 = o.click * Math.PI * 2;
+            for (const p of o.parts) {
+              if (p.img === o.arm) continue;
+              const r = p.role;
+              p.img.setRotation(
+                r.startsWith('leg') || r.startsWith('foot') ? Math.sin(t2 + (r.endsWith('R') ? Math.PI : 0)) * 0.10 :
+                r.startsWith('ear') ? Math.sin(t2 * 0.5 + (r.endsWith('R') ? 1.2 : 0)) * 0.07 :
+                Math.sin(t2 + (r.endsWith('L') ? Math.PI : 0)) * 0.10);
+            }
+          }
           return;
         }
         const th = foe.s / ACTIVE_R, rr = surfR() - FOE_SINK;
@@ -5979,7 +6066,22 @@ class Game extends Phaser.Scene {
         const ang = ph < 0.72 ? (ph / 0.72) * CR * 0.4
           : ph < 0.8 ? CR * 0.4 + ((ph - 0.72) / 0.08) * CR * 0.6
           : (1 - (ph - 0.8) / 0.2) * CR;
-        o.arm.setRotation(ang);
+        if (o.parts && o.parts.length > 1) {
+          // §190 parts animation: rotation only, NO squash. Legs/feet
+          // swing opposite while moving; arms sway; ears/strap wiggle.
+          const t2 = o.click * Math.PI * 2, mv = foe.moving ? 1 : 0.35;
+          for (const p of o.parts) {
+            const r = p.role;
+            p.img.setRotation(
+              r === 'legL' || r === 'footL' ? Math.sin(t2) * 0.28 * mv :
+              r === 'legR' || r === 'footR' ? Math.sin(t2 + Math.PI) * 0.28 * mv :
+              r === 'armL' ? Math.sin(t2 + Math.PI) * 0.16 * mv - 0.04 :
+              r === 'armR' ? Math.sin(t2) * 0.16 * mv + ang * 0.5 :
+              r === 'earL' ? Math.sin(t2 * 0.5) * 0.07 :
+              r === 'earR' ? Math.sin(t2 * 0.5 + 1.2) * 0.07 :
+              r === 'strap' ? Math.sin(t2) * 0.10 * mv + ang * 0.4 : 0);
+          }
+        } else o.arm.setRotation(ang);
         if (foe.foeType === 'stapler' && o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
           // §49 ADD: click sparks burst from the MOUTH (front jaw),
           // not the rear hinge — anchor at the slam-closed jaw point.
@@ -6098,7 +6200,8 @@ class Game extends Phaser.Scene {
     this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
   }
   // §109 piggy shake: wiggle around the planted base (origin is
-  // bottom-centre) with a little squash; gold coin sparkles burst
+  // bottom-centre) with a squash (§189 rollback);
+  // gold coin sparkles burst
   // from the slot only when coins actually fell out. The sprite is
   // restored to its exact placed transform afterwards.
   w_shakePiggy(target, hasGold) {
@@ -6111,8 +6214,8 @@ class Game extends Phaser.Scene {
       .setRotation(obj.baseRotation).setScale(1);
     this.tweens.add({ targets: spr, rotation: obj.baseRotation - 0.09,
       duration: 70, yoyo: true, repeat: 5, ease: 'Sine.easeInOut', onComplete: restore });
-    this.tweens.add({ targets: spr, scaleX: 1.04, scaleY: 0.96,
-      duration: 70, yoyo: true, repeat: 5, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: spr, scaleX: 1.12, scaleY: 0.88,
+      duration: 105, yoyo: true, repeat: 3, ease: 'Sine.easeInOut', onComplete: restore });
     if (hasGold) {
       const p = this.polar(target.s, surfR() + 84);
       if (this.fxSpark) { this.fxSpark.setParticleTint(0xffd34d); this.fxSpark.explode(14, p.x, p.y); }
@@ -6219,14 +6322,18 @@ class Game extends Phaser.Scene {
     return true;
   }
   // §119: brief visual feedback for the layer toggle — the decor
-  // flashes and pops scale once (front = full pop, back = dip).
+  // flashes and scale-pops once (§189 rollback).
   w_stickerLayerFeedback(index) {
     const o = this.stickerObjs.find(ob => ob.index === index);
     if (!o) return;
     const front = state.housing.stickers[index]?.layer === 'front';
+    const baseRot = o.spr.rotation;
     o.spr.setAlpha(0.35);
     this.tweens.add({ targets: o.spr, alpha: 1, duration: 260, ease: 'Quad.easeOut' });
-    this.tweens.add({ targets: o.spr, scaleX: front ? 1.18 : 0.86, scaleY: front ? 1.18 : 0.86,
+    this.tweens.add({ targets: o.spr, rotation: baseRot + (front ? 0.07 : -0.07),
+      duration: 130, yoyo: true, ease: 'Quad.easeOut',
+      onComplete: () => o.spr.setRotation(baseRot) });
+    this.tweens.add({ targets: o.spr, scaleX: 1.18, scaleY: 1.18,
       duration: 130, yoyo: true, ease: 'Quad.easeOut',
       onComplete: () => o.spr.setScale(1) });
   }
@@ -6706,7 +6813,7 @@ class Game extends Phaser.Scene {
       moveToX: f.x, moveToY: f.y,
       lifespan: { min: 400, max: 580 },
       alpha: { start: 1, end: 0 },
-      scale: { start: 1.6, end: 0.45 },
+      scale: { start: 1.1, end: 0 },
       frequency: 34, quantity: 1,
     }).setDepth(24);
     this.fxCharge.setParticleTint(tint);
@@ -6774,16 +6881,16 @@ class Game extends Phaser.Scene {
     this.clearFoeGuard();
     const f = this.foePoint();
     const shield = this.add.image(f.x, f.y, 'fx-barrier')
-      .setDepth(43).setAlpha(0).setScale(0.65);
+      .setDepth(43).setAlpha(0).setScale(0.55); // §189 rollback: barrier scale pop-in
     this.foeGuardShield = shield;   // probe/verify handle
     this.guardRingFx(f.x, f.y);
-    await this.tw({ targets: shield, alpha: 0.95, scale: 0.9, duration: 180, ease: 'Back.easeOut' });
+    await this.tw({ targets: shield, alpha: 0.95, scaleX: 0.9, scaleY: 0.9, duration: 180, ease: 'Back.easeOut' });
   }
   clearFoeGuard(fade = false) {
     const shield = this.foeGuardShield;
     if (!shield) return;
     this.foeGuardShield = null;
-    if (fade) this.tw({ targets: shield, alpha: 0, scale: 0.97, duration: 340, ease: 'Sine.easeIn' })
+    if (fade) this.tw({ targets: shield, alpha: 0, scaleX: 1.05, scaleY: 1.05, duration: 340, ease: 'Sine.easeIn' })
       .then(() => shield.destroy());
     else shield.destroy();
   }
@@ -6809,9 +6916,9 @@ class Game extends Phaser.Scene {
     const center = { x: hero.x, y: hero.y - 82 };
     const radius = 96;   // ring edge (216 sprite, band inside ~108)
     const shield = this.add.image(center.x, center.y, 'fx-barrier')
-      .setDepth(43).setAlpha(0).setScale(0.72);
+      .setDepth(43).setAlpha(0).setScale(0.6); // §189 rollback: barrier scale pop-in
     this.guardShield = shield;   // probe/verify handle
-    await this.tw({ targets: shield, alpha: 0.95, scale: 1, duration: 180, ease: 'Back.easeOut' });
+    await this.tw({ targets: shield, alpha: 0.95, scaleX: 1, scaleY: 1, duration: 180, ease: 'Back.easeOut' });
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
     const fp = this.foePoint();
@@ -6836,7 +6943,7 @@ class Game extends Phaser.Scene {
     this.bFloat(hp0.x, hp0.y - 20, '0', '#b7f9eb');
     onBlock();
     await Promise.all([caption,
-      this.tw({ targets: shield, alpha: 0, scale: 1.07, duration: 340, ease: 'Sine.easeIn' })]);
+      this.tw({ targets: shield, alpha: 0, scaleX: 1.18, scaleY: 1.18, duration: 340, ease: 'Sine.easeIn' })]);
     await wait(150);   // §163: let the 「0」 floater finish before the turn passes back
     shield.destroy();
     if (this.guardShield === shield) this.guardShield = null;
@@ -6900,7 +7007,7 @@ class Game extends Phaser.Scene {
       moveToX: hp.x, moveToY: hp.y,
       lifespan: { min: 420, max: 620 },
       alpha: { start: 1, end: 0 },
-      scale: { start: 1.5, end: 0.4 },
+      scale: { start: 1.05, end: 0 },
       frequency: 30, quantity: 1,
     }).setDepth(24);
     this.fxCast.setParticleTint(tint);
@@ -6951,6 +7058,7 @@ class Game extends Phaser.Scene {
       this.tweens.killTweensOf(o);
       o.setAlpha(o.getData('finalAlpha') ?? 1);
       o.setScale(o.getData('popScale') ?? 1);
+      if (o.getData('finalY') != null) o.setY(o.getData('finalY'));
     }
     if (this.resultKind === 'win' && this.battleMode?.fx) {
       this.tweens.killTweensOf(this.battleMode.fx);
@@ -6958,8 +7066,9 @@ class Game extends Phaser.Scene {
       this.battleMode.fx.dy = 8;
     }
     if (this.resultKind === 'lose') {
+      // §189 rollback: slump squash + sink restored.
       if (this.char) { this.tweens.killTweensOf(this.char); this.char.setScale(1, 0.9); }
-      if (this.charFx) { this.tweens.killTweensOf(this.charFx); this.charFx.dy = 8; }
+      if (this.charFx) { this.tweens.killTweensOf(this.charFx); this.charFx.dy = 10; }
     }
     return Promise.resolve();
   }
@@ -6997,15 +7106,18 @@ class Game extends Phaser.Scene {
   // §96: drawn WIN!/LOSE... lettering with a very subtle soft
   // shadow copy behind it so the pale crayon separates from the
   // paper background (no panel, no starburst — doodle look kept).
-  resultLettering(cx, y, key, width, fromScale = 0.3) {
+  resultLettering(cx, y, key, width) {
+    // §189 rollback: lettering scale-pops in.
     const scale = width / 920;
-    const shadow = this.resultObj(this.add.image(cx + 3, y + 7, key)
-      .setDepth(46).setTint(0x5a4632).setScale(scale * fromScale).setAlpha(0));
+    const shadow = this.resultObj(this.add.image(cx + 3, y + 17, key)
+      .setDepth(46).setTint(0x5a4632).setScale(scale * 0.6).setAlpha(0));
     shadow.setData('popScale', scale);
+    shadow.setData('finalY', y + 7);
     shadow.setData('finalAlpha', 0.16);
-    const title = this.resultObj(this.add.image(cx, y, key)
-      .setDepth(47).setScale(scale * fromScale).setAlpha(0));
+    const title = this.resultObj(this.add.image(cx, y + 10, key)
+      .setDepth(47).setScale(scale * 0.6).setAlpha(0));
     title.setData('popScale', scale);
+    title.setData('finalY', y);
     this.resultFx.shadow = shadow;
     this.resultFx.title = title;
     return { shadow, title };
@@ -7013,10 +7125,11 @@ class Game extends Phaser.Scene {
   resultPop(obj, ms = 300) {
     if (this.resultSkip) {
       obj.setScale(obj.getData('popScale') ?? 1).setAlpha(obj.getData('finalAlpha') ?? 1);
+      if (obj.getData('finalY') != null) obj.setY(obj.getData('finalY'));
       return Promise.resolve();
     }
     return Promise.race([
-      this.tw({ targets: obj, scale: obj.getData('popScale') ?? 1, alpha: obj.getData('finalAlpha') ?? 1, duration: ms, ease: 'Back.easeOut' }),
+      this.tw({ targets: obj, y: obj.getData('finalY') ?? obj.y, alpha: obj.getData('finalAlpha') ?? 1, scaleX: obj.getData('popScale') ?? 1, scaleY: obj.getData('popScale') ?? 1, duration: ms, ease: 'Back.easeOut' }),
       this.resultWait(ms + 60),
     ]);
   }
@@ -7056,10 +7169,10 @@ class Game extends Phaser.Scene {
         duration: 700 + Math.random() * 600, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
         onUpdate: () => { piece.x = piece.getData('baseX') + sway.v * swayAmp; },
       }));
-      // Paper flip + slow spin.
+      // §189 rollback: scaleX paper-flip restored.
       this.resultTweens.push(this.tweens.add({
-        targets: piece, scaleX: -baseScale,
-        duration: 420 + Math.random() * 380, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        targets: piece, scaleX: baseScale * 0.15,
+        duration: 480 + Math.random() * 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
       }));
       this.resultTweens.push(this.tweens.add({
         targets: piece, angle: piece.angle + 360,
@@ -7152,11 +7265,12 @@ class Game extends Phaser.Scene {
     overlay.setData('finalAlpha', 0.48);
     // Drawn LOSE... lettering (§96), no confetti on a loss.
     const bw = Math.min(540, cam.width * 0.96);
-    const { shadow, title } = this.resultLettering(cx, 285, 'fx-lose', bw, 0.85);
+    const { shadow, title } = this.resultLettering(cx, 285, 'fx-lose', bw);
     this.resultFx.overlay = overlay;
-    // Hero slumps: whole-rig squash + sink (restored in cleanup).
-    this.tw({ targets: this.char, scaleY: 0.9, duration: 420, ease: 'Sine.easeOut' });
-    this.tw({ targets: this.charFx, dy: 8, duration: 420, ease: 'Sine.easeOut' });
+    // Hero slumps via the sulk PART pose in rigUpdate (body down +
+    // tilt, hands droop) + whole-rig squash/sink (§189 rollback).
+    if (this.char) this.tw({ targets: this.char, scaleY: 0.9, duration: 460, ease: 'Sine.easeOut' });
+    if (this.charFx) this.tw({ targets: this.charFx, dy: 10, duration: 460, ease: 'Sine.easeOut' });
     await Promise.race([
       Promise.all([
         this.tw({ targets: overlay, alpha: 0.48, duration: 460, ease: 'Sine.easeOut' }),

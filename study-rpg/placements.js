@@ -106,35 +106,34 @@ const PLACEMENTS = {
     front: [],
   },
   'north-bank': {
+    // §190 WORLD 2 school, 6 tiles (R=1222, 1°≈21.3u). Tape/arrival
+    // 95°, teacher boss 102° guards the tape. Shops common (same
+    // cluster as world1), clinic, vending, ONE piggy bank.
+    // Foes 9 (3 each: drawing 소 / textbook 중 / eraser 중) in gaps.
     back: [
-      // §113 lap-tour fix: memo-tree was 19.1°, canopy covering
-      // the tape/arrival point (16.9°). Moved to the empty far
-      // stretch (foe patrol ends 218°, signpost 260°).
-      { type: 'memo-tree',  deg: 237 },
-      // Recovery clinic (§46): s≈640 — a short walk RIGHT of the
-      // tape/arrival point (s=240), clear of the tape's trigger
-      // range and of the decor at 19.1° (s≈272).
-      { type: 'clinic', deg: 45 },
-      // Signpost (§107): between the tape (16.9°) and the clinic.
-      { type: 'signpost', deg: 30 },
-      // Piggy bank (§109): past the clinic, before the signpost.
-      { type: 'piggy-bank', deg: 88, variant: 'ribbon' },
-      // Signpost (§107): empty stretch past the clinic.
-      { type: 'signpost', deg: 110 },
-      { type: 'pencil-pot',  deg: 149.0 },
-      // Field foe (§48): stapler (소가), patrols 202–218°.
-      { type: 'foe', foe: 'stapler', deg: 210, range: 8 },
-      // Signpost (§107): far side, past the foe patrol.
-      { type: 'signpost', deg: 260 },
-      // §160 (user 2026-12-13): one piggy bank per planet —
-      // yellow bank at 315° removed, ribbon at 88° kept.
+      { type: 'clinic', deg: 70 },
+      { type: 'signpost', deg: 83 },
+      { type: 'foe', foe: 'teacher', deg: 102, range: 0 },
+      { type: 'piggy-bank', deg: 132, variant: 'blue' },
+      { type: 'vending-machine', deg: 150 },
+      { type: 'weapon-a',    deg: 168 },
+      { type: 'weapon-b',    deg: 186 },
+      { type: 'signpost', deg: 199 },
+      { type: 'skill-fire',  deg: 204 },
+      { type: 'skill-water', deg: 222 },
+      { type: 'skill-grass', deg: 240 },
+      { type: 'sticker-shop', deg: 258 },
+      { type: 'signpost', deg: 327 },
+      { type: 'foe', foe: 'drawing',  deg: 15, range: 2 },
+      { type: 'foe', foe: 'textbook', deg: 35, range: 2 },
+      { type: 'foe', foe: 'eraser',   deg: 55, range: 2 },
+      { type: 'foe', foe: 'drawing',  deg: 118, range: 2 },
+      { type: 'foe', foe: 'textbook', deg: 140, range: 2 },
+      { type: 'foe', foe: 'eraser',   deg: 285, range: 2 },
+      { type: 'foe', foe: 'drawing',  deg: 305, range: 2 },
+      { type: 'foe', foe: 'textbook', deg: 340, range: 2 },
+      { type: 'foe', foe: 'eraser',   deg: 355, range: 2 },
     ],
-    front: [
-      { type: 'pencil-lamp', deg: 70.7 },
-      // §113 lap-tour fix: rock was 210.1° — dead centre of the
-      // foe patrol (202–218°), occluding the stapler. Moved to
-      // the signpost→pot gap.
-      { type: 'button-rock', deg: 132 },
-    ],
+    front: [],
   },
 };
