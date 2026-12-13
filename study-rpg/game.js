@@ -3257,8 +3257,11 @@ function ensureWorldLoop() {
     syncSaveCoords();
     const t = currentTarget();
     if (t !== lastTargetShown) { lastTargetShown = t; ui.updateWorld(t); }
-    if (t && t !== lastBubbleTarget) { lastBubbleTarget = t; bridge.sound('bubble'); } // §176
-    if (!t) lastBubbleTarget = null;
+    // §182: key by target id — signpost/shop/clinic targets are fresh
+    // objects every frame, so identity comparison replayed the pop.
+    const bubbleKey = t ? (t.id ?? `${t.kind}-${t.planet}-${Math.round(t.s ?? 0)}`) : null;
+    if (bubbleKey && bubbleKey !== lastBubbleTarget) { lastBubbleTarget = bubbleKey; bridge.sound('bubble'); }
+    if (!bubbleKey) lastBubbleTarget = null;
     worldLoopId = requestAnimationFrame(loop);
   };
   worldLoopId = requestAnimationFrame(loop);
