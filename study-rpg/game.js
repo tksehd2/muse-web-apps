@@ -118,7 +118,7 @@ const JAPANESE = [
 ];
 
 const pickInt = (rng, min, max) => min + Math.floor(rng() * (max - min + 1));
-const maxHp = level => 32 + (level - 1) * 8;
+const maxHp = level => 20 + (level - 1) * 8; // §161 (user): Lv1 HP 20, +8/level
 const playerMaxHp = player => equipmentValue(maxHp(player.level), gearEffects(player, 'hp'));
 
 function shuffle(items, rng) {
@@ -3262,6 +3262,15 @@ function chooseSkill(id) {
 // runs longer. Animations themselves are not slowed.
 const BATTLE_MSG_MS = 900;
 const ENEMY_MSG_MS = 1500;
+// §163 (user order): turns are STRICTLY sequential — the player's
+// action fully resolves (motion + damage/heal number + HP bar)
+// and a beat passes BEFORE the enemy message/action starts, and
+// vice versa. Before this, the enemy heal fired the instant the
+// player's damage floater spawned, so the +20 covered the damage
+// number and the hit looked like it did nothing. The arena holds
+// each floater readable (a_strike/a_recoverFoe) and this beat
+// separates the two turns.
+const TURN_BEAT_MS = 350;
 function lockedBattle(label, message) {
   setPhase('resolving');
   ui.message(label, message);
@@ -3320,6 +3329,9 @@ async function submitAttack(index) {
     }
   }
   persist();
+  // §163: player turn fully resolved above (number + HP bar) —
+  // beat, THEN the enemy turn starts. Never simultaneous.
+  await wait(TURN_BEAT_MS);
 
   const incoming = prepareEnemyTurn(battle);
   lockedBattle('相手のターン', incoming.message);
@@ -5583,8 +5595,10 @@ class Game extends Phaser.Scene {
       this.foeObjs.forEach(o => {
         const foe = o.foe;
         const inBattle = this.battleMode && this.battleMode.obj === o;
-        o.spr.setVisible(!foe.hidden || inBattle);
-        if (foe.hidden && !inBattle) return;
+        // §162 (user): during battle only the battle foe is visible —
+        // all other enemies hidden, restored when battleMode clears.
+        o.spr.setVisible((!foe.hidden || inBattle) && (!this.battleMode || inBattle));
+        if ((foe.hidden || this.battleMode) && !inBattle) return;
         if (inBattle) {
           const bm = this.battleMode;
           // §48 addendum: SAME placement path as the field — tangent
@@ -6258,6 +6272,11 @@ class Game extends Phaser.Scene {
     this.bFloat(toPt.x, toPt.y - 20, instant ? 'いちげき！' : `−${amount}`,
       critical ? '#ffde91' : weak ? (ELEMENTS[SUBJECTS[subject]?.element]?.accent ?? '#a8fff4') : gearBonus ? '#bcf4db' : fromEnemy ? '#ffc1a3' : '#fff0a0',
       floatScale);
+    // §163: hold until the damage number has been readable
+    // (floater: 340ms solid + 490ms fade) — the strike does not
+    // resolve, and the other side does not act, while the number
+    // is still up.
+    await wait(600);
     bm.acting = false;
   }
   a_showEnemyHp(hp) {
@@ -6320,7 +6339,9 @@ class Game extends Phaser.Scene {
     const f = this.foePoint();
     this.burstAt(f.x, f.y, 'japanese', 24);
     this.bFloat(f.x, f.y - 24, `＋${amount}`, '#d8ffb2');
-    await wait(220);
+    // §163: same floater hold as a_strike — the heal number is
+    // read before HP is restored and the turn passes back.
+    await wait(650);
   }
   // §100 (user order): guard-chance windup — the foe visibly winds
   // up WITH the enemy action message (arm opens, body pulls back
@@ -6410,6 +6431,7 @@ class Game extends Phaser.Scene {
     onBlock();
     await Promise.all([caption,
       this.tw({ targets: shield, alpha: 0, scale: 1.07, duration: 340, ease: 'Sine.easeIn' })]);
+    await wait(150);   // §163: let the 「0」 floater finish before the turn passes back
     shield.destroy();
     if (this.guardShield === shield) this.guardShield = null;
     this.battleMode.acting = false;
