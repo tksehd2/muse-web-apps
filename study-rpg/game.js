@@ -486,7 +486,7 @@ function rolledCritical(player, rng) {
 function damageFor(skill, foe, rng = Math.random, player) {
   const weak = isWeakHit(skill, foe);
   const critical = rolledCritical(player, rng);
-  const multiplier = weak && critical ? 3 : weak || critical ? 1.5 : 1;
+  const multiplier = (weak ? 2 : 1) * (critical ? 2 : 1); // §170 (user): weak x2, crit x2, both x4
   const base = skill.value * multiplier;
   const element = SUBJECTS[skill.subject].element;
   const damage = equipmentValue(base, gearEffects(player, 'attack', element));
@@ -497,7 +497,7 @@ function damageFor(skill, foe, rng = Math.random, player) {
 
 function healingFor(skill, player, rng = Math.random) {
   const critical = rolledCritical(player, rng);
-  const base = skill.value * (critical ? 1.5 : 1);
+  const base = skill.value * (critical ? 2 : 1); // §170 (user): crit x2
   const missing = Math.max(0, playerMaxHp(player) - player.hp);
   const amount = Math.min(equipmentValue(base, gearEffects(player, 'heal')), missing);
   return { critical, amount, gearBonus: amount - Math.min(Math.round(base), missing) };
@@ -1995,7 +1995,7 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
   // text — a weak-effective skill in the battle select gets a
   // sparkling star badge (assets/icon-weak.png, model-drawn) and an
   // element-coloured glowing border (CSS .weak-skill, --accent is
-  // already the element colour). The ×1.5 text hint stays removed.
+  // already the element colour). The ×2 text hint stays removed.
   return `<button type="button" class="skill${weak ? ' weak-skill' : ''}" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
     <small>${icon('element', elementId, element.label)}${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}${weak ? '<span class="weak-badge" aria-hidden="true"><img src="assets/icon-weak.png" alt="" draggable="false"></span>' : ''}
@@ -2008,7 +2008,7 @@ const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いり�
 // REAL effective power against the current foe — computed through
 // the existing damage/heal path with the crit roll EXCLUDED (an rng
 // that never procs: the crit and instant-defeat rolls both come out
-// false), so weakness x1.5, gear bonuses and the foe's braced
+// false), so weakness x2, gear bonuses and the foe's braced
 // charge are already inside the number and it equals the actual
 // non-crit hit. (Heal goes through healingFor likewise, so its
 // number is the amount that would really be healed, missing-HP cap
