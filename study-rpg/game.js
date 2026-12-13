@@ -1069,6 +1069,12 @@ const TAPES = Object.freeze([
     toPlanet: 'north-bank', toS: 2026 }, // §190 school tape 95° on R=1222
   { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: 2026, // §190
     toPlanet: 'ichichome', toS: 1351 }, // §159
+  // §191 (user): sky-blue tape school -> village (planet 3), guarded
+  // by the teacher boss; return tape on village is unguarded.
+  { id: 'tape-village', kind: 'tape', planet: 'north-bank', s: 5865, // 275° on R=1222
+    toPlanet: 'village', toS: 2026, tex: 'tape-sky2', guard: true },
+  { id: 'tape-school', kind: 'tape', planet: 'village', s: 2026, // 95°
+    toPlanet: 'north-bank', toS: 5865, tex: 'tape-sky2' },
 ]);
 
 const PLANET_ICHICHOME = {
@@ -1139,7 +1145,16 @@ const PLANET_NORTH_BANK = {
   residents: [],
 };
 
-const PLANETS = Object.freeze([PLANET_ICHICHOME, PLANET_NORTH_BANK]);
+// §191 planet 3 stub: village, 6 tiles (R=1222), reachable via the
+// sky-blue tape; content = common shops/clinic/vending/piggy +
+// school foes for now (village art/enemies not yet designed).
+const PLANET_VILLAGE = {
+  id: 'village', name: 'まち', disc: 'disc-mint', nextDisc: 'next-earth', R: 1222,
+  band: { tex: 'band-variant1-drawer', fill: 0x6e5036 },
+  left: 9, tiles: 17, saveY: -20, minS: 24, maxS: 1056,
+  houses: [], props: [], spots: [], signs: [], residents: [],
+};
+const PLANETS = Object.freeze([PLANET_ICHICHOME, PLANET_NORTH_BANK, PLANET_VILLAGE]);
 
 
 // =====================================================================
@@ -1203,7 +1218,7 @@ function bootResidents(save) {
     hidden: item.kind === 'foe' && (save.defeated[item.id] ?? 0) > save.steps,
   }));
   if (save.map === 'street') {
-    const pp = save.y < -5 ? 'north-bank' : 'ichichome';
+    const pp = save.y <= -15 ? 'village' : save.y < -5 ? 'north-bank' : 'ichichome';
     const ps = arcFromTiles(PLANET_BY_ID[pp], save.x);
     for (const npc of list) {
       if (!npc.patrolS && npc.planet === pp && wrapDist(npc.s, ps) < TILEPX * 0.6) {
@@ -1273,10 +1288,10 @@ const FOE_TYPES = Object.freeze({
     level: 3, hp: 45, power: 6, gold: 14, exp: 14, interval: 1100,
     sizeClass: '소', texBase: 'foe-drawing-base',
     rig: Object.freeze({ canvas: [119, 120], clickRad: 0.35, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-drawing-armL', hinge: [21.4, 62.4] },
-      { role: 'armR', tex: 'foe-drawing-armR', hinge: [100, 57.6] },
-      { role: 'legL', tex: 'foe-drawing-legL', hinge: [53.6, 102] },
-      { role: 'legR', tex: 'foe-drawing-legR', hinge: [65.5, 102] },
+      { role: 'armL', tex: 'foe-drawing-armL', hinge: [11.3, 62.4] },
+      { role: 'armR', tex: 'foe-drawing-armR', hinge: [105.3, 57.6] },
+      { role: 'legL', tex: 'foe-drawing-legL', hinge: [53.6, 100.8] },
+      { role: 'legR', tex: 'foe-drawing-legR', hinge: [66, 100.8] },
     ]) }),
   },
   textbook: {
@@ -1285,10 +1300,10 @@ const FOE_TYPES = Object.freeze({
     level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
     sizeClass: '중', texBase: 'foe-textbook-base',
     rig: Object.freeze({ canvas: [233, 150], clickRad: 0.35, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-textbook-armL', hinge: [37.3, 79.5] },
-      { role: 'armR', tex: 'foe-textbook-armR', hinge: [209.7, 78] },
-      { role: 'legL', tex: 'foe-textbook-legL', hinge: [109.5, 121.5] },
-      { role: 'legR', tex: 'foe-textbook-legR', hinge: [132.8, 121.5] },
+      { role: 'armL', tex: 'foe-textbook-armL', hinge: [29.1, 75] },
+      { role: 'armR', tex: 'foe-textbook-armR', hinge: [215.5, 79.5] },
+      { role: 'legL', tex: 'foe-textbook-legL', hinge: [110.7, 122.2] },
+      { role: 'legR', tex: 'foe-textbook-legR', hinge: [131.6, 122.2] },
     ]) }),
   },
   eraser: {
@@ -1296,12 +1311,12 @@ const FOE_TYPES = Object.freeze({
     battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 2,
     level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
     sizeClass: '중', texBase: 'foe-eraser-base',
-    rig: Object.freeze({ canvas: [89, 150], clickRad: 0.18, parts: Object.freeze([
-      { role: 'earL', tex: 'foe-eraser-earL', hinge: [18.7, 13.5] },
-      { role: 'earR', tex: 'foe-eraser-earR', hinge: [57, 13.5] },
-      { role: 'strap', tex: 'foe-eraser-strap', hinge: [75.6, 69] },
-      { role: 'footL', tex: 'foe-eraser-footL', hinge: [19.6, 133.5] },
-      { role: 'footR', tex: 'foe-eraser-footR', hinge: [65, 133.5] },
+    rig: Object.freeze({ canvas: [91, 150], clickRad: 0.18, parts: Object.freeze([
+      { role: 'earL', tex: 'foe-eraser-earL', hinge: [19.1, 14.2] },
+      { role: 'earR', tex: 'foe-eraser-earR', hinge: [58.2, 14.2] },
+      { role: 'strap', tex: 'foe-eraser-strap', hinge: [79.6, 71.2] },
+      { role: 'footL', tex: 'foe-eraser-footL', hinge: [18.2, 132.8] },
+      { role: 'footR', tex: 'foe-eraser-footR', hinge: [64.6, 132.8] },
     ]) }),
   },
   teacher: {
@@ -1311,10 +1326,10 @@ const FOE_TYPES = Object.freeze({
     sizeClass: '대', boss: true, guardOffset: 45,
     texBase: 'foe-teacher-base',
     rig: Object.freeze({ canvas: [180, 225], clickRad: 0.4, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-teacher-armL', hinge: [41.4, 96.8] },
-      { role: 'armR', tex: 'foe-teacher-armR', hinge: [149.4, 94.5] },
-      { role: 'legL', tex: 'foe-teacher-legL', hinge: [72, 168.8] },
-      { role: 'legR', tex: 'foe-teacher-legR', hinge: [115.2, 168.8] },
+      { role: 'armL', tex: 'foe-teacher-armL', hinge: [45, 94.5] },
+      { role: 'armR', tex: 'foe-teacher-armR', hinge: [151.2, 90] },
+      { role: 'legL', tex: 'foe-teacher-legL', hinge: [72, 172.1] },
+      { role: 'legR', tex: 'foe-teacher-legR', hinge: [115.2, 172.1] },
     ]) }),
   },
 });
@@ -1438,7 +1453,7 @@ function pickFieldTarget(cands, pos, facing) {
 // ---------------------------------------------------------------------
 function initRuntimePosition() {
   if (state.map === 'street') {
-    state.planet = state.y < -5 ? 'north-bank' : 'ichichome';
+    state.planet = state.y <= -15 ? 'village' : state.y < -5 ? 'north-bank' : 'ichichome';
     state.s = wrapS(arcFromTiles(PLANET_BY_ID[state.planet], state.x));
     state.roomS = 0;
   } else {
@@ -2823,7 +2838,7 @@ function makePanels() {
 // =====================================================================
 const Audio175 = (() => {
   const BGM_FILES = { title: 'bgm-title', ichichome: 'bgm-world1',
-    'north-bank': 'bgm-north', battle: 'bgm-battle', boss: 'bgm-boss' };
+    'north-bank': 'bgm-north', village: 'bgm-north', battle: 'bgm-battle', boss: 'bgm-boss' };
   const SFX_NAMES = ['coin','correct','wrong','hit','hit-big','hurt','heal',
     'guard','guard-tick','charge','battle-start','win','levelup','lose',
     'travel','gacha','page','start','click','panel-open','panel-close',
@@ -3197,7 +3212,7 @@ function currentTarget() {
     // §190: same guard on every planet (teacher guards school tape).
     const boss = foes.find(f => f.boss && f.planet === state.planet && !f.hidden) ?? null;
     if (boss) {
-      const tape = TAPES.find(t => t.planet === state.planet);
+      const tape = TAPES.find(t => t.planet === state.planet && t.guard);
       const range = TARGET_RANGE.tape * TILEPX;
       if (wrapDist(state.s, boss.s) <= range ||
           (tape && wrapDist(state.s, tape.s) <= range)) return boss;
@@ -3207,7 +3222,7 @@ function currentTarget() {
       ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
       ...foes.filter(f => f.planet === state.planet && !f.hidden),
       ...(PLANET_BY_ID[state.planet]?.spots ?? []),
-      ...TAPES.filter(t => t.planet === state.planet && !boss),
+      ...TAPES.filter(t => t.planet === state.planet && !(boss && t.guard)),
       ...clinicTargets(state.planet),
       ...shopTargets(state.planet),
       ...signpostTargets(state.planet),
@@ -3226,7 +3241,7 @@ const fieldContext = {
   travelTape(target) {
     // §134/§190: planet boss guards its tape — no travel until beaten.
     {
-      const boss = foes.find(f => f.boss && f.planet === target.planet && !f.hidden);
+      const boss = target.guard && foes.find(f => f.boss && f.planet === target.planet && !f.hidden);
       if (boss) { startBattle(boss); return; }
     }
     // §133 sequence (user): hero climbs the tape fully up/off,
@@ -4793,6 +4808,7 @@ class Game extends Phaser.Scene {
     // §126: ONE tape connects both planets — same pink at both
     // ends; color never changes on arrival.
     this.load.image('tape-pink2', A + 'tape-pink2.png');
+    this.load.image('tape-sky2', A + 'tape-sky2.png'); // §191 sky-blue tape to planet 3
   }
 
   create() {
@@ -5545,7 +5561,7 @@ class Game extends Phaser.Scene {
         const a = r * nCols + c, b = a + 1, d2 = a + nCols, e = d2 + 1;
         tIdx.push(a, d2, b, b, d2, e);
       }
-      const tail = this.add.mesh(0, 0, 'tape-pink2', null, tVerts, tUvs, tIdx);
+      const tail = this.add.mesh(0, 0, t.tex ?? 'tape-pink2', null, tVerts, tUvs, tIdx);
       tail.hideCCW = false;
       this.setMeshCam(tail);
       this.tapeMeshes.push(tail);
@@ -5564,7 +5580,7 @@ class Game extends Phaser.Scene {
           bx: cx - T.x * HALF, by: cy - T.y * HALF, u,
         });
       }
-      const rise = stripMesh('tape-pink2', riseSt);
+      const rise = stripMesh(t.tex ?? 'tape-pink2', riseSt);
       this.worldC.add(rise);
       this.streetObjs.push({ spr: rise, s: t.s, kind: 'tape', target: t });
     });
@@ -5654,7 +5670,12 @@ class Game extends Phaser.Scene {
         const img = this.add.image(hx - cw / 2, hy - chh, pd.tex).setOrigin(hx / cw, hy / chh);
         return { role: pd.role, img };
       });
-      spr.add([base, ...parts.map(p => p.img)]);
+      // §193 world2 multi-part limbs render BEHIND base: root
+      // extensions run 18px into the body (hidden), so a rotating
+      // limb emerges from behind the outline and can never detach.
+      // World1 single arm stays in front (stapler jaw over base).
+      spr.add(foe.rig.parts ? [...parts.map(p => p.img), base]
+                            : [base, ...parts.map(p => p.img)]);
       this.worldC.add(spr);
       const arm = (parts.find(p => p.role === 'armR') ?? parts.find(p => p.role === 'strap') ?? parts[0]).img;
       this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, parts, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
