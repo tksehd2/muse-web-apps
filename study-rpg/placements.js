@@ -82,7 +82,8 @@ const PLACEMENTS = {
       { type: 'foe', foe: 'stapler', deg: 118, range: 2 },
       { type: 'signpost', deg: 83 },
       { type: 'foe', foe: 'magnet', deg: 95, range: 0 },
-      { type: 'piggy-bank', deg: 302, variant: 'blue' },
+      // §160 (user 2026-12-13): one piggy bank per planet —
+      // blue bank at 302° removed, pink at 132° kept.
       { type: 'foe', foe: 'scotch', deg: 177, range: 2 },
       { type: 'vending-machine', deg: 150 },
       { type: 'signpost', deg: 199 },
@@ -125,8 +126,8 @@ const PLACEMENTS = {
       { type: 'foe', foe: 'stapler', deg: 210, range: 8 },
       // Signpost (§107): far side, past the foe patrol.
       { type: 'signpost', deg: 260 },
-      // Piggy bank (§109): far-side stretch before the wrap decor.
-      { type: 'piggy-bank', deg: 315, variant: 'yellow' },
+      // §160 (user 2026-12-13): one piggy bank per planet —
+      // yellow bank at 315° removed, ribbon at 88° kept.
     ],
     front: [
       { type: 'pencil-lamp', deg: 70.7 },
