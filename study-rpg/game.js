@@ -1103,11 +1103,12 @@ function bootResidents(save) {
 // 240×116 after the user played it and said "너무 커") for the
 // 딸깍 click/slam.
 // ---------------------------------------------------------------------
+// §165 (user): enemy gold reverted to pre-×10 (7/9/12/40); shop prices stay ×10 (§155).
 const FOE_TYPES = Object.freeze({
   stapler: {
     kind: 'foe', name: 'ホチくん', element: 'grass', subject: 'japanese',
     battlePlan: { cycle: ['leaf-strike', 'charge', 'guard', 'leaf-renew'] }, skillGrade: 1,
-    level: 1, hp: 30, power: 4, gold: 70, exp: 6, interval: 1100,
+    level: 1, hp: 30, power: 4, gold: 7, exp: 6, interval: 1100,
     sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
     rig: Object.freeze({ canvas: [180, 87], hinge: [9.8, 68.0], clickRad: 0.09 }),
   },
@@ -1118,21 +1119,21 @@ const FOE_TYPES = Object.freeze({
   triangle: {
     kind: 'foe', name: 'さんかくじくん', element: 'water', subject: 'english',
     battlePlan: { cycle: ['water-shot', 'charge', 'guard', 'water-renew'] }, skillGrade: 1,
-    level: 2, hp: 40, power: 5, gold: 120, exp: 11, interval: 1300,
+    level: 2, hp: 40, power: 5, gold: 12, exp: 11, interval: 1300,
     sizeClass: '중', texBase: 'foe-triangle-base', texArm: 'foe-triangle-arm',
     rig: Object.freeze({ canvas: [158, 150], hinge: [79, 82.5], clickRad: 0.07 }),
   },
   scotch: {
     kind: 'foe', name: 'テープくん', element: 'fire', subject: 'math',
     battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 1,
-    level: 1, hp: 30, power: 4, gold: 90, exp: 8, interval: 1000,
+    level: 1, hp: 30, power: 4, gold: 9, exp: 8, interval: 1000,
     sizeClass: '소', texBase: 'foe-scotch-base', texArm: 'foe-scotch-arm',
     rig: Object.freeze({ canvas: [224, 120], hinge: [112, 66], clickRad: 0.06 }),
   },
   magnet: {
     kind: 'foe', name: 'じしゃくおう', element: 'fire', subject: 'math',
     battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass', 'magnet-renew'] }, skillGrade: 1,
-    level: 3, hp: 100, power: 7, gold: 400, exp: 30, interval: 1600,
+    level: 3, hp: 100, power: 7, gold: 40, exp: 30, interval: 1600,
     sizeClass: '대', boss: true, guardOffset: 45,
     texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
     rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
@@ -2347,8 +2348,8 @@ function makePanels() {
         skyRows && `<p class="sticker-section">そらの シール</p>${skyRows}`,
       ].filter(Boolean).join('');
       content.innerHTML = `<section class="merchant-panel" aria-label="かざる">
-        <div class="skills shop-list merchant-list sticker-list">${sections ||
-          '<p class="caption">かざりを もっていないよ。シールショップや ガチャで てにいれよう！</p>'}</div>
+        <div class="skills shop-list merchant-list sticker-list${sections ? '' : ' sticker-empty-list'}">${sections ||
+          '<p class="caption sticker-empty">かざりを もっていないよ。シールショップや ガチャで てにいれよう！</p>'}</div>
       </section>`;
     },
     // §59 (user order): the item DETAIL view — name, price, grade

@@ -498,6 +498,10 @@ img.result-next { position: absolute; right: 18px; bottom: 12px; width: 26px; he
 .merchant-list .skill { min-height: 66px; }
 /* §119: decorate inventory section headers (planet decor / sky stickers). */
 .sticker-section { margin: 6px 2px 2px; font-size: 12px; font-weight: 800; color: var(--accent); }
+/* §164 (user order): no-かざり message centred horizontally AND
+   vertically in the list area, not stuck at the top. */
+.skills.shop-list.merchant-list.sticker-empty-list { align-content: center; justify-items: center; }
+.sticker-empty { margin: 0; text-align: center; }
 /* §103 (user screenshot): on a short panel (phone browser chrome)
    the detail card kept its full height and painted OVER the buy
    button, tall decor art spilling past the card's bottom border.
