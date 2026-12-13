@@ -2770,7 +2770,7 @@ const Audio175 = (() => {
     'guard','guard-tick','charge','battle-start','win','levelup','lose',
     'travel','gacha','page','start','click','panel-open','panel-close',
     'equip','gacha-N','gacha-R','gacha-SR','gacha-SSR','gacha-SSSR','walk',
-    'bubble','piggy','sticker','skill-select','enemy-attack','defeat'];
+    'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch'];
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
   const lastSfx = {}, played = [];
   let ctx = null, bgmGain = null, bgmSrc = null;
@@ -3583,7 +3583,8 @@ async function submitAttack(index) {
     // glam particles and the floater's colour carry the crit/weak now.
     // §93: correct feedback is only the big 「せいかい！」.
     lockedCorrect();
-    bridge.sound(braced ? 'guard' : (weak || critical || instant) ? 'hit-big' : 'hit'); // §175
+    // §185: attack SFX sequence lives in a_strike — 슝 orb-launch at
+    // launch, 팡 hit/hit-big (guard when braced) at impact.
     await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant, braced });
     battle.hp = instant ? 0 : Math.max(0, battle.hp - damage);
     bridge.arena.showEnemyHp(battle.hp);
@@ -6547,8 +6548,13 @@ class Game extends Phaser.Scene {
         });
       }
     }
+    // §185 (user order): 슝 — magic orb launch/travel whoosh as the
+    // orb leaves; 팡 — magic pop burst the moment it lands. Player
+    // attack only (enemy keeps enemy-attack/hurt).
+    if (!fromEnemy) bridge.sound('orb-launch');
     await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile,
       { s0: fromEnemy ? bm.sPx : bm.heroS, s1: fromEnemy ? bm.heroS : bm.sPx });
+    if (!fromEnemy) bridge.sound(braced ? 'guard' : (weak || critical || instant) ? 'hit-big' : 'hit');
     const major = instant || critical || quake > 0;
     if (fromEnemy && quake && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.cameras.main.shake(155, quake, true);
