@@ -647,7 +647,7 @@ function gearDescription(item) {
 const STARTER_HOME = 'home-start';
 const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
 const HIGH_FIRST = [...RARITIES].reverse();
-const LOOT = Object.freeze({ N: [.08, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] });
+const LOOT = Object.freeze({ N: [.15, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] }); // §179 (user): N drop 8%→15%
 // §101 (user order): sticker-shop prices by rarity — decor had no
 // price data; N 30 / R 80 / SR 200 / SSR 400 / SSSR 800.
 // §120 (user order): character cosmetic items deleted entirely
@@ -2066,7 +2066,8 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
 
 // §119: planet decor pictures are the field sprites themselves
 // (item.img); sky stickers keep their icon-decor-* art.
-const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}-2.png`}" alt="">`;
+const DECOR_ART_VER = { candy: '-3', icecream: '-3', 'pencil-pal': '-3' }; // §178 redrawn uncropped
+const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`}" alt="">`;
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -4787,7 +4788,7 @@ class Game extends Phaser.Scene {
     FAMILIES.filter(f => f.slot !== 'body')
       .forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
-    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + '-2.png');
+    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + (DECOR_ART_VER[item.id] ?? '-2') + '.png');
     // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
     // assets/icon-corner-bracket.png 96x96, one L per object corner,
     // sized to the object so small items stay visible — replaces
