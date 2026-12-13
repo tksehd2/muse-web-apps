@@ -2774,10 +2774,29 @@ const Audio175 = (() => {
     'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch'];
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
   const lastSfx = {}, played = [];
-  let ctx = null, bgmGain = null, bgmSrc = null;
+  let ctx = null, bgmGain = null, sfxGain = null, bgmSrc = null;
   const buffers = {};
+  // §187 (user: walking stutters heavily since audio): SFX used to
+  // cloneNode() a fresh HTMLAudio element on EVERY play — footsteps
+  // fire ~2.7x/sec while walking, and creating/seeking/decoding a
+  // media element per step hitches the main thread on iOS Safari.
+  // Now every SFX file is decoded ONCE into an AudioBuffer at unlock
+  // and played as a BufferSource (same file playback as BGM, no
+  // synthesis). The element path remains only as a fallback for the
+  // first moments before a buffer finishes decoding, and elements no
+  // longer preload='auto' (35 media downloads competing at boot).
+  const sfxBuffers = {};
   const sfxEls = {};
-  for (const n of SFX_NAMES) { const a = new Audio(`assets/audio/sfx-${n}.mp3`); a.preload = 'auto'; sfxEls[n] = a; }
+  for (const n of SFX_NAMES) { const a = new Audio(`assets/audio/sfx-${n}.mp3`); a.preload = 'none'; sfxEls[n] = a; }
+  function loadSfxBuffers() {
+    for (const n of SFX_NAMES) {
+      if (sfxBuffers[n]) continue;
+      sfxBuffers[n] = fetch(`assets/audio/sfx-${n}.mp3`)
+        .then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))
+        .then(buf => { sfxBuffers[n] = buf; return buf; })
+        .catch(() => { delete sfxBuffers[n]; return null; });
+    }
+  }
   async function loadBuffer(name) {
     if (!buffers[name]) buffers[name] = fetch(`assets/audio/${BGM_FILES[name]}.ogg`)
       .then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b));
@@ -2816,6 +2835,9 @@ const Audio175 = (() => {
         ctx = new (window.AudioContext || window.webkitAudioContext)();
         bgmGain = ctx.createGain(); bgmGain.gain.value = 0.55;
         bgmGain.connect(ctx.destination);
+        sfxGain = ctx.createGain(); sfxGain.gain.value = 0.9;
+        sfxGain.connect(ctx.destination);
+        loadSfxBuffers(); // §187 decode once, off the walk path
         playBgm();
       } else if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {});
     },
@@ -2827,15 +2849,23 @@ const Audio175 = (() => {
       const now = performance.now();
       if (now - (lastSfx[name] ?? 0) < 70) return;
       lastSfx[name] = now; played.push(name);
-      const a = sfxEls[name].cloneNode(); a.volume = 0.9;
-      a.play().catch(() => {});
+      const buf = sfxBuffers[name];
+      if (buf instanceof AudioBuffer) {
+        const src = ctx.createBufferSource(); src.buffer = buf;
+        src.connect(sfxGain); src.start();
+      } else { // buffer still decoding — one-off element fallback
+        const a = sfxEls[name].cloneNode(); a.volume = 0.9;
+        a.play().catch(() => {});
+      }
     },
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
     resume() { if (ctx && !muted && ctx.state === 'suspended') ctx.resume().catch(() => {}); },
     debug() { return { ctxState: ctx ? ctx.state : 'none', theme,
       desiredTheme, muted, timer: !!bgmSrc && !!ctx && ctx.state === 'running',
       loop: bgmSrc ? bgmSrc.src.loop : false,
-      loopDur: bgmSrc ? bgmSrc.src.buffer.duration : 0, played: [...played] }; },
+      loopDur: bgmSrc ? bgmSrc.src.buffer.duration : 0,
+      sfxReady: Object.values(sfxBuffers).filter(b => b instanceof AudioBuffer).length,
+      played: [...played] }; },
   };
 })();
 window.__audio175 = Audio175; // verification hook
@@ -2864,7 +2894,21 @@ if (state.hp <= 0) {
   state.s = arcFromTiles(PLANET_BY_ID.ichichome, 10);
   state.hp = playerMaxHp(state);
 }
-const bridge = { state, residents, target: () => currentTarget(), muted: !!state.muted, onReady };
+// §187: currentTarget() rebuilds the whole candidate list (fresh
+// shop/signpost/clinic/vending/piggy objects via filter+map over
+// placements) and was called TWICE per frame while walking — once in
+// the world loop, once in scene updateMarker. Cache for 20ms so both
+// share one computation per frame; callers outside the frame still
+// get a fresh value.
+let targetCache = { t: -1e9, v: undefined };
+function cachedTarget() {
+  const now = performance.now();
+  if (now - targetCache.t < 20) return targetCache.v;
+  const v = currentTarget();
+  targetCache = { t: now, v };
+  return v;
+}
+const bridge = { state, residents, target: cachedTarget, muted: !!state.muted, onReady };
 let SCENE = null; // set by the Phaser scene on create
 const scenes = {
   open: foe => SCENE ? SCENE.enterBattle(foe) : Promise.resolve(),
@@ -3296,11 +3340,13 @@ function ensureWorldLoop() {
     updatePlayerMotion(dt);
     if (state.map === 'street') { updateResidents(dt); updateFoes(dt); }
     syncSaveCoords();
-    const t = currentTarget();
-    if (t !== lastTargetShown) { lastTargetShown = t; ui.updateWorld(t); }
-    // §182: key by target id — signpost/shop/clinic targets are fresh
-    // objects every frame, so identity comparison replayed the pop.
+    const t = cachedTarget();
+    // §182/§187: key by target id — signpost/shop/clinic targets are
+    // fresh objects every frame, so identity comparison replayed the
+    // bubble pop AND re-ran ui.updateWorld (DOM query + attribute
+    // writes) every frame while walking past a building.
     const bubbleKey = t ? (t.id ?? `${t.kind}-${t.planet}-${Math.round(t.s ?? 0)}`) : null;
+    if (bubbleKey !== lastTargetShown) { lastTargetShown = bubbleKey; ui.updateWorld(t); }
     if (bubbleKey && bubbleKey !== lastBubbleTarget) { lastBubbleTarget = bubbleKey; bridge.sound('bubble'); }
     if (!bubbleKey) lastBubbleTarget = null;
     worldLoopId = requestAnimationFrame(loop);
