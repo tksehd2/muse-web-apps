@@ -453,7 +453,7 @@ img.advance-cue {
   gap: 12px; padding: 20px 22px; font-size: clamp(20px, 5.5vw, 28px); font-weight: 800; }
 .result-line { animation: result-line-in .28s ease-out; }
 .result-line.exp { color: #1d7a4d; }
-.result-line.level { color: #b8860b; }
+.result-line.level { color: #b8860b; white-space: nowrap; font-size: .8em; }
 .result-line.gold { color: #b8860b; }
 .result-line.item { color: #5b3a8a; }
 .result-line.lose { color: #5a6a7a; font-size: .82em; }

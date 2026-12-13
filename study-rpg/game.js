@@ -527,8 +527,11 @@ function rewardFor(save, foe) {
     save.exp -= expForNext(save.level);
     save.level++;
   }
+  // §169 (user): level-up bonus +50G per level gained.
+  const levelBonus = (save.level - oldLevel) * 50;
+  save.gold += levelBonus;
   if (oldLevel !== save.level) save.hp = playerMaxHp(save);
-  return { gold, exp, levelUp: oldLevel !== save.level };
+  return { gold, exp, levelUp: oldLevel !== save.level, levelBonus };
 }
 
 // =====================================================================
@@ -3634,7 +3637,7 @@ async function winBattle() {
   // hero banzai); panel detail lines appear one by one, then the
   // next arrow — tapping after the arrow returns to the field.
   const lines = [{ cls: 'exp', html: `+${reward.exp} EXP` }];
-  if (reward.levelUp) lines.push({ cls: 'level', html: 'レベルアップ！' });
+  if (reward.levelUp) lines.push({ cls: 'level', html: `レベルアップ！ ボーナス${reward.levelBonus}ゴールド` });
   lines.push({ cls: 'gold', html: `+${reward.gold}G` });
   for (const id of reward.decor ?? []) {
     const item = DECOR_BY_ID[id];
