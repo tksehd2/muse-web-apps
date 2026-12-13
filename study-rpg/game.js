@@ -4773,6 +4773,10 @@ class Game extends Phaser.Scene {
     ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
      'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending', 'piggy']
       .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
+    // §180 (user): low-HP hospital thought bubble (cloud + trailing
+    // circles, model-drawn doodle, 132x113) — distinct from the
+    // speech-bubble interaction markers above.
+    this.load.image('mk-heal-thought', A + 'mk-heal-thought.png');
     ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
     // §86 ADD: guard-success barrier — model-drawn doodle ring
     // (assets/fx-barrier.png, 216x216 authored display size).
@@ -4865,6 +4869,7 @@ class Game extends Phaser.Scene {
     this.makeChar();
     this.applyFacing(); // belt-and-braces: stance correct frame one
     this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
+    this.thoughtMarker = this.add.image(0, 0, 'mk-heal-thought').setOrigin(0.5, 1).setDepth(30).setVisible(false); // §180
     // §132 (user): tape travel is a manga-style IRIS WIPE — the
     // visible circle shrinks to a point centred on the hero as he
     // climbs the tape, the planet swaps, then the circle expands
@@ -6114,16 +6119,30 @@ class Game extends Phaser.Scene {
   // is a speech-bubble frame holding the target's glyph — "…" for
   // talk-class targets, whose own glyph is already a bubble.)
   updateMarker(t) {
-    if (phase !== 'world' || !this.parts || traveling) { this.marker.setVisible(false); return; }
+    if (phase !== 'world' || !this.parts || traveling) {
+      this.marker.setVisible(false); this.thoughtMarker?.setVisible(false); return;
+    }
+    const b = this.parts.body.spr;
+    const headY = this.char.y + b.y - b.height;
+    const bob = 3.5 * Math.sin(t / 320);
     const target = bridge.target();
-    if (!target) { this.marker.setVisible(false); return; }
+    if (!target) {
+      this.marker.setVisible(false);
+      // §180 (user): back on the field with low HP (same ≤20% line as
+      // the §66 battle danger signal), the hero THINKS of the hospital
+      // — thought bubble, not a speech bubble. Interaction markers
+      // take priority when a target is in range.
+      const lowHp = state.hp * 5 <= playerMaxHp(state);
+      this.thoughtMarker.setVisible(lowHp);
+      if (lowHp) this.thoughtMarker.setPosition(this.char.x, headY - 2 + bob);
+      return;
+    }
+    this.thoughtMarker.setVisible(false);
     const { icon } = fieldPresentation(target);
     const key = 'mk-' + icon;
     if (this.textures.exists(key) && this.marker.texture.key !== key) this.marker.setTexture(key);
-    const b = this.parts.body.spr;
-    const headY = this.char.y + b.y - b.height;
     this.marker.setVisible(true);
-    this.marker.setPosition(this.char.x, headY - 6 + 3.5 * Math.sin(t / 320));
+    this.marker.setPosition(this.char.x, headY - 6 + bob);
   }
 
   // ---------- bridge.world ----------
