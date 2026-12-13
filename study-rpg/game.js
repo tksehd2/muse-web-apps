@@ -2309,9 +2309,9 @@ function makePanels() {
       // title + area-name row is deleted outright — the pad zone takes
       // the full panel-content height (mapName stays a parameter for
       // callers; it is no longer rendered here).
-      // §102 (user order): the 꾸미기 (かざる) button sits at the TOP
-      // of the controller area, above ◀ A ▶; it opens the housing
-      // sticker inventory (drag mode while open).
+      // §177 (user order): the 꾸미기 (かざる) button sits just ABOVE
+      // the direction controller ◀ A ▶ (bottom-anchored, was panel
+      // top); it opens the housing sticker inventory.
       content.innerHTML = `<div class="ui no-head"><div class="panel-body walk-ui">
         <button type="button" class="decorate-open" data-cmd="open-decorate" aria-label="かざる">
           <img src="assets/icon-decorate.png" alt=""><span>かざる</span>
@@ -2668,7 +2668,7 @@ function makePanels() {
       // player needs lives on the stage: the foe name/HP HUD floats
       // over the foe, and the charged-attack telegraph is the
       // converging particle cue (a_prepareFoe).
-      content.innerHTML = panel(null, `<div class="panel-body skills">${state.loadout.map(id => {
+      content.innerHTML = panel(null, `<div class="panel-body skills battle-skills">${state.loadout.map(id => {
         const skill = SKILL_BY_ID[id];
         // §56: the battle select shows the REAL effective power
         // (battleSkillValue), not the base value.
