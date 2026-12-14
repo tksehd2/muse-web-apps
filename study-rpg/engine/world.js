@@ -37,7 +37,10 @@ function createWorldMap(defs, links, layouts, monsters, startId) {
     check(Number.isInteger(tiles) && tiles >= 4 && tiles % 2 === 0, id + ': タイル数は4以上の偶数');
     check(Number.isInteger(left) && Number.isInteger(saveY) && !rows.has(saveY), id + ': 保存座標が不正または重複');
     rows.add(saveY);
-    check(def.name && def.bgm && def.sky?.background && def.band?.tex && Number.isInteger(def.band.fill), id + ': 表示・音声設定が不足');
+    check(def.name && def.sky?.background && def.band?.tex && Number.isInteger(def.band.fill), id + ': 表示設定が不足');
+    for (const scene of ['field', 'battle', 'boss']) {
+      check(typeof def.bgm?.[scene] === 'string' && def.bgm[scene].length > 0, id + ': BGMの設定が不足: ' + scene);
+    }
     const R = Math.round(tiles * BAND.segPx / (2 * Math.PI));
     return byId[id] = { ...def, R, tapes: [], enemies: [] };
   });

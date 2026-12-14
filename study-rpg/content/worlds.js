@@ -7,15 +7,18 @@ const DRAWER_BAND = { tex: 'band-variant1-drawer', fill: 0x6e5036 };
 const WORLD_DEFS = [
   {
     id: 'ichichome', name: 'つくえのなかのせかい', tiles: 4, left: -6, saveY: 8, spawnX: 34,
-    sky: PAPER_SKY, band: DRAWER_BAND, bgm: 'bgm-world1',
+    sky: PAPER_SKY, band: DRAWER_BAND,
+    bgm: { field: 'bgm-desk-field', battle: 'bgm-desk-battle', boss: 'bgm-desk-boss' },
   },
   {
     id: 'north-bank', name: 'がっこう', tiles: 6, left: 9, saveY: -9, entry: 'tape-south',
-    sky: PAPER_SKY, band: { tex: 'band-school', fill: 0x4a3423 }, bgm: 'bgm-north',
+    sky: PAPER_SKY, band: { tex: 'band-school', fill: 0x4a3423 },
+    bgm: { field: 'bgm-school-field', battle: 'bgm-school-battle', boss: 'bgm-school-boss' },
   },
-  // まちは仮配置のまま。専用の素材と敵は未制作。
+  // まちの配置と敵は仮のまま。ボス曲はボス配置後に再生する。
   {
     id: 'village', name: 'まち', tiles: 6, left: 9, saveY: -20, entry: 'tape-school',
-    sky: PAPER_SKY, band: DRAWER_BAND, bgm: 'bgm-north',
+    sky: PAPER_SKY, band: DRAWER_BAND,
+    bgm: { field: 'bgm-town-field', battle: 'bgm-town-battle', boss: 'bgm-town-boss' },
   },
 ];

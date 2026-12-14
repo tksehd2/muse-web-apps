@@ -2133,18 +2133,16 @@ function makePanels() {
 
 
 // =====================================================================
-// §181 (user order): BGM + SFX are audio FILES, never code-synthesized
-// sound (same rule as code-drawn art). Files in assets/audio/ were
-// generated with the video model and its audio track extracted.
-// §183 (user: loop cut was unbearable, battle BGM redone): BGM loops
-// are pre-roll-crossfaded .ogg files (boundary sample-continuous,
-// verified numerically) played as WebAudio buffer loops — sample-
-// accurate looping with no MP3 padding gap. Code here only plays
-// files. Existing sound toggle mutes everything; playback starts on
-// first user gesture.
+// 音楽は録音済みの楽器サンプルを使って事前に制作し、ゲーム内ではファイルのみ再生する。
+// 初回操作で音声を有効化し、フィールド・通常戦・ボス戦で同じ惑星の主題を切り替える。
 // =====================================================================
-const BGM_FILES = { title: 'bgm-title', battle: 'bgm-battle', boss: 'bgm-boss',
-  ...Object.fromEntries(PLANETS.map(p => [p.id, p.bgm])) };
+const BGM_FILES = { title: 'bgm-title' };
+for (const { id, bgm } of PLANETS) {
+  BGM_FILES[id] = bgm.field;
+  BGM_FILES[id + ':battle'] = bgm.battle;
+  BGM_FILES[id + ':boss'] = bgm.boss;
+}
+const sfxPath = name => `assets/audio/sfx-${name}.mp3?v=159`;
 const SFX_NAMES = ['coin','correct','wrong','hit','hit-big','hurt','heal',
   'guard','guard-tick','charge','battle-start','win','levelup',
   'travel','gacha','page','start','click','panel-open','panel-close',
@@ -2155,7 +2153,8 @@ const Audio175 = (() => {
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
   const lastSfx = {}, played = [];
   let ctx = null, bgmGain = null, sfxGain = null, bgmSrc = null;
-  const buffers = {};
+  const buffers = new Map();
+  let request = 0;
   // §187 (user: walking stutters heavily since audio): SFX used to
   // cloneNode() a fresh HTMLAudio element on EVERY play — footsteps
   // fire ~2.7x/sec while walking, and creating/seeking/decoding a
@@ -2166,28 +2165,43 @@ const Audio175 = (() => {
   // 未デコード時のみ要素で再生し、起動時には音声を自動読み込みしない。
   const sfxBuffers = {};
   const sfxEls = {};
-  for (const n of SFX_NAMES) { const a = new Audio(`assets/audio/sfx-${n}.mp3`); a.preload = 'none'; sfxEls[n] = a; }
+  for (const n of SFX_NAMES) { const a = new Audio(); a.preload = 'none'; a.src = sfxPath(n); sfxEls[n] = a; }
   function loadSfxBuffers() {
     for (const n of SFX_NAMES) {
       if (sfxBuffers[n]) continue;
-      sfxBuffers[n] = fetch(`assets/audio/sfx-${n}.mp3`)
+      sfxBuffers[n] = fetch(sfxPath(n))
         .then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))
         .then(buf => { sfxBuffers[n] = buf; return buf; })
         .catch(() => { delete sfxBuffers[n]; return null; });
     }
   }
-  async function loadBuffer(name) {
-    if (!buffers[name]) buffers[name] = fetch(`assets/audio/${BGM_FILES[name]}.ogg`)
-      .then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b));
-    return buffers[name];
+  function loadBuffer(name) {
+    // 長い曲の展開済みデータは現在の惑星の分だけ保持する。
+    const planet = name.split(':')[0];
+    for (const key of buffers.keys()) if (key.split(':')[0] !== planet) buffers.delete(key);
+    if (!buffers.has(name)) {
+      const pending = fetch(`assets/audio/${BGM_FILES[name]}.ogg`)
+        .then(r => {
+          if (!r.ok) throw new Error('BGMを取得できません: ' + name);
+          return r.arrayBuffer();
+        })
+        .then(b => ctx.decodeAudioData(b))
+        .catch(error => {
+          if (buffers.get(name) === pending) buffers.delete(name);
+          throw error;
+        });
+      buffers.set(name, pending);
+    }
+    return buffers.get(name);
   }
   async function playBgm() {
     if (!unlocked || muted || theme === desiredTheme) return;
     const want = desiredTheme;
+    const ticket = ++request;
     theme = want;
     try {
       const buf = await loadBuffer(want);
-      if (theme !== want || muted) return; // superseded while loading
+      if (ticket !== request || muted) return;
       const src = ctx.createBufferSource();
       src.buffer = buf; src.loop = true; // sample-accurate seamless loop
       const g = ctx.createGain(); g.gain.value = 0;
@@ -2201,9 +2215,13 @@ const Audio175 = (() => {
         try { old.src.stop(now + 0.45); } catch {}
       }
       bgmSrc = { src, gain: g };
-    } catch { if (theme === want) theme = null; }
+    } catch (error) {
+      if (ticket === request) { theme = null; console.warn('BGMの再生に失敗しました', error); }
+    }
   }
   function stopBgm() {
+    request++;
+    buffers.clear();
     if (bgmSrc) { try { bgmSrc.src.stop(); } catch {} bgmSrc = null; }
     theme = null;
   }
@@ -2728,7 +2746,8 @@ function transition() {
 async function startBattle(foe) {
   if (phase !== 'world' || foe.hidden) return;
   battle = { foe, hp: foe.hp, won: false, enemyTurns: 0, memory: {}, pendingEnemyTurn: null };
-  bridge.bgm(foe.boss ? 'boss' : 'battle'); bridge.sound('battle-start'); // §175/§176 boss BGM
+  bridge.bgm(state.planet + (foe.boss ? ':boss' : ':battle'));
+  bridge.sound('battle-start');
   setPhase('transition');
   ui.message(foe.name, foe.duel ? '対戦スタート！' : 'バトルスタート！');
   await transition();
