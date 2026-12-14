@@ -1247,14 +1247,91 @@ const icon = (kind, id, label = '') =>
 // cache the cropped copy per src, and swap it in for display only;
 // the in-game equip sprites/anchors are untouched. No pre-generated
 // trimmed asset files.
+// 共通シールの印刷面だけに、型抜きした台紙と薄い影を重ねる。
+// 元と同じ寸法に収め、配置済みの中心点とドラッグ範囲を維持する。
+function stickerPaper(source) {
+  const w = source.width, h = source.height;
+  const rim = Math.min(Math.max(w, h) * 0.052, Math.min(w, h) * 0.105);
+  const scale = 1 - rim * 3.1 / Math.min(w, h);
+  const x = w * (1 - scale) / 2, y = h * (1 - scale) / 2;
+  const layer = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    return canvas.getContext('2d');
+  };
+  const print = (ctx, dx, dy) => ctx.drawImage(source, x + dx, y + dy, w * scale, h * scale);
+  const tint = (ctx, color) => {
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+  };
+  const paper = layer();
+  print(paper, 0, 0);
+  for (let i = 0; i < 44; i++) {
+    const angle = i * Math.PI / 22;
+    print(paper, Math.cos(angle) * rim, Math.sin(angle) * rim);
+  }
+  // 輪の内側や細い隙間は白い紙でつなぎ、外周にだけ切り口を付ける。
+  const pixels = paper.getImageData(0, 0, w, h);
+  const outer = new Uint8Array(w * h), queue = new Int32Array(w * h);
+  let end = 0;
+  const visit = i => {
+    if (i < 0 || i >= outer.length || outer[i] || pixels.data[i * 4 + 3] > 127) return;
+    outer[i] = 1;
+    queue[end++] = i;
+  };
+  visit(0);
+  for (let j = 0; j < end; j++) {
+    const i = queue[j];
+    if (i % w) visit(i - 1);
+    if ((i + 1) % w) visit(i + 1);
+    visit(i - w);
+    visit(i + w);
+  }
+  for (let i = 0; i < outer.length; i++) {
+    if (!outer[i]) pixels.data[i * 4 + 3] = 255;
+  }
+  paper.putImageData(pixels, 0, 0);
+  tint(paper, '#fffefb');
+
+  const ctx = layer(), edge = layer();
+  ctx.save();
+  ctx.shadowColor = 'rgba(49,32,21,0.34)';
+  ctx.shadowBlur = Math.max(1.6, rim * 0.43);
+  ctx.shadowOffsetX = rim * 0.13;
+  ctx.shadowOffsetY = rim * 0.32;
+  ctx.drawImage(paper.canvas, 0, rim * 0.15);
+  ctx.restore();
+  tint(ctx, 'rgba(88,71,62,0.60)');
+  const radius = Math.max(0.65, rim * 0.09);
+  for (let i = 0; i < 10; i++) {
+    const angle = i * Math.PI / 5;
+    edge.drawImage(paper.canvas, radius * Math.cos(angle), radius * Math.sin(angle));
+  }
+  tint(edge, 'rgba(115,92,74,0.56)');
+  ctx.drawImage(edge.canvas, 0, 0);
+  ctx.drawImage(paper.canvas, 0, 0);
+  print(ctx, 0, 0);
+  return ctx.canvas;
+}
+
 const trimmedArtCache = new Map(); // src -> Promise<dataURL|null>
 const trimmedArtReady = new Map(); // src -> dataURL (resolved)
-function trimmedArt(src) {
+function trimmedArt(src, sticker) {
   if (!trimmedArtCache.has(src)) {
     trimmedArtCache.set(src, new Promise(resolve => {
       const img = new Image();
       img.onload = () => {
         try {
+          // シールの台紙と影は余白ではないので、切り取らずに画像ごとに再利用する。
+          if (sticker) {
+            const url = stickerPaper(img).toDataURL();
+            trimmedArtReady.set(src, url);
+            resolve(url);
+            return;
+          }
           const w = img.naturalWidth, h = img.naturalHeight;
           const canvas = document.createElement('canvas');
           canvas.width = w; canvas.height = h;
@@ -1291,7 +1368,7 @@ function trimmedArt(src) {
   }
   return trimmedArtCache.get(src);
 }
-const TRIM_SELECTOR = '.merchant-list .icon img, .detail-art img';
+const TRIM_SELECTOR = '.merchant-list .icon img, .detail-art img, img[data-sticker]';
 function trimShopArt(root) {
   root.querySelectorAll(TRIM_SELECTOR).forEach(img => {
     if (img.dataset.trimmed) return;
@@ -1300,7 +1377,7 @@ function trimShopArt(root) {
     if (!src || src.startsWith('data:')) return;
     const ready = trimmedArtReady.get(src);
     if (ready) { img.src = ready; return; }
-    trimmedArt(src).then(url => { if (url && img.isConnected) img.src = url; });
+    trimmedArt(src, img.hasAttribute('data-sticker')).then(url => { if (url && img.isConnected) img.src = url; });
   });
 }
 // Panels re-render via innerHTML; watch for new shop art and trim it.
@@ -1430,7 +1507,7 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
 // §119: planet decor pictures are the field sprites themselves
 // (item.img); sky stickers keep their icon-decor-* art.
 const DECOR_ART_VER = { candy: '-3', icecream: '-3', 'pencil-pal': '-3' }; // §178 redrawn uncropped
-const decorPicture = item => `<img class="decor-icon" src="${artUrl(item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`)}" alt="">`;
+const decorPicture = item => `<img class="decor-icon"${knownDecor(item.id) ? ' data-sticker' : ''} src="${artUrl(item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`)}" alt="">`;
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -4506,34 +4583,30 @@ class Game extends Phaser.Scene {
     // surfR(), upright against the surface — the same rigid
     // container transform as everything else.
     const placeCfg = PLACEMENTS[planet.id];
-    // Object sink (§43, user order after v42: objects still read as
-    // FLOATING — bases must be unmistakably BURIED). Every placed
-    // object is sunk so its base sits SINK world units BELOW the
-    // surface line, on top of the standard surfR() anchoring.
-    // §44 re-derivation for the 256-box building set (bottom profiles
-    // measured on the final sprites):
-    //   tree: 10 — trunk flare (§43, unchanged).
-    //   weapon-a / weapon-b / skill-*: 10 — flat bases (opaque width
-    //     reaches ~250/234/245 of 256 within 2 units of the bottom;
-    //     §45 skill shops ~190+ of their 212–230 content width);
-    //     at 10 the walls visibly enter the ground.
-    //   clinic: 10 (§46) — flat base like the shops (opaque width
-    //     196 at 2 units up, 224 at 5 up, of the 245-wide content);
-    //     the A-sign's leg tip is the only thing below the base line
-    //     and buries with the rest.
-    // §114 vending-machine: 10, same as the shops — the art was
-    // redrawn with a flat base at the canvas bottom (the old sprite
-    // had a capsule protruding 17px below the body base, so the
-    // body floated; fixed in the drawing, not with sink offsets).
-    // §109 piggy-bank: 6 — tiny feet stay readable, base still buried.
-    // §112 twisted decor sinks: trunk flat base 8.
-    // §113 small decor sinks scaled down: pot 4, mushroom
-    // grass 3, barnacle rock flat base 5.
-    const SINK = { 'pencil-lamp': 6, 'pencil-pot': 4, 'pin-mushroom': 3, 'button-rock': 5, 'memo-tree': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 10, clinic: 10, signpost: 8, 'piggy-bank': 6 };
+    // 画像下端の透明な余白と、接地する底辺の中心からの距離（表示単位）。
+    // 看板の脚などが張り出す建物は、壁と脚の両方が地面に入る値を使う。
+    const footing = {
+      'vending-machine': { margin: 19, half: 82 },
+      clinic:            { margin: 11, half: 116 },
+      'weapon-a':        { margin: 7,  half: 105 },
+      'weapon-b':        { margin: 11, half: 94 },
+      'skill-fire':      { margin: 10, half: 100 },
+      'skill-water':     { margin: 13, half: 98 },
+      'skill-grass':     { margin: 12, half: 96 },
+      'sticker-shop':    { margin: 2,  half: 116 },
+    };
+    const sink = { 'pencil-lamp': 6, 'pencil-pot': 4, 'pin-mushroom': 3, 'button-rock': 5,
+      'memo-tree': 8, signpost: 8, 'piggy-bank': 6 };
+    // 惑星の外周から底辺の両端までの落差を引き、左右とも約4px埋める。
+    const placementRadius = type => {
+      const base = footing[type];
+      if (!base) return surfR() - (sink[type] ?? 10);
+      return Math.floor(Math.sqrt(planet.R ** 2 - base.half ** 2)) - base.margin - 4;
+    };
     const placeOne = (e, layer) => {
       const spr = this.add.image(0, 0, e.type).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
-      const th = (e.deg ?? 0) * Math.PI / 180, r = surfR() - (SINK[e.type] ?? 10);
+      const th = (e.deg ?? 0) * Math.PI / 180, r = placementRadius(e.type);
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
       spr.setRotation(th);
       (layer === 'front' ? this.frontC : this.worldC).add(spr);
@@ -4556,6 +4629,16 @@ class Game extends Phaser.Scene {
     this.buildStickers();
   }
 
+  // 配置した種類だけ初回に台紙を作る。複数配置とワールド再訪時は同じテクスチャを使う。
+  skyStickerTexture(id) {
+    const key = 'sticker-paper-' + id;
+    if (!this.textures.exists(key)) {
+      const source = this.textures.get('decor-' + id).getSourceImage();
+      this.textures.addCanvas(key, stickerPaper(source));
+    }
+    return key;
+  }
+
   // §102 housing stickers on the CURRENT planet. Each placement is
   // planet-relative {itemId, planet, angleDeg, heightAboveSurface};
   // the sprite sits at radius surfR()+height, angle angleDeg, rotated
@@ -4575,7 +4658,7 @@ class Game extends Phaser.Scene {
       const planetKind = p.kind === 'planet';
       const spr = planetKind
         ? this.add.image(0, 0, p.itemId).setOrigin(0.5, 1)
-        : this.add.image(0, 0, 'decor-' + p.itemId).setOrigin(0.5, 0.5);
+        : this.add.image(0, 0, this.skyStickerTexture(p.itemId)).setOrigin(0.5, 0.5);
       (planetKind ? (p.layer === 'front' ? this.frontC : this.worldC) : this.stickerC).add(spr);
       // §129: four corner brackets framing the object.
       const brackets = [[0, 0, false, false], [1, 0, true, false],
