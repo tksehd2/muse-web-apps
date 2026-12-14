@@ -3,6 +3,7 @@
 const START_WORLD = 'ichichome';
 const PAPER_SKY = { background: 'paper-bg-crumpled', near: 'cloud', far: 'cloud-far' };
 const DRAWER_BAND = { tex: 'band-variant1-drawer', fill: 0x6e5036 };
+const TOWN_BGM = { field: 'bgm-town-field', battle: 'bgm-town-battle', boss: 'bgm-town-boss' };
 
 const WORLD_DEFS = [
   {
@@ -15,10 +16,18 @@ const WORLD_DEFS = [
     sky: PAPER_SKY, band: { tex: 'band-school', fill: 0x4a3423 },
     bgm: { field: 'bgm-school-field', battle: 'bgm-school-battle', boss: 'bgm-school-boss' },
   },
-  // まちの配置と敵は仮のまま。ボス曲はボス配置後に再生する。
   {
-    id: 'village', name: 'まち', tiles: 6, left: 9, saveY: -20, entry: 'tape-school',
-    sky: PAPER_SKY, band: DRAWER_BAND,
-    bgm: { field: 'bgm-town-field', battle: 'bgm-town-battle', boss: 'bgm-town-boss' },
+    id: 'village', name: 'まち', tiles: 8, left: 9, saveY: -20, entry: 'tape-school',
+    sky: { background: 'bg-town', panorama: true }, band: { tex: 'band-town', fill: 0x874827 },
+    bgm: TOWN_BGM, gacha: 'town',
+  },
+  // 接続確認用の仮ワールド。帰りのテープだけを置き、専用曲はまだ作らない。
+  {
+    id: 'clouds', name: 'くも（仮）', tiles: 4, left: 0, saveY: -30, entry: 'tape-from-clouds',
+    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+  },
+  {
+    id: 'sea', name: 'うみ（仮）', tiles: 4, left: 0, saveY: -40, entry: 'tape-from-sea',
+    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
 ];

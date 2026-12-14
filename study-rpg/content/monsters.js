@@ -1,5 +1,55 @@
 // 敵の行動と表示。2枚構成は hinge、5枚構成は parts に表示座標で支点を指定する。
+// 支点は表示座標。傘とふた、笛を持つ右腕は本体の手前に描く。
+function townRig(id, canvas, motion, clickRad, stride, pace, lift, hinges) {
+  const parts = Object.entries(hinges).map(([role, hinge]) => ({
+    role, tex: 'foe-' + id + '-' + role, hinge,
+    front: role === 'lid' || role === 'canopy' || (role === 'armR' && motion === 'whistle'),
+  }));
+  return { canvas, motion, clickRad, stride, pace, lift, parts };
+}
+const OFFICER = {
+  kind: 'foe', name: 'おまわりさん', boss: true, sizeClass: '大', guardOffset: 45,
+  skillGrade: 3, level: 8, hp: 180, power: 11, gold: 120, exp: 90, interval: 1600,
+};
+const officerHinges = { armL: [70,134], armR: [175,134], legL: [101,186], legR: [144,186] };
+
 const FOE_TYPES = Object.freeze({
+  cone: {
+    kind: 'foe', name: 'コーンくん', element: 'fire', subject: 'math', sizeClass: '小',
+    battlePlan: { cycle: ['cone-dash', 'charge', 'guard', 'town-rest'] }, skillGrade: 3,
+    level: 5, hp: 70, power: 8, gold: 22, exp: 22, interval: 1050,
+    texBase: 'foe-cone-base',
+    rig: townRig('cone', [136,120], 'tilt', -.48, .31, 1.58, 3,
+      { armL: [42,68], armR: [94,68], legL: [56,99], legR: [80,99] }),
+  },
+  umbrella: {
+    kind: 'foe', name: 'かさちゃん', element: 'water', subject: 'english', sizeClass: '中',
+    battlePlan: { cycle: ['rain-drop', 'guard', 'charge', 'town-rest'] }, skillGrade: 3,
+    level: 6, hp: 80, power: 9, gold: 25, exp: 25, interval: 1150,
+    texBase: 'foe-umbrella-base', attackSound: 'town-umbrella',
+    rig: townRig('umbrella', [180,150], 'open', -.7, .14, 1.34, 3,
+      { armL: [94,104], armR: [95,104], legL: [76,126], legR: [94,126], canopy: [94,91] }),
+  },
+  bin: {
+    kind: 'foe', name: 'ごみばこくん', element: 'grass', subject: 'japanese', sizeClass: '中',
+    battlePlan: { cycle: ['green-spin', 'charge', 'green-spin', 'town-rest', 'guard'] }, skillGrade: 3,
+    level: 6, hp: 90, power: 9, gold: 28, exp: 28, interval: 1280,
+    texBase: 'foe-bin-base', attackSound: 'town-lid',
+    rig: townRig('bin', [150,150], 'lid', -.66, .26, 1.2, 3,
+      { armL: [33,83], armR: [117,83], legL: [59,124], legR: [91,124], lid: [28,38] }),
+  },
+  whistle: {
+    ...OFFICER, element: 'grass', subject: 'japanese',
+    battlePlan: { cycle: ['patrol-wind', 'patrol-fire', 'patrol-wave', 'patrol-rest'] },
+    texBase: 'foe-whistle-base', attackSound: 'town-whistle',
+    rig: townRig('whistle', [246,225], 'whistle', -1.59, .14, .84, 3, officerHinges),
+  },
+  flag: {
+    ...OFFICER, element: 'water', subject: 'english',
+    battlePlan: { cycle: ['patrol-wave', 'patrol-wind', 'patrol-fire', 'patrol-rest'] },
+    texBase: 'foe-flag-base', attackSound: 'town-flag',
+    rig: townRig('flag', [246,225], 'flag', .88, .14, .84, 3, officerHinges),
+  },
   stapler: {
     sparks: [70, 17],
     kind: 'foe', name: 'ホチくん', element: 'grass', subject: 'japanese',
@@ -89,6 +139,14 @@ const FOE_TYPES = Object.freeze({
 
 // 行動順は各モンスターの battlePlan.cycle で設定する。
 const ENEMY_SKILLS = Object.freeze({
+  'cone-dash': { name: 'あつあつダッシュ', style: 'math', element: 'fire', subject: 'math' },
+  'rain-drop': { name: 'あめのしずく', style: 'english', element: 'water', subject: 'english' },
+  'green-spin': { name: 'このはぐるぐる', style: 'japanese', element: 'grass', subject: 'japanese' },
+  'town-rest': { name: 'ひとやすみ', heal: 8 },
+  'patrol-wind': { name: 'かぜのあいず', style: 'japanese', element: 'grass', subject: 'japanese', extra: 2 },
+  'patrol-fire': { name: 'あかしんごう', style: 'math', element: 'fire', subject: 'math', extra: 2 },
+  'patrol-wave': { name: 'なみのあいず', style: 'english', element: 'water', subject: 'english', extra: 2 },
+  'patrol-rest': { name: 'こうばんで ひといき', heal: 26 },
   'water-shot': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english' },
   'water-renew': { name: 'わきみず', heal: 6 },
   'ember-strike': { name: 'ひのたま', style: 'math', element: 'fire', subject: 'math' },

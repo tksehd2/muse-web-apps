@@ -11,4 +11,14 @@ const CONNECTIONS = [
     a: { id: 'tape-village', planet: 'north-bank', deg: 275 },
     b: { id: 'tape-school', planet: 'village', deg: 95 },
   },
+  {
+    tex: 'tape-clouds',
+    a: { id: 'tape-clouds', planet: 'village', deg: 215 },
+    b: { id: 'tape-from-clouds', planet: 'clouds', deg: 95 },
+  },
+  {
+    tex: 'tape-sea',
+    a: { id: 'tape-sea', planet: 'village', deg: 335 },
+    b: { id: 'tape-from-sea', planet: 'sea', deg: 95 },
+  },
 ];

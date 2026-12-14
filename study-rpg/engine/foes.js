@@ -8,27 +8,33 @@ function createFoeSprite(scene, foe) {
   if (parts) {
     // 2倍解像度の素材を同じ表示座標系にそろえ、付け根を本体の裏に隠す。
     base.setDisplaySize(cw, chh);
-    for (const { role, tex, hinge: [hx, hy] } of foe.rig.parts) {
+    const front = [];
+    for (const { role, tex, hinge: [hx, hy], front: foreground } of foe.rig.parts) {
       const x = hx - cw / 2, y = hy - chh;
       const img = scene.add.image(x, y, tex).setOrigin(hx / cw, hy / chh).setDisplaySize(cw, chh);
-      parts[role] = { img, y };
+      parts[role] = { img, x, y, front: foreground, scale: img.scaleX };
       if (role === 'armR') {
         // 攻撃の回転と待機時の揺れを別の階層で合成する。
         arm = scene.add.container(x, y, [img.setPosition(0, 0)]);
-        spr.add(arm);
-      } else spr.add(img);
+      }
+      const layer = role === 'armR' ? arm : img;
+      if (foreground) front.push(layer);
+      else spr.add(layer);
     }
     spr.add(base);
+    if (front.length) spr.add(front);
   } else {
     const [hx, hy] = foe.rig.hinge;
     arm = scene.add.image(hx - cw / 2, hy - chh, foe.texArm).setOrigin(hx / cw, hy / chh);
     spr.add([base, arm]);
   }
-  return { foe, spr, base, arm, parts, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 };
+  // ふたを開いたときも名前と体力ゲージが重ならないようにする。
+  const h = chh + (parts?.lid ? 50 : 0);
+  return { foe, spr, base, arm, parts, h, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 };
 }
 
 function animateWalkingFoe(o, dt, walking) {
-  const { stride, pace, lift } = o.foe.rig;
+  const { stride, pace, lift, motion } = o.foe.rig;
   const { armL, armR, legL, legR } = o.parts;
   o.click = (o.click + dt * (walking ? pace : 0.68)) % 1;
   const phase = o.click * Math.PI * 2;
@@ -44,4 +50,33 @@ function animateWalkingFoe(o, dt, walking) {
   armL.img.setY(armL.y + bob).setRotation(-swing * (walking ? 0.25 : 0.09));
   o.arm.setY(armR.y + bob);
   armR.img.setRotation(Math.sin(phase + 0.4) * (walking ? 0.24 : 0.1));
+  if (!motion) return;
+  // 攻撃の溜めは負、振り切った瞬間は1。防御時にも同じ動きを使う。
+  const stroke = o.arm.rotation / o.clickRad;
+  const strike = Math.max(0, stroke);
+  if (motion === 'tilt') {
+    const tilt = swing * (walking ? .063 : .023) + stroke * .16;
+    o.base.setRotation(tilt);
+    armL.img.setX(armL.x - armL.y * Math.sin(tilt));
+    o.arm.setX(armR.x - armR.y * Math.sin(tilt));
+  } else if (motion === 'open') {
+    const canopy = o.parts.canopy;
+    const hop = walking ? -Math.abs(step) * 6 : 0;
+    o.base.y += hop;
+    legL.img.y += hop;
+    legR.img.y += hop;
+    // 縁の裏に手が隠れないように、柄の左右で下向きに振る。
+    armL.img.setRotation(-.6 - swing * .18);
+    armL.img.y += hop;
+    o.arm.y += hop;
+    const width = .95 + .05 * swing + Math.min(0, stroke) * 1.38 + strike * .12;
+    canopy.img.setY(canopy.y + bob + hop).setScale(canopy.scale * width, canopy.scale);
+  } else if (motion === 'lid') {
+    const lid = o.parts.lid;
+    lid.img.setY(lid.y + bob).setRotation(-.045 * (1 + swing) - .95 * strike);
+  } else if (motion === 'flag') {
+    armR.img.setRotation(.22 * Math.sin(phase * 2) * (1 - strike));
+  } else if (motion === 'whistle') {
+    armR.img.setRotation(.13 * swing * (1 - strike));
+  }
 }

@@ -628,31 +628,9 @@ const DECOR = Object.freeze([
   { id: 'butterfly', name: 'ちょうちょシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
 ]);
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
-// §119 (user order): PLANET decor — the twisted drawer objects are
-// gacha-only now (no pre-placed copies on earth) and decorate the
-// PLANET itself (ground, front/back layer), while DECOR above stays
-// the common SKY stickers (shop §101 + battle drops). id = texture
-// key; img = DOM picture for inventory/gacha panels; sink = base
-// burial when placed on the ground (same values as §112–§114
-// placements). Rarities Muse-set per brief: mushroom N, pot N,
-// rock R, tree SR, lamp SSR.
-const PLANET_DECOR = Object.freeze([
-  { id: 'pin-mushroom', name: 'がびょうキノコ', rarity: 'N', img: 'assets/pin-mushroom2.png', sink: 3 },
-  { id: 'pencil-pot', name: 'えんぴつばち', rarity: 'N', img: 'assets/pencil-pot3.png', sink: 4 },
-  { id: 'button-rock', name: 'ボタンいわ', rarity: 'R', img: 'assets/button-rock3.png', sink: 5 },
-  { id: 'memo-tree', name: 'メモのき', rarity: 'SR', img: 'assets/memo-tree.png', sink: 8 },
-  { id: 'pencil-lamp', name: 'えんぴつとう', rarity: 'SSR', img: 'assets/pencil-lamp3.png', sink: 6 },
-]);
+// 景品の抽選と共通の所持品一覧は content/gacha.js で定義する。
 const PLANET_DECOR_BY_ID = Object.freeze(Object.fromEntries(PLANET_DECOR.map(item => [item.id, item])));
 const knownPlanetDecor = id => typeof id === 'string' && Object.hasOwn(PLANET_DECOR_BY_ID, id);
-// §108 (user order): vending-machine gacha — 50G a pull into the
-// housing owned counts (duplicates fine). §119: the pool is the
-// earth PLANET decor above, NOT the sky stickers. Rarity odds
-// N 60 / R 25 / SR 10 / SSR 4 / SSSR 1 (%), then uniform within
-// the rarity; no SSSR planet item exists yet, so an SSSR roll
-// falls to the SSR pool (effective SSR 5%). Price/odds Muse-set,
-// user-adjustable.
-const GACHA_PRICE = 50;
 // §124 (user order): capsule ball fancier by rolled rarity — the
 // plain red/blue ball is N; R/SR/SSR/SSSR progressively gain band,
 // gem, crown, wings. Shown only in the pull beat (§125: user
@@ -662,21 +640,6 @@ const GACHA_CAPSULE = Object.freeze({
   SR: 'assets/capsule-sr.png', SSR: 'assets/capsule-ssr.png',
   SSSR: 'assets/capsule-sssr.png',
 });
-const GACHA_ODDS = Object.freeze([['N', .60], ['R', .25], ['SR', .10], ['SSR', .04], ['SSSR', .01]]);
-function rollGacha(rng = Math.random) {
-  const roll = rng();
-  let rarity = 'SSSR', cumulative = 0;
-  for (const [rank, odds] of GACHA_ODDS) {
-    cumulative += odds;
-    if (roll < cumulative) { rarity = rank; break; }
-  }
-  let pool = PLANET_DECOR.filter(item => item.rarity === rarity);
-  if (!pool.length) pool = PLANET_DECOR.filter(item => item.rarity === 'SSR');
-  const item = pool[Math.min(pool.length - 1, Math.floor(rng() * pool.length))];
-  // §124: rolledRarity drives the capsule ball (SSSR roll shows the
-  // SSSR ball even though the item falls back to the SSR pool).
-  return { ...item, rolledRarity: rarity };
-}
 const GIFT = ['N', 'SR', 'SSSR'];
 const zeros = () => Object.fromEntries(RARITIES.map(rank => [rank, 0]));
 
@@ -2013,7 +1976,7 @@ function makePanels() {
         <div class="gacha-stage" aria-hidden="true">
           <img class="gacha-machine" src="assets/vending-machine2.png" alt="">
         </div>
-        <p class="confirm-text gacha-result-text">ほしの かざりガチャ</p>
+        <p class="confirm-text gacha-result-text">${html(gachaFor(PLANET_BY_ID[state.planet]).name)}</p>
       </div>`, confirmActions(
         button(`${GACHA_PRICE}Gで まわす`, 'gacha-pull', { primary: true, disabled: poor }),
         button('やめる', 'close-shop')));
@@ -2142,12 +2105,13 @@ for (const { id, bgm } of PLANETS) {
   BGM_FILES[id + ':battle'] = bgm.battle;
   BGM_FILES[id + ':boss'] = bgm.boss;
 }
-const sfxPath = name => `assets/audio/sfx-${name}.mp3?v=159`;
+const sfxPath = name => `assets/audio/sfx-${name}.mp3?v=${name === 'hit' ? 161 : 160}`;
 const SFX_NAMES = ['coin','correct','wrong','hit','hit-big','hurt','heal',
   'guard','guard-tick','charge','battle-start','win','levelup',
   'travel','gacha','page','start','click','panel-open','panel-close',
   'equip','gacha-N','gacha-R','gacha-SR','gacha-SSR','gacha-SSSR','walk',
-  'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch'];
+  'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch',
+  ...new Set(Object.values(FOE_TYPES).map(f => f.attackSound).filter(Boolean))];
 
 const Audio175 = (() => {
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
@@ -2434,7 +2398,8 @@ function signpostDestinations(planetId) {
     else if (Object.hasOwn(FIELD_SHOP_ROLES, e.type)) dests.push({ name: 'しょうてんがい', s: at(e.deg) });
   }
   for (const t of PLANET_BY_ID[planetId].tapes)
-    dests.push({ name: 'べつの せかいへ つながる テープ', s: t.s });
+    dests.push({ name: PLANET_BY_ID[planetId].tapes.length > 2
+      ? PLANET_BY_ID[t.toPlanet].name.replace('（仮）', '') + 'への テープ' : 'べつの せかいへ つながる テープ', s: t.s });
   return dests;
 }
 // §107 distance scale: 10 world units (arc px) = 1 metre.
@@ -3185,7 +3150,7 @@ function openVending() {
 function pullGacha() {
   if (phase !== 'vending' || gachaTimer !== null || state.gold < GACHA_PRICE) return;
   state.gold -= GACHA_PRICE;
-  const item = rollGacha();
+  const item = rollGacha(PLANET_BY_ID[state.planet]);
   state.housing.items[item.id] = (state.housing.items[item.id] ?? 0) + 1;
   if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
   bridge.sound('gacha'); // §175 capsule rattle (coin replaced)
@@ -3788,17 +3753,9 @@ class Game extends Phaser.Scene {
     });
     const A = 'assets/';
     ['weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass',
-     'sticker-shop', 'clinic', 'signpost', 'memo-tree'].forEach(k => this.load.image(k, A + k + '.png'));
+     'sticker-shop', 'clinic', 'signpost'].forEach(k => this.load.image(k, A + k + '.png'));
     for (const [key, file] of worldImages(PLANETS, FOE_TYPES)) this.load.image(key, A + file);
-    // §112: pencil streetlamp, tip buried/not drawn, body cut at
-    // ground line, glowing eraser top; renamed for cache busting.
-    this.load.image('pencil-lamp', A + 'pencil-lamp3.png');
-    // §113: small decor (<=70 tall, below hero lower body) +
-    // barnacle button-rock side view; renamed for cache busting.
-    // §114: pot redrawn as sprouting pencils, rock buttons enlarged.
-    this.load.image('pencil-pot', A + 'pencil-pot3.png');
-    this.load.image('pin-mushroom', A + 'pin-mushroom2.png');
-    this.load.image('button-rock', A + 'button-rock3.png');
+    for (const item of PLANET_DECOR) this.load.image(item.id, item.img);
     // §114: flat-base vending redraw (old capsule protruded below base).
     this.load.image('vending-machine', A + 'vending-machine2.png');
     this.load.image('piggy-bank', A + 'piggy-bank-yellow.png');
@@ -4040,6 +3997,11 @@ class Game extends Phaser.Scene {
     this.clouds = build(sky.near, [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
   }
   updateSky(t) {
+    if (this.sky.panorama) {
+      // 一周しても継ぎ目が出ないよう、画面に収まらない幅の中で遠景をゆっくり動かす。
+      const cam = this.cameras.main, bg = this.paperTiles[0];
+      bg.setX(cam.width / 2 - (bg.displayWidth - cam.width) * .48 * Math.sin(this.phiD));
+    }
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
     // object's s/ACTIVE_R - phiD, at the layer's rate f); radius constant.
     // Positioned around the planet centre exactly like polar(), and the
@@ -5098,6 +5060,13 @@ class Game extends Phaser.Scene {
   // close at every seam.
   layoutPaper() {
     const cam = this.cameras.main;
+    if (this.sky?.panorama) {
+      const bg = this.paperTiles[0];
+      const scale = Math.max(cam.width * 1.08 / bg.width, cam.height / bg.height);
+      bg.setVisible(true).setFlip(false, false).setScale(scale).setPosition(cam.width / 2, cam.height / 2);
+      this.paperTiles.slice(1).forEach(tile => tile.setVisible(false));
+      return;
+    }
     const TW = 2091.5, TH = 1647.5;
     const nx = Math.max(1, Math.ceil(cam.width / TW));
     const ny = Math.max(1, Math.ceil(cam.height / TH));
@@ -5382,6 +5351,7 @@ class Game extends Phaser.Scene {
       await this.tw({ targets: ring, alpha: 0, duration: 280, ease: 'Quad.easeIn' });
       ring.destroy();
     } else {
+      if (bm.foe.attackSound) bridge.sound(bm.foe.attackSound);
       this.burstAt(fromPt.x, fromPt.y, style, 8);
       // §100: release the guard-chance windup pose into the slam —
       // the pullback lunges forward and the opened arm slams shut,
@@ -5608,6 +5578,7 @@ class Game extends Phaser.Scene {
     await this.tw({ targets: shield, alpha: 0.95, scaleX: 1, scaleY: 1, duration: 180, ease: 'Back.easeOut' });
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
+    if (this.battleMode.foe.attackSound) bridge.sound(this.battleMode.foe.attackSound);
     const fp = this.foePoint();
     // §100: release the windup pose into the slam (same as a_strike).
     this.foeWindup = false;
