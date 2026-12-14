@@ -1061,6 +1061,16 @@ function titleRandom() {
   return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296;
 }
 
+// 個別の版番号がない原画にも共通の版を付け、差し替え前のキャッシュとの混在を防ぐ。
+function artUrl(url) {
+  return url.includes('?') ? url : url + '?v=170';
+}
+
+// タイトル・選択画面・フィールドで同じ版のパーツを読み込む。
+function heroPartUrl(who, name) {
+  return artUrl(`assets/part-${who}-${name}.png`);
+}
+
 function animateTitleHero(canvas, state) {
   // §148 (user order): BOTH protagonists on the title — the selected
   // one (with equipped weapon/hat) and the other beside it. No shadow.
@@ -1070,12 +1080,12 @@ function animateTitleHero(canvas, state) {
     const imgs = {};
     for (const name of ['body', 'handL', 'handR', 'footL', 'footR']) {
       const img = new Image();
-      img.src = `assets/part-${who}-${name}.png`;
+      img.src = heroPartUrl(who, name);
       imgs[name] = img;
     }
-    if (who === 'eraser') { // §24: left-facing body, MONO print intact
+    if (who === 'eraser') { // 左向きの原画をフィールドと共有する。
       const l = new Image();
-      l.src = 'assets/part-eraser-bodyL.png';
+      l.src = heroPartUrl(who, 'bodyL');
       imgs.bodyL = l;
     }
     return imgs;
@@ -1098,7 +1108,7 @@ function animateTitleHero(canvas, state) {
     const id = state.equipped?.[slot];
     if (id && GEAR_BY_ID[id]) {
       const img = new Image();
-      img.src = `assets/equip-${id}${gearArtVer(id)}.png`;
+      img.src = artUrl(`assets/equip-${id}${gearArtVer(id)}.png`);
       equipImgs[slot] = img;
     }
   }
@@ -1143,7 +1153,8 @@ function animateTitleHero(canvas, state) {
       // flips (bodyL texture swap); everything else flips with facing.
       const flip = name === 'body' && who === 'eraser' ? 1
         : name === 'footL' ? -dir : dir;
-      const w = img.naturalWidth * S, h = img.naturalHeight * S;
+      const scale = S * (p.scale ?? 1);
+      const w = img.naturalWidth * scale, h = img.naturalHeight * scale;
       g.save();
       g.translate(cx, cy);
       g.scale(flip, 1);
@@ -1226,9 +1237,9 @@ function animateTitleHero(canvas, state) {
 // =====================================================================
 const html = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const uiPicture = (id, className = 'ui-icon') =>
-  `<img class="${className}" src="assets/icon-${id}.png" alt="" draggable="false">`;
+  `<img class="${className}" src="${artUrl(`assets/icon-${id}.png`)}" alt="" draggable="false">`;
 const icon = (kind, id, label = '') =>
-  `<img class="${kind}-icon" src="assets/icon-${kind}-${html(id)}.png" alt="${html(label)}">`;
+  `<img class="${kind}-icon" src="${artUrl(`assets/icon-${kind}-${html(id)}.png`)}" alt="${html(label)}">`;
 // §104 (user order): shop item art is margin-trimmed AT RUNTIME —
 // equip sprites are padded canvases (cap seat-centred for flipX),
 // so in shop lists/details the item sat small inside big empty
@@ -1312,7 +1323,7 @@ const panel = (title, body, footer = '', meta = '', level = 'h2') =>
     ? `<div class="ui no-head${footer ? ' has-footer' : ''}">${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`
     : `<div class="ui ${footer ? 'has-footer' : ''}">${heading(title, meta, level)}${body}${footer ? `<div class="footer">${footer}</div>` : ''}</div>`;
 const advanceControls = (cmd, label, { pending = false, description } = {}) =>
-  `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
+  `<img class="advance-cue" src="${artUrl(`assets/icon-advance.png`)}" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
 const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'travel', 'heal',
@@ -1353,7 +1364,7 @@ function choices(quiz, command) {
 // title line, ON the shield, instead of a separate row that landed
 // under the shield's bottom edge.
 const guardTitle = (id = '', sub = '') => `<h2 class="guard-emblem"${id ? ` id="${id}"` : ''}>
-  <img class="guard-shield-big" src="assets/guard-shield-big.png" alt="" aria-hidden="true"><span class="guard-text"><span class="guard-main">ガードチャンス！</span>${sub ? `<span class="guard-sub">${sub}</span>` : ''}</span></h2>`;
+  <img class="guard-shield-big" src="${artUrl(`assets/guard-shield-big.png`)}" alt="" aria-hidden="true"><span class="guard-text"><span class="guard-main">ガードチャンス！</span>${sub ? `<span class="guard-sub">${sub}</span>` : ''}</span></h2>`;
 
 function skillButton(skill, command, arg, detail, weak = false, disabled = false, price = null) {
   if (!skill) return command === 'slot' || command === 'shop-slot'
@@ -1368,7 +1379,7 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
   // already the element colour). The ×2 text hint stays removed.
   return `<button type="button" class="skill${weak ? ' weak-skill' : ''}" style="--accent:${element.accent}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${icon('skill', skill.id)}</span><span class="label">${html(skill.name)}</span>
-    <small>${icon('element', elementId, element.label)}${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}${weak ? '<span class="weak-badge" aria-hidden="true"><img src="assets/icon-weak.png" alt="" draggable="false"></span>' : ''}
+    <small>${icon('element', elementId, element.label)}${html(detail)}</small>${price !== null ? `<span class="row-price">${price}G</span>` : ''}${weak ? `<span class="weak-badge" aria-hidden="true"><img src="${artUrl('assets/icon-weak.png')}" alt="" draggable="false"></span>` : ''}
   </button>`;
 }
 
@@ -1408,7 +1419,7 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
   // art (icon-skill-* is the same drawing as the in-battle
   // wicon-skill-*, at full resolution).
   const art = item && command === 'view-gear'
-    ? `<img class="gear-icon actual-art" src="assets/equip-${html(item.family)}${gearArtVer(item.family)}.png" alt="">`
+    ? `<img class="gear-icon actual-art" src="${artUrl(`assets/equip-${html(item.family)}${gearArtVer(item.family)}.png`)}" alt="">`
     : item ? icon('gear', item.family + gearArtVer(item.family)) : uiPicture(command === 'equip-gear' ? 'minus' : 'add');
   return `<button type="button" class="skill gear-card${(command === 'buy-gear' || command === 'view-gear') && item?.slot === 'weapon' ? ' buy-gear' : ''}" style="--accent:#${color}" data-cmd="${command}" data-arg="${html(arg)}"${disabled ? ' disabled' : ''}>
     <span class="icon" aria-hidden="true">${art}</span><span class="label">${html(title)}</span>
@@ -1419,7 +1430,7 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
 // §119: planet decor pictures are the field sprites themselves
 // (item.img); sky stickers keep their icon-decor-* art.
 const DECOR_ART_VER = { candy: '-3', icecream: '-3', 'pencil-pal': '-3' }; // §178 redrawn uncropped
-const decorPicture = item => `<img class="decor-icon" src="${item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`}" alt="">`;
+const decorPicture = item => `<img class="decor-icon" src="${artUrl(item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`)}" alt="">`;
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -1437,7 +1448,7 @@ function makePanels() {
   const titleLayer = document.querySelector('#title-layer');
   const titleContent = document.querySelector('#title-content');
   let preview;
-  const titleArt = appearance => `<img class="creation-portrait" src="assets/part-${appearance}-body.png" alt="">`;
+  const titleArt = appearance => `<img class="creation-portrait" src="${heroPartUrl(appearance, 'body')}" alt="">`;
   const shopScroll = {}; // §141: list position survives detail/purchase/equip returns
   function purchaseList(role, items, gold, note) {
     // §54 (user order): NO bottom row in shops — the gold text and the
@@ -1486,7 +1497,7 @@ function makePanels() {
       titleLayer.classList.remove('title-opening');
       const started = !!state.starterSubject;
       titleContent.innerHTML = `<div class="title-screen">
-        <div class="title-heading"><h1 class="game-title"><img class="title-logo" src="assets/title-logo.png" alt="えんぴつくんと けしごむちゃんの 大冒険"></h1></div>
+        <div class="title-heading"><h1 class="game-title"><img class="title-logo" src="${artUrl(`assets/title-logo.png`)}" alt="えんぴつくんと けしごむちゃんの 大冒険"></h1></div>
         <canvas class="title-avatar" aria-label="キャラクター" width="1152" height="768"></canvas>
         <div class="title-actions">
           ${button(started ? `${state.name}の ぼうけんを はじめる` : 'キャラクターを つくる',
@@ -1650,7 +1661,7 @@ function makePanels() {
       center.setAttribute('aria-label', label);
       if (center.dataset.icon !== icon) {
         center.dataset.icon = icon;
-        center.querySelector('.interact-icon').src = actionPicture(icon);
+        center.querySelector('.interact-icon').src = artUrl(actionPicture(icon));
       }
     },
     world(mapName, target) {
@@ -1667,7 +1678,7 @@ function makePanels() {
       // top); it opens the housing sticker inventory.
       content.innerHTML = `<div class="ui no-head"><div class="panel-body walk-ui">
         <button type="button" class="decorate-open" data-cmd="open-decorate" aria-label="かざる">
-          <img src="assets/icon-decorate.png" alt=""><span>かざる</span>
+          <img src="${artUrl(`assets/icon-decorate.png`)}" alt=""><span>かざる</span>
         </button>
         <div class="dpad" aria-label="移動キー">${arrow(['left', '左'])}
           <button type="button" class="direction interact" data-cmd="interact" data-icon="idle" aria-label="アクション">${uiPicture('idle', 'interact-icon')}</button>
@@ -1912,7 +1923,7 @@ function makePanels() {
       const color = item.color.toString(16).padStart(6, '0');
       content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
         <div class="item-detail" style="--accent:#${color}">
-          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="assets/equip-${html(item.family)}${gearArtVer(item.family)}.png" alt=""></span>
+          <span class="detail-art" aria-hidden="true"><img class="actual-art" src="${artUrl(`assets/equip-${html(item.family)}${gearArtVer(item.family)}.png`)}" alt=""></span>
           <div class="detail-head"><span class="detail-name">${html(item.name)}</span><span class="detail-grade">グレード${item.grade}</span></div>
           <p class="detail-desc">${html(item.desc ?? '')}</p>
           <p class="detail-desc">${html(gearDescription(item))}</p>
@@ -1953,8 +1964,8 @@ function makePanels() {
         const capsule = GACHA_CAPSULE[item?.rolledRarity ?? item?.rarity ?? 'N'];
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
-            <img class="gacha-machine shaking" src="assets/vending-machine2.png" alt="">
-            <img class="gacha-capsule dropping" src="${capsule}" alt="">
+            <img class="gacha-machine shaking" src="${artUrl(`assets/vending-machine2.png`)}" alt="">
+            <img class="gacha-capsule dropping" src="${artUrl(capsule)}" alt="">
           </div>
         </div>`);
         return;
@@ -1974,7 +1985,7 @@ function makePanels() {
       }
       content.innerHTML = panel(null, `<div class="panel-body gacha-body">
         <div class="gacha-stage" aria-hidden="true">
-          <img class="gacha-machine" src="assets/vending-machine2.png" alt="">
+          <img class="gacha-machine" src="${artUrl(`assets/vending-machine2.png`)}" alt="">
         </div>
         <p class="confirm-text gacha-result-text">${html(gachaFor(PLANET_BY_ID[state.planet]).name)}</p>
       </div>`, confirmActions(
@@ -2081,7 +2092,7 @@ function makePanels() {
     resultLines(lines) {
       content.innerHTML = panel(null, `<div class="panel-body result-lines" role="status">${
         lines.map(l => `<div class="result-line ${l.cls}" hidden>${l.html}</div>`).join('')
-      }<img class="result-next" src="assets/icon-advance.png" alt="" hidden></div>`);
+      }<img class="result-next" src="${artUrl(`assets/icon-advance.png`)}" alt="" hidden></div>`);
     },
     resultReveal(count) {
       content.querySelectorAll('.result-line').forEach((el, i) => { el.hidden = i >= count; });
@@ -3664,33 +3675,21 @@ const worldCY = () => AY + 2 + ACTIVE_R - 72;
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
 const SKY_FAR_F = 0.2;                 // far-cloud angular speed: fraction of world rotation
 const SKY_NEAR_F = 0.5;                // near-cloud angular speed: fraction of world rotation
+// 短くなった鉛筆の原画は2倍解像度。座標は足元を基準にした表示単位でそろえる。
 const PARTS = {
-  body:  { key: 'pbody',  x: 0.0, y: -16.6,  ox: 0.5, oy: 1.0 },
-  handL: { key: 'phandL', x: -50.8, y: -84.2, ox: 0.5, oy: 0.5 },
-  handR: { key: 'phandR', x: 50.2, y: -84.2, ox: 0.5, oy: 0.5 },
-  // Feet re-anchored (§25): bottom edge of the foot sprite (measured
-  // opaque bounds) sits at +2 relative to the char origin = planted.
-  // §75B ㄴ feet ROLLED BACK (§77, user 2026-12-10): the pencil's
-  // pointed tip means ㄴ legs can't attach — original plain oval
-  // feet restored (27x23 / 28x22 from work/feet-backup/*-pre75,
-  // §75A white fill included) with their original anchors.
-  footL: { key: 'pfootL', x: -20.2, y: -8.5, ox: 0.5, oy: 0.5 },
-  footR: { key: 'pfootR', x: 27.5, y: -9.0, ox: 0.5, oy: 0.5 },
+  body:  { key: 'pbody',  x: 0,     y: -15.6, ox: 0.5, oy: 1,   scale: 0.5 },
+  handL: { key: 'phandL', x: -48,   y: -83.3, ox: 0.5, oy: 0.5, scale: 0.5 },
+  handR: { key: 'phandR', x: 48,    y: -83.3, ox: 0.5, oy: 0.5, scale: 0.5 },
+  footL: { key: 'pfootL', x: -20.2, y: -9.2,  ox: 0.5, oy: 0.5, scale: 0.5 },
+  footR: { key: 'pfootR', x: 20.3,  y: -9.2,  ox: 0.5, oy: 0.5, scale: 0.5 },
 };
+// 消しゴムの脚の上端は本体に重ね、足先は同じ接地線にそろえる。
 const EPARTS = {
-  // Body lowered (§74, user ruling): the drawn foot stems stopped
-  // ~9 units short of the body, so the legs read as detached. The
-  // FEET stay exactly grounded (§25 anchors untouched); the body
-  // drops 11 units (-28.8 -> -17.8) so both stem tops tuck 2-3
-  // units BEHIND the body's bottom edge (body renders on top) —
-  // placement only: no drawn lines, no sprite redraws.
-  body:  { key: 'ebody',  x: 0.0, y: -17.8, ox: 0.5, oy: 1.0 },
-  handL: { key: 'ehandL', x: -56.5, y: -70.1, ox: 0.5, oy: 0.5 },
-  handR: { key: 'ehandR', x: 55.6, y: -70.1, ox: 0.5, oy: 0.5 },
-  // Feet re-anchored (§25): the eraser feet floated 4-5px above the
-  // char origin (sprite bottoms at -4.0/-4.8); now at +2 = planted.
-  footL: { key: 'efootL', x: -18.3, y: -9.5,  ox: 0.5, oy: 0.5 },
-  footR: { key: 'efootR', x: 18.9, y: -10.8,  ox: 0.5, oy: 0.5 },
+  body:  { key: 'ebody',  x: 0,     y: -19,   ox: 0.5, oy: 1,   scale: 0.5 },
+  handL: { key: 'ehandL', x: -49,   y: -91,   ox: 0.5, oy: 0.5, scale: 0.5 },
+  handR: { key: 'ehandR', x: 52,    y: -67,   ox: 0.5, oy: 0.5, scale: 0.5 },
+  footL: { key: 'efootL', x: -22,   y: -11,   ox: 0.5, oy: 0.5, scale: 0.5 },
+  footR: { key: 'efootR', x: 18.5,  y: -11.5, ox: 0.5, oy: 0.5, scale: 0.5 },
 };
 // §71 arm lines REMOVED (§73, user ruling 2026-12-10): code-drawn
 // lines are NOT allowed, full stop. The rig is back to detached
@@ -3732,7 +3731,8 @@ const EQUIP_ORIGIN = {
 // fits all hats. Future hats conform to the image spec — no per-hat
 // code tuning.
 const HAT_ORIGIN = [0.5, 96 / 110];
-const HAT_ANCHOR = { pencil: 124, eraser: 108 };
+// 消しゴムの目が隠れないよう、新しい原画の額に合わせる。
+const HAT_ANCHOR = { pencil: 124, eraser: 117 };
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
 // every situation, only rotates in place — the Earth doesn't wobble
@@ -3752,46 +3752,44 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
+    const image = (key, url) => this.load.image(key, artUrl(url));
     ['weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass',
-     'sticker-shop', 'clinic', 'signpost'].forEach(k => this.load.image(k, A + k + '.png'));
-    for (const [key, file] of worldImages(PLANETS, FOE_TYPES)) this.load.image(key, A + file);
-    for (const item of PLANET_DECOR) this.load.image(item.id, item.img);
+     'sticker-shop', 'clinic', 'signpost'].forEach(k => image(k, A + k + '.png'));
+    for (const [key, file] of worldImages(PLANETS, FOE_TYPES)) image(key, A + file);
+    for (const item of PLANET_DECOR) image(item.id, item.img);
     // §114: flat-base vending redraw (old capsule protruded below base).
-    this.load.image('vending-machine', A + 'vending-machine2.png');
-    this.load.image('piggy-bank', A + 'piggy-bank-yellow.png');
-    Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
-    Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
-    // Left-facing eraser body (§24): pre-rendered variant whose MONO
-    // sleeve print reads correctly — the body is texture-swapped, never
-    // flipX'd (flipX mirrors the lettering).
-    this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
+    image('vending-machine', A + 'vending-machine2.png');
+    image('piggy-bank', A + 'piggy-bank-yellow.png');
+    Object.entries(PARTS).forEach(([name, p]) => image(p.key, heroPartUrl('pencil', name)));
+    Object.values(EPARTS).forEach(p => image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
+    image('ebodyL', heroPartUrl('eraser', 'bodyL'));
     // フィールドのアクションに対応する吹き出し。
     FIELD_UI_ART.filter(id => id !== 'idle').forEach(id =>
-      this.load.image('mk-' + id, A + 'mk-' + id + '.png'));
+      image('mk-' + id, A + 'mk-' + id + '.png'));
     // §180 (user): low-HP hospital thought bubble (cloud + trailing
     // circles, model-drawn doodle, 132x113) — distinct from the
     // speech-bubble interaction markers above.
-    this.load.image('mk-heal-thought', A + 'mk-heal-thought.png');
-    ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => this.load.image(k, A + k + '.png'));
+    image('mk-heal-thought', A + 'mk-heal-thought.png');
+    ['p-star', 'p-spark', 'p-dot', 'p-confetti'].forEach(k => image(k, A + k + '.png'));
     // §86 ADD: guard-success barrier — model-drawn doodle ring
     // (assets/fx-barrier.png, 216x216 authored display size).
-    this.load.image('fx-barrier', A + 'fx-barrier.png');
+    image('fx-barrier', A + 'fx-barrier.png');
     // §95/§96: result lettering — model-drawn doodle WIN! / LOSE...
     // (assets/fx-win.png 920x397, assets/fx-lose.png 920x412).
-    this.load.image('fx-win', A + 'fx-win.png');
-    this.load.image('fx-lose', A + 'fx-lose.png');
-    for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
-    FAMILIES.forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
-    for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
-    for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + (DECOR_ART_VER[item.id] ?? '-2') + '.png');
+    image('fx-win', A + 'fx-win.png');
+    image('fx-lose', A + 'fx-lose.png');
+    for (const { id } of SKILLS) image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
+    FAMILIES.forEach(f => image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
+    for (const id of ['fire', 'water', 'grass']) image(`el-${id}`, A + `el-${id}.png`);
+    for (const item of DECOR) image('decor-' + item.id, A + 'decor-' + item.id + (DECOR_ART_VER[item.id] ?? '-2') + '.png');
     // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
     // assets/icon-corner-bracket.png 96x96, one L per object corner,
     // sized to the object so small items stay visible — replaces
     // the §102 cross-arrows overlay).
-    this.load.image('icon-corner-bracket', A + 'icon-corner-bracket.png');
+    image('icon-corner-bracket', A + 'icon-corner-bracket.png');
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
-    this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
+    image('icon-sticker-remove', A + 'icon-sticker-remove.png');
   }
 
   create() {
@@ -3980,7 +3978,13 @@ class Game extends Phaser.Scene {
   // sets every SKY_PA radians recycle clouds as they leave the view.
   makeSky(sky) {
     for (const group of [this.clouds, this.cloudsFar]) group?.forEach(c => c.spr.destroy());
+    this.vistas?.forEach(spr => spr.destroy());
     this.sky = sky;
+    // 方眼紙の手前、プレイヤーが貼るシールの奥。生成はワールド切り替え時だけ。
+    this.vistas = sky.vista?.keys.map(key => {
+      const spr = this.add.image(0, 0, key).setOrigin(.5, 1).setScrollFactor(0).setDepth(-7);
+      return spr.setScale(sky.vista.width / spr.width).setAlpha(sky.vista.alpha);
+    });
     const build = (tex, bases, depth) => {
       if (!tex) return [];
       const out = [];
@@ -3997,10 +4001,12 @@ class Game extends Phaser.Scene {
     this.clouds = build(sky.near, [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
   }
   updateSky(t) {
-    if (this.sky.panorama) {
-      // 一周しても継ぎ目が出ないよう、画面に収まらない幅の中で遠景をゆっくり動かす。
-      const cam = this.cameras.main, bg = this.paperTiles[0];
-      bg.setX(cam.width / 2 - (bg.displayWidth - cam.width) * .48 * Math.sin(this.phiD));
+    if (this.vistas) {
+      const cam = this.cameras.main, vista = this.sky.vista;
+      const turns = this.phiPx / CIRC;
+      for (let i = 0; i < this.vistas.length; i++) {
+        this.vistas[i].setPosition(cam.width / 2 + vistaOffset(vista, i, turns), cam.height * vista.baseline);
+      }
     }
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
     // object's s/ACTIVE_R - phiD, at the layer's rate f); radius constant.
@@ -4045,7 +4051,7 @@ class Game extends Phaser.Scene {
     this.fxRing = this.add.particles(0, 0, 'p-dot', { speed: { min: 100, max: 130 }, lifespan: { min: 300, max: 420 }, alpha: { start: 1, end: 0 }, scale: { start: 0.8, end: 0 }, emitting: false }).setDepth(44);
   }
 
-  // ---------- character rig (parts at authored size, scale 1) ----------
+  // 原画の解像度に合わせてパーツごとに表示倍率を適用する。
   makeChar() {
     if (this.char) this.char.destroy();
     const defs = state.appearance === 'eraser' ? EPARTS : PARTS;
@@ -4056,7 +4062,7 @@ class Game extends Phaser.Scene {
     this.char.add(this.equipWeaponSpr);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
-      const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy);
+      const spr = this.add.image(p.x * this.faceSign, p.y, p.key).setOrigin(p.ox, p.oy).setScale(p.scale ?? 1);
       spr.setFlipX(name === 'footL' ? this.faceSign > 0 : this.faceSign < 0);   // §68: footL flips opposite (see applyFacing)
       this.parts[name] = { spr, bx: p.x, by: p.y };
       this.char.add(spr);
@@ -4109,12 +4115,7 @@ class Game extends Phaser.Scene {
     }
     this.applyBodyFacing();
   }
-  // Eraser body (§24): NEVER flipX — it mirrors the MONO print on the
-  // sleeve (reads ОНОМ). Facing is expressed by swapping to the
-  // pre-rendered left-facing variant 'ebodyL', whose print reads
-  // correctly. The other eraser parts (round hands, flat feet) carry no
-  // print and flip normally; the pencil has no print at all (lengthwise
-  // stripes, cap up, lead down — mirror-safe) and keeps flipX.
+  // 消しゴムは向き別の原画を切り替えるため、二重反転を避ける。
   applyBodyFacing() {
     if (!this.parts || state.appearance !== 'eraser') return;
     const b = this.parts.body.spr;
@@ -4838,7 +4839,8 @@ class Game extends Phaser.Scene {
       this.marker.setVisible(false); this.thoughtMarker?.setVisible(false); return;
     }
     const b = this.parts.body.spr;
-    const headY = this.char.y + b.y - b.height;
+    // 吹き出しの位置は画像の解像度ではなく、表示上の頭頂から求める。
+    const headY = this.char.y + b.y - b.displayHeight;
     const bob = 3.5 * Math.sin(t / 320);
     const target = bridge.target();
     if (!target) {
@@ -5060,13 +5062,6 @@ class Game extends Phaser.Scene {
   // close at every seam.
   layoutPaper() {
     const cam = this.cameras.main;
-    if (this.sky?.panorama) {
-      const bg = this.paperTiles[0];
-      const scale = Math.max(cam.width * 1.08 / bg.width, cam.height / bg.height);
-      bg.setVisible(true).setFlip(false, false).setScale(scale).setPosition(cam.width / 2, cam.height / 2);
-      this.paperTiles.slice(1).forEach(tile => tile.setVisible(false));
-      return;
-    }
     const TW = 2091.5, TH = 1647.5;
     const nx = Math.max(1, Math.ceil(cam.width / TW));
     const ny = Math.max(1, Math.ceil(cam.height / TH));

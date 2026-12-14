@@ -10,9 +10,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="えんぴつとけしごむ">
 <title>えんぴつくんと けしごむちゃんの 大冒険</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest?v=170">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png?v=170">
+<link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png?v=170">
 <link rel="stylesheet" href="style.css?v=154">
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
 </head>
@@ -21,7 +21,7 @@
   <section id="stage" aria-label="ゲーム画面">
     <div id="canvas-frame"><div id="canvas"></div><div id="loading-label" role="status">よみこみ中···</div></div>
     <div id="stage-hud">
-      <div class="area-tag quiet" id="area-tag"><img class="area-dot" src="assets/icon-idle.png" alt=""><span id="area-name">つくえのなかのせかい</span></div>
+      <div class="area-tag quiet" id="area-tag"><img class="area-dot" src="assets/icon-idle.png?v=170" alt=""><span id="area-name">つくえのなかのせかい</span></div>
     </div>
     <div id="defense-layer" hidden></div>
     <div id="curtain" aria-hidden="true"></div>
@@ -29,7 +29,7 @@
   <section id="panel" aria-label="操作" tabindex="-1">
     <header id="panel-toolbar" aria-label="ステータスとメニュー">
       <div class="hp-tag" role="group" aria-label="体力">
-        <img class="hp-heart" src="assets/icon-heart.png" alt="">
+        <img class="hp-heart" src="assets/icon-heart.png?v=170" alt="">
         <span id="hp-now"></span>
       </div>
       <span id="level-now" class="level-tag" role="group" aria-label="レベル"></span>
@@ -38,21 +38,21 @@
       </div>
       <div class="toolbar-gold" role="group" aria-label="所持金"><span id="gold-now"></span></div>
       <button id="open-menu" type="button" class="toolbar-button" data-cmd="open-menu" aria-label="メニュー">
-        <img class="toolbar-icon" src="assets/icon-menu.png" width="22" height="22" alt="">
-        <img class="toolbar-quit-icon" src="assets/icon-quit.png" width="22" height="22" alt="">
+        <img class="toolbar-icon" src="assets/icon-menu.png?v=170" width="22" height="22" alt="">
+        <img class="toolbar-quit-icon" src="assets/icon-quit.png?v=170" width="22" height="22" alt="">
       </button>
     </header>
     <div id="panel-content"><p class="loading">一丁目を読みこみ中…</p></div>
   </section>
   <section id="title-layer" aria-label="タイトル"><div id="title-content"><h1>えんぴつくんと けしごむちゃんの 大冒険</h1></div></section>
 </main>
-<script src="content/worlds.js?v=162"></script>
-<script src="content/monsters.js?v=162"></script>
+<script src="content/worlds.js?v=170"></script>
+<script src="content/monsters.js?v=170"></script>
 <script src="content/connections.js?v=162"></script>
 <script src="content/gacha.js?v=162"></script>
 <script src="placements.js?v=162"></script>
-<script src="engine/world.js?v=159"></script>
+<script src="engine/world.js?v=170"></script>
 <script src="engine/foes.js?v=162"></script>
-<script src="game.js?v=162"></script>
+<script src="game.js?v=170"></script>
 </body>
 </html>

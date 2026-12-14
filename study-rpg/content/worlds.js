@@ -13,12 +13,26 @@ const WORLD_DEFS = [
   },
   {
     id: 'north-bank', name: 'がっこう', tiles: 6, left: 9, saveY: -9, entry: 'tape-south',
-    sky: PAPER_SKY, band: { tex: 'band-school', fill: 0x4a3423 },
+    sky: {
+      background: PAPER_SKY.background,
+      vista: {
+        keys: ['vista-school-clock', 'vista-school-gym', 'vista-school-yard', 'vista-school-pool'],
+        width: 680, startDeg: 62, alpha: .32, baseline: .65,
+      },
+    },
+    band: { tex: 'band-school', fill: 0x4a3423, revision: 168 },
     bgm: { field: 'bgm-school-field', battle: 'bgm-school-battle', boss: 'bgm-school-boss' },
   },
   {
     id: 'village', name: 'まち', tiles: 8, left: 9, saveY: -20, entry: 'tape-school',
-    sky: { background: 'bg-town', panorama: true }, band: { tex: 'band-town', fill: 0x874827 },
+    sky: {
+      background: PAPER_SKY.background,
+      vista: {
+        keys: ['vista-town-bridge', 'vista-town-shops', 'vista-town-homes', 'vista-town-office'],
+        width: 720, startDeg: 56, alpha: .31, baseline: .62,
+      },
+    },
+    band: { tex: 'band-town', fill: 0x874827, revision: 170 },
     bgm: TOWN_BGM, gacha: 'town',
   },
   // 接続確認用の仮ワールド。帰りのテープだけを置き、専用曲はまだ作らない。

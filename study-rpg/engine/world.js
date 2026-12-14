@@ -3,6 +3,13 @@ const TILEPX = 96;
 const BAND = { segPx: 1280, depth: 132 };
 const arcFromTiles = (planet, x) => (x - planet.left + 0.5) * TILEPX;
 const arcAt = (planet, deg) => deg * Math.PI / 180 * planet.R;
+
+// カメラの累積移動量を一周分の遠景に対応させる。画面の外でだけ反対側へ回り込む。
+function vistaOffset(vista, index, turns) {
+  const count = vista.keys.length;
+  const offset = index - (turns - vista.startDeg / 360) * count;
+  return (offset - count * Math.floor(offset / count + .5)) * vista.width;
+}
 const FIELD_SHOP_ROLES = Object.freeze({
   'weapon-a': 'weapon', 'weapon-b': 'armor', 'skill-fire': 'math',
   'skill-water': 'english', 'skill-grass': 'japanese', 'sticker-shop': 'sticker',
@@ -42,6 +49,14 @@ function createWorldMap(defs, links, layouts, monsters, startId) {
       check(typeof def.bgm?.[scene] === 'string' && def.bgm[scene].length > 0, id + ': BGMの設定が不足: ' + scene);
     }
     const R = Math.round(tiles * BAND.segPx / (2 * Math.PI));
+    const vista = def.sky.vista;
+    if (vista) {
+      const { keys, width, startDeg, alpha, baseline } = vista;
+      check(Array.isArray(keys) && keys.length >= 2 && new Set(keys).size === keys.length, id + ': 遠景の区間が不足または重複');
+      check(validAngle(startDeg) && alpha > 0 && alpha <= 1 && baseline > 0 && baseline < 1, id + ': 遠景の表示設定が不正');
+      // 端の1区間を入れ替えても最大表示幅を覆い、地面より遅く動くこと。
+      check((keys.length - 1) * width >= 1280 && keys.length * width < 2 * Math.PI * R, id + ': 遠景の幅が不正');
+    }
     return byId[id] = { ...def, R, tapes: [], enemies: [] };
   });
   check(byId[startId], '開始ワールドがありません: ' + startId);
@@ -132,8 +147,9 @@ function worldImages(planets, monsters) {
   }
   const used = new Set();
   for (const p of planets) {
-    add(p.band.tex, p.band.tex + '.webp');
+    add(p.band.tex, p.band.tex + '.webp' + (p.band.revision ? '?v=' + p.band.revision : ''));
     add(p.sky.background, p.sky.background + '.webp');
+    for (const key of p.sky.vista?.keys ?? []) add(key, key + '.webp');
     for (const key of [p.sky.near, p.sky.far]) if (key) add(key, key + '.png');
     for (const tape of p.tapes) add(tape.tex, tape.tex + '.png');
     for (const foe of p.enemies) used.add(foe.foeType);
