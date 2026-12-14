@@ -1,15 +1,7 @@
-// study-rpg — full faithful re-port of the old game (old-source/) into the
-// planet-view build. KEEP from the v25 build: planet view mechanics, tape
-// travel, DOM shell + ratios, doodle skin, save key 'toyosu-quiz-rpg-v1'.
-// Everything else is ported from old-source/src/*. See PORT_REPORT.md.
-// =====================================================================
-// rules.js — 出題・成長・保存ルール (ported verbatim; APPEARANCES replaced
-// by the two protagonists per the user's design — see hero-identity below)
-// =====================================================================
+// 出題・成長・保存ルール。ワールドと敵の定義は content/ を参照。
 const STORAGE_KEY = 'toyosu-quiz-rpg-v1';
 const TUNING = Object.freeze({
-  chestCooldownMs: 15 * 60_000,
-  // §109 piggy banks: same 15-minute refill cadence as chests.
+  // ちょきんばこが再び使えるまでの時間。
   piggyCooldownMs: 15 * 60_000,
   piggyGoldMin: 5,
   piggyGoldMax: 30,
@@ -35,11 +27,7 @@ const SUBJECTS = Object.freeze({
   japanese: { label: '国語', reading: 'こくご', element: 'grass', starter: 'petal' },
 });
 
-// §138 (user spec, replaces §137): skills per element = attack 4 +
-// heal 1. Existing two attacks per element kept (ids spark/sun,
-// wave/tide, petal/bloom, heal), two attacks + one heal added per
-// element. §137 tier-2/heal-line ids (inferno/whirl/forest/heal2/
-// heal3) are migrated in readSave (LEGACY_SKILL_IDS).
+// 属性ごとの攻撃・回復スキル。
 const SKILLS = Object.freeze([
   { id: 'spark', subject: 'math', name: 'ひのたま', tier: 0, value: 10, price: 40, kind: 'attack', desc: 'ちいさな ひのたまを とばす。' },
   { id: 'sun', subject: 'math', name: 'たいようのひかり', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'にこにこ たいようの ひざしで やっつける。' },
@@ -58,10 +46,6 @@ const SKILLS = Object.freeze([
   { id: 'dew', subject: 'japanese', name: 'もりのしずく', tier: 1, value: 14, price: 75, kind: 'heal', desc: 'もりの しずくで ひとやすみ。HPが かいふくする。' },
   { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 50, kind: 'heal', desc: 'ちょっと すわって ひとやすみ。HPが かいふくする。' },
 ]);
-const LEGACY_SKILL_IDS = Object.freeze({
-  inferno: 'fire-tornado', whirl: 'tsunami', forest: 'petal-storm',
-  heal2: 'campfire', heal3: 'spring',
-});
 const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
 
 // §154 (user level design): skill grade = tier+1 (G1..G4, expandable —
@@ -336,9 +320,7 @@ function makeQuiz(subject, tier = 0, rng = Math.random) {
   return { subject, grade, prompt: '計算しよう', question, headline: question, answer, options, explanation };
 }
 
-// §147 (user): new character spawns opposite the boss — boss/tape at
-// 78.8°, antipode 258.8° (x=51 -> s=(51+6.5)*96=5520 on ichichome).
-const spawn = Object.freeze({ map: 'street', x: 34, y: 8, facing: 'up' }); // §159 s=3888 (273.2°), antipode of boss 95°
+const spawn = Object.freeze({ map: 'street', x: START_PLANET.spawnX, y: START_PLANET.saveY, facing: 'up' });
 
 function freshSave(subject = null, identity = {}) {
   const starterSubject = Object.hasOwn(SUBJECTS, subject) ? subject : null;
@@ -354,7 +336,7 @@ function freshSave(subject = null, identity = {}) {
     starterSubject, ownedSkills: starter ? [starter] : [], loadout: [starter, null, null, null],
     ownedGear: [], equipped: emptyGear(),
     housing: newHousing(),
-    notes: [], chests: {}, piggyBanks: {}, field: {}, defeated: {}, defense: 0,
+    notes: [], piggyBanks: {}, defeated: {}, defense: 0,
   };
 }
 
@@ -362,12 +344,7 @@ function readSave(storage) {
   const initial = freshSave();
   try {
     const saved = JSON.parse(storage.getItem(STORAGE_KEY));
-    // §138: migrate §137 skill ids onto the new per-element set.
-    if (saved && Array.isArray(saved.ownedSkills))
-      saved.ownedSkills = [...new Set(saved.ownedSkills.map(id => LEGACY_SKILL_IDS[id] ?? id))];
-    if (saved && Array.isArray(saved.loadout))
-      saved.loadout = saved.loadout.map(id => id === null ? null : (LEGACY_SKILL_IDS[id] ?? id));
-    if (saved?.version !== initial.version || !Object.hasOwn(SUBJECTS, saved.starterSubject) ||
+    if (saved?.version !== initial.version || saved.map !== spawn.map || !Object.hasOwn(SUBJECTS, saved.starterSubject) ||
         !Array.isArray(saved.notes) || !Array.isArray(saved.ownedSkills) ||
         !saved.ownedSkills.every(id => Object.hasOwn(SKILL_BY_ID, id)) ||
         !saved.ownedSkills.includes(SUBJECTS[saved.starterSubject].starter) ||
@@ -377,21 +354,13 @@ function readSave(storage) {
         !Number.isInteger(saved.x) || !Number.isInteger(saved.y) ||
         !Number.isFinite(saved.hp) || !Number.isInteger(saved.level) || saved.level < 1 ||
         !Number.isSafeInteger(saved.gold) || saved.gold < 0) return initial;
-    const ownedGear = Array.isArray(saved.ownedGear) ? [...new Set(saved.ownedGear.map(id => LEGACY_GEAR_IDS[id] ?? id).filter(id => Object.hasOwn(GEAR_BY_ID, id)))] : [];
+    const ownedGear = Array.isArray(saved.ownedGear) ? [...new Set(saved.ownedGear.filter(id => Object.hasOwn(GEAR_BY_ID, id)))] : [];
     const equipped = emptyGear();
     for (const slot of Object.keys(GEAR_SLOTS)) {
-      const id = LEGACY_GEAR_IDS[saved.equipped?.[slot]] ?? saved.equipped?.[slot];
+      const id = saved.equipped?.[slot];
       if (ownedGear.includes(id) && GEAR_BY_ID[id].slot === slot) equipped[slot] = id;
     }
-    // §54 (user order): the body slot is abolished — equipment is weapon
-    // + hat only, NO clothes. A legacy save's body gear is silently
-    // unequipped on load (the owned entry stays in the data, inert).
-    equipped.body = null;
-    // Legacy saves stored the hero as 'male'/'female'; map them onto the two
-    // protagonists so an old save never silently drops the player to pencil.
-    const legacyAppearance = { male: 'pencil', female: 'eraser' }[saved.appearance];
-    const appearance = APPEARANCES.includes(saved.appearance) ? saved.appearance
-      : legacyAppearance ?? initial.appearance;
+    const appearance = APPEARANCES.includes(saved.appearance) ? saved.appearance : initial.appearance;
     // §75: existing saves too — the displayed name derives from the
     // appearance; the stored player-entered name is ignored.
     const piggyBanks = saved.piggyBanks && typeof saved.piggyBanks === 'object' && !Array.isArray(saved.piggyBanks)
@@ -416,17 +385,6 @@ function writeSave(storage, save) {
   }
 }
 
-function openChest(save, chest, now = Date.now()) {
-  const readyAt = save.chests[chest.id] ?? 0;
-  if (now < readyAt) return { gold: 0, remaining: readyAt - now };
-  save.chests[chest.id] = now + (chest.cooldownMs ?? TUNING.chestCooldownMs);
-  save.gold += chest.gold;
-  return { gold: chest.gold, remaining: 0 };
-}
-
-// §109 piggy banks: shake one for a random 5-30G; that individual bank
-// then stays empty for the chest-style 15-minute cooldown. Ready-at
-// timestamps live in save.piggyBanks keyed by the placement-derived id.
 function shakePiggyBank(save, target, now = Date.now(), rng = Math.random) {
   save.piggyBanks ??= {};
   const readyAt = save.piggyBanks[target.id] ?? 0;
@@ -537,19 +495,15 @@ function rewardFor(save, foe) {
 // =====================================================================
 // equipment.js (ported verbatim)
 // =====================================================================
-const GEAR_SLOTS = Object.freeze({ weapon: 'ぶき', head: 'あたま', body: 'ふく' });
+const GEAR_SLOTS = Object.freeze({ weapon: 'ぶき', head: 'あたま' });
 const GRADES = ['ほんのすこし', 'すこし', '', 'おおきく', 'とてもおおきく'];
 // §138 (user spec, replaces §137): every image is its OWN unique
 // equipment — no grade variations of one drawing. Grade (G1-G3 for
 // now, no ultimate yet; more will be added later) is the option
-// tier. Weapons are cool magic weapons kids want, NOT stationery.
-// 목검/철검/럭키검/지팡이 and the yellow cap keep their old art.
-// 하치마끼 (band) is deleted. Legacy owned ids migrate in readSave
-// (LEGACY_GEAR_IDS). vest/raincoat stay inert legacy body data.
+// 武器と帽子はアイテムごとに専用の画像を使う。
 // §140: dragon-sword art made opaque; -4/-2 filenames bust cache.
 const HAT_IDS = new Set(['yellow-cap','snapback','baseball-cap','army-cap','fedora','beanie','straw-hat','wizard-hat','afro-wig','crown-hat','helmet']); // §143 head slot need not be only hats (wig etc. fine); §145 hood dropped
 const gearArtVer = id => ['straw-hat','wizard-hat'].includes(id) ? '-13' : HAT_IDS.has(id) ? '-12' : id === 'dragon-sword' ? '-4' : '-3'; // §141 uniform spec; §145 hats lowered in-image, -12; §146 straw/wizard redrawn, -13
-const wiconGearVer = id => ['army-cap','wizard-hat'].includes(id) ? '-4' : ['afro-wig','helmet'].includes(id) ? '-3' : ['dragon-sword','beanie','straw-hat'].includes(id) ? '-2' : '';
 const FAMILIES = [
   { id: 'wood-sword', slot: 'weapon', effect: 'attack', grade: 1, name: 'きのつるぎ', price: 50, color: 0xc9a06a, desc: 'きで できた つるぎ。れんしゅうに ぴったり。' },
   { id: 'magic-rod', slot: 'weapon', effect: 'attack', grade: 1, name: 'まほうのつえ', price: 75, color: 0xff8358, desc: 'さきっぽに ひが ともる まほうの つえ。' },
@@ -572,25 +526,10 @@ const FAMILIES = [
   { id: 'afro-wig', slot: 'head', effect: 'critical', grade: 2, name: 'アフロかつら', price: 225, color: 0x2a2a2a, desc: 'もこもこ 大きな アフロかつら。' },
   { id: 'crown-hat', slot: 'head', effect: 'critical', grade: 3, name: 'おうかん', price: 500, color: 0xffd34d, desc: 'ほうせきが ひかる きんの おうかん。' },
   { id: 'helmet', slot: 'head', effect: 'guard', grade: 3, name: 'てつのかぶと', price: 500, color: 0xb8c4cc, desc: 'きしの てつのかぶと。まもりは ばっちり。' },
-  { id: 'vest', slot: 'body', effect: 'guard', grade: 1, name: 'ベスト', price: 80, color: 0x8dc483, desc: '' },
-  { id: 'raincoat', slot: 'body', effect: 'elementGuard', element: 'water', grade: 1, name: 'レインコート', price: 80, color: 0x75baee, desc: '' },
 ];
-const LEGACY_GEAR_IDS = Object.freeze({
-  'sword-1': 'wood-sword', 'sword-2': 'wood-sword', 'sword-3': 'iron-sword', 'sword-4': 'iron-sword', 'sword-5': 'dragon-sword',
-  'keen-sword-1': 'iron-sword', 'keen-sword-2': 'iron-sword', 'keen-sword-3': 'iron-sword', 'keen-sword-4': 'dragon-sword', 'keen-sword-5': 'dragon-sword',
-  'lucky-sword-1': 'lucky-sword', 'lucky-sword-2': 'lucky-sword', 'lucky-sword-3': 'lucky-sword', 'lucky-sword-4': 'lucky-sword', 'lucky-sword-5': 'lucky-sword',
-  'fire-rod-1': 'magic-rod', 'fire-rod-2': 'flame-sword', 'fire-rod-3': 'flame-sword', 'fire-rod-4': 'flame-sword', 'fire-rod-5': 'flame-sword',
-  'water-rod-1': 'magic-rod', 'water-rod-2': 'ice-sword', 'water-rod-3': 'ice-sword', 'water-rod-4': 'ice-sword', 'water-rod-5': 'ice-sword',
-  'grass-rod-1': 'magic-rod', 'grass-rod-2': 'wind-sword', 'grass-rod-3': 'wind-sword', 'grass-rod-4': 'wind-sword', 'grass-rod-5': 'wind-sword',
-  'cap-1': 'yellow-cap', 'cap-2': 'yellow-cap', 'cap-3': 'baseball-cap', 'cap-4': 'beanie', 'cap-5': 'crown-hat',
-  'hood': 'fedora', // §145 hood dropped (user); guard G2/45G -> fedora, same effect/grade/price
-  'beret': 'wizard-hat', 'band-1': 'wizard-hat', 'band-2': 'wizard-hat', 'band-3': 'straw-hat', 'band-4': 'fedora', 'band-5': 'crown-hat',
-  'ruler-band-1': 'fedora', 'ruler-band-2': 'fedora', 'ruler-band-3': 'fedora', 'ruler-band-4': 'helmet', 'ruler-band-5': 'helmet',
-  'star-clip-1': 'snapback', 'star-clip-2': 'snapback', 'star-clip-3': 'crown-hat', 'star-clip-4': 'crown-hat', 'star-clip-5': 'crown-hat',
-});
 const GEAR = Object.freeze(FAMILIES.map(f => Object.freeze({ ...f, family: f.id })));
 const GEAR_BY_ID = Object.freeze(Object.fromEntries(GEAR.map(item => [item.id, item])));
-const emptyGear = () => ({ weapon: null, head: null, body: null });
+const emptyGear = () => ({ weapon: null, head: null });
 const hasGear = (save, id) => save.ownedGear.includes(id);
 
 function purchaseGear(save, id) {
@@ -609,9 +548,7 @@ function setGear(save, slot, id) {
 }
 
 function gearEffects(save, effect, element) {
-  // §54: body-slot items (vest/raincoat) never apply effects any more —
-  // the slot is abolished even if a legacy save still lists one.
-  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item && item.slot !== 'body' &&
+  return Object.values(save?.equipped ?? {}).map(id => GEAR_BY_ID[id]).filter(item => item &&
     (item.effect === effect || (item.effect === `element${effect[0].toUpperCase()}${effect.slice(1)}` && item.element === element)));
 }
 
@@ -644,7 +581,6 @@ function gearDescription(item) {
 // =====================================================================
 // housing.js (ported verbatim)
 // =====================================================================
-const STARTER_HOME = 'home-start';
 const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
 const HIGH_FIRST = [...RARITIES].reverse();
 const LOOT = Object.freeze({ N: [.15, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] }); // §179 (user): N drop 8%→15%
@@ -691,11 +627,6 @@ const DECOR = Object.freeze([
   { id: 'flower', name: 'はなシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
   { id: 'butterfly', name: 'ちょうちょシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
 ]);
-const LEGACY_DECOR_IDS = Object.freeze({
-  'flower-pot': 'star', 'patch-rug': 'rainbow', 'map-desk': 'pencil-pal',
-  'glass-shelf': 'crown', 'star-fountain': 'crown',
-  'sun-face': 'sun', 'galaxy': 'crown',
-});
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
 // §119 (user order): PLANET decor — the twisted drawer objects are
 // gacha-only now (no pre-placed copies on earth) and decorate the
@@ -756,7 +687,7 @@ function newHousing() {
   // 0° top, clockwise; height = world units above the surface line).
   // items[] stays the OWNED count (shop §101 + battle drops share it);
   // placing a sticker does NOT decrement it — available = owned - placed.
-  return { homes: [STARTER_HOME], items: {}, placed: {}, stickers: [], wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
+  return { items: {}, stickers: [], wins: 0, tutorial: 0, due: 5, pity: zeros(), found: [] };
 }
 const stickerPlacedCount = (housing, id) =>
   (housing.stickers ?? []).filter(p => p.itemId === id).length;
@@ -764,41 +695,24 @@ const stickerAvailable = (housing, id) =>
   Math.max(0, (housing.items[id] ?? 0) - stickerPlacedCount(housing, id));
 
 const _count = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
-const homeKey = key => typeof key === 'string' && /^[a-z][a-z0-9-]*$/.test(key) && !Object.hasOwn(Object.prototype, key);
 const knownDecor = id => typeof id === 'string' && Object.hasOwn(DECOR_BY_ID, id);
-const coordinate = value => Number.isSafeInteger(value);
 
 function housingFrom(value) {
   const state = newHousing();
-  state.homes = [...new Set([STARTER_HOME, ...(Array.isArray(value?.homes) ? value.homes.filter(homeKey) : [])])];
   for (const item of [...DECOR, ...PLANET_DECOR]) {
     const amount = _count(value?.items?.[item.id]);
     if (amount) state.items[item.id] = amount; // §101: duplicates allowed
-  }
-  // §137: legacy furniture-sticker ids migrate onto the new sticker
-  // set (same rarity) so owned counts survive.
-  for (const [legacy, id] of Object.entries(LEGACY_DECOR_IDS)) {
-    const amount = _count(value?.items?.[legacy]);
-    if (amount) state.items[id] = (state.items[id] ?? 0) + amount;
-  }
-  const migrateId = id => LEGACY_DECOR_IDS[id] ?? id;
-  for (const home of state.homes) if (Array.isArray(value?.placed?.[home])) {
-    state.placed[home] = value.placed[home].filter(item => knownDecor(migrateId(item?.id)) &&
-      coordinate(item.x) && coordinate(item.y)).map(({ id, x, y }) => ({ id: migrateId(id), x, y }));
   }
   // §102: sticker placements round-trip EXACTLY (floats preserved by
   // JSON); only shape-valid entries survive, angle normalised to
   // [0,360). No viewport clamping ever (user order: a sticker placed
   // at a tablet's sky edge may be off-screen on a phone — fine).
-  // §119: entries carry kind ('sky' sticker / 'planet' decor) and,
-  // for planet decor, layer ('back' behind hero / 'front' occluding).
-  // Old saves have neither — kind derives from the item catalog and
-  // layer defaults to 'back', so they load unchanged.
+   // 地上のかざりは前後のレイヤーを持つ。種類はアイテム一覧から判定する。
   if (Array.isArray(value?.stickers)) {
     state.stickers = value.stickers
-      .filter(p => (knownDecor(migrateId(p?.itemId)) || knownPlanetDecor(p?.itemId)) && typeof p.planet === 'string' &&
+      .filter(p => (knownDecor(p?.itemId) || knownPlanetDecor(p?.itemId)) && typeof p.planet === 'string' &&
         Number.isFinite(p.angleDeg) && Number.isFinite(p.heightAboveSurface))
-      .map(p => ({ itemId: migrateId(p.itemId), planet: p.planet,
+      .map(p => ({ itemId: p.itemId, planet: p.planet,
         kind: knownPlanetDecor(p.itemId) ? 'planet' : 'sky',
         layer: p.layer === 'front' ? 'front' : 'back',
         angleDeg: ((p.angleDeg % 360) + 360) % 360,
@@ -852,45 +766,6 @@ function awardDecor(housing, rng = Math.random) {
   return houseLoot;
 }
 
-const placementsFor = (housing, home) => housing?.placed?.[home] ?? [];
-const inPlacement = (area, x, y) => !!area && coordinate(x) && coordinate(y) &&
-  x >= area.x && y >= area.y && x < area.x + area.width && y < area.y + area.height;
-
-function furnitureAt(housing, home, x, y) {
-  return placementsFor(housing, home).find(item => inPlacement({ ...DECOR_BY_ID[item.id], x: item.x, y: item.y }, x, y));
-}
-
-function placeFurniture(housing, home, area, id, x, y) {
-  if (!housing.homes.includes(home) || !knownDecor(id) || !housing.items[id]) return false;
-  const { width, height } = DECOR_BY_ID[id];
-  if (!inPlacement(area, x, y) || !inPlacement(area, x + width - 1, y + height - 1)) return false;
-  for (let dy = 0; dy < height; dy++) for (let dx = 0; dx < width; dx++) {
-    if (furnitureAt(housing, home, x + dx, y + dy)) return false;
-  }
-  (housing.placed[home] ??= []).push({ id, x, y });
-  if (--housing.items[id] === 0) delete housing.items[id];
-  return true;
-}
-
-function storeFurniture(housing, home, x, y) {
-  if (!housing.homes.includes(home)) return false;
-  const item = furnitureAt(housing, home, x, y);
-  if (!item) return false;
-  housing.placed[home].splice(housing.placed[home].indexOf(item), 1);
-  housing.items[item.id] = (housing.items[item.id] ?? 0) + 1;
-  return true;
-}
-
-function nearestHome(homes, owned, point) {
-  let nearest, distance = Infinity;
-  for (const home of homes) {
-    if (!owned.includes(home.id)) continue;
-    const gap = Math.abs(home.x + 2 - point.x) + Math.abs(home.y + 4 - point.y);
-    if (gap < distance) { nearest = home; distance = gap; }
-  }
-  return nearest;
-}
-
 // =====================================================================
 // hero-identity.js — appearance choices replaced by the two protagonists
 // (user design: 연필군/지우개짱 replace the old male/female characters)
@@ -904,11 +779,6 @@ const APPEARANCE_LABELS = Object.freeze({ pencil: 'えんぴつくん', eraser: 
 // dialogue.js (ported verbatim)
 // =====================================================================
 const YOMIGANA = /([0-9]*\p{Script=Han}+)\(([\p{Script=Hiragana}ー]+)\)/gu;
-const MINUTE_READINGS = [
-  'れいふん', 'いっぷん', 'にふん', 'さんぷん', 'よんぷん', 'ごふん', 'ろっぷん', 'ななふん',
-  'はっぷん', 'きゅうふん', 'じゅっぷん', 'じゅういっぷん', 'じゅうにふん', 'じゅうさんぷん', 'じゅうよんぷん', 'じゅうごふん',
-];
-
 function parseDialogue(source) {
   const parts = [];
   let end = 0;
@@ -925,132 +795,24 @@ function dialogueLabel(parts, useReading = false) {
   return parts.map(part => typeof part === 'string' ? part : useReading ? part.reading : part.base).join('');
 }
 
-function closedChestDialogue(remainingMs) {
-  const minutes = Math.ceil(remainingMs / 60_000);
-  const reading = MINUTE_READINGS[minutes];
-  const suffix = [0, 1, 3, 4, 6, 8].includes(minutes % 10) ? 'ぷん' : 'ふん';
-  const time = reading ? `${minutes}分(${reading})` : `${minutes} 分(${suffix})`;
-  return {
-    name: '宝箱(たからばこ)',
-    lines: [`からっぽ。あと ${time}ほどでもう一度(いちど)開(あ)けられるよ。`],
-    cursor: 0,
-  };
-}
-
 // =====================================================================
-// content/residents.js (ported verbatim)
-// =====================================================================
-const RESIDENT_TEMPLATES = Object.freeze({
-  // ALL old-game resident templates REMOVED by user order — the monsters
-  // (リク / しずくん / はっぱまる, §15) and the guide/sign NPCs (§26 content
-  // sweep): old content does not fit the 文具世界 stationery concept. The
-  // battle system stays and will serve future stationery-world monsters;
-  // future stationery NPCs will get new templates here.
-});
-
-function placeResident(template, placement) {
-  if (!Object.hasOwn(RESIDENT_TEMPLATES, template)) throw new Error(`住人の種類が見つかりません: ${template}`);
-  return { ...RESIDENT_TEMPLATES[template], ...placement };
-}
-
-// =====================================================================
-// content/shops.js (ported verbatim)
+// フィールドの店
 // =====================================================================
 const SHOP_ROLES = Object.freeze({
-  head: { label: 'ぼうし', type: 'gear', x: 4, y: 7, ink: 0x9a7956, light: 0xe5bf8a,
-    wares: ['gear-yellow-cap', 'gear-snapback', 'gear-baseball-cap', 'gear-army-cap', 'gear-fedora', 'gear-beanie', 'gear-straw-hat', 'gear-wizard-hat', 'gear-afro-wig', 'gear-crown-hat', 'gear-helmet'] },
-  body: { label: 'ふく', type: 'gear', x: 8, y: 7, ink: 0xaf725b, light: 0xffc596,
-    wares: ['gear-vest', 'gear-raincoat'] },
-  weapon: { label: 'ぶき', type: 'gear', x: 6, y: 11, ink: 0x9a5d51, light: 0xe5b495,
-    wares: ['gear-wood-sword', 'gear-magic-rod', 'gear-iron-sword', 'gear-flame-sword', 'gear-ice-sword', 'gear-wind-sword', 'gear-lucky-sword', 'gear-thunder-spear', 'gear-star-wand', 'gear-dragon-sword'] },
-  english: { label: 'えいごの わざ', type: 'skill', x: 14, y: 7, ink: 0x577d9a, light: 0xa8d4f2,
-    wares: ['skill-wave', 'skill-tide', 'skill-water-cannon', 'skill-tsunami', 'skill-spring'] },
-  math: { label: 'さんすうの わざ', type: 'skill', x: 18, y: 7, ink: 0x696b9d, light: 0xc5c0ec,
-    wares: ['skill-spark', 'skill-sun', 'skill-fire-tornado', 'skill-dragon-breath', 'skill-campfire', 'skill-heal'] },
-  japanese: { label: 'こくごの わざ', type: 'skill', x: 16, y: 11, ink: 0x946884, light: 0xe9b2c7,
-    wares: ['skill-petal', 'skill-bloom', 'skill-vine-whip', 'skill-petal-storm', 'skill-dew'] },
+  armor: { label: 'ぼうぐ', type: 'gear' },
+  weapon: { label: 'ぶき', type: 'gear' },
+  english: { label: 'えいごの わざ', type: 'skill' },
+  math: { label: 'さんすうの わざ', type: 'skill' },
+  japanese: { label: 'こくごの わざ', type: 'skill' },
+  sticker: { label: 'シールショップ', type: 'decor' },
 });
 
-// Extra shop labels for roles that are not interior merchants.
-// 'armor' (§47) is the field weapon-b shop: originally the ぼうし (head)
-// + ふく (body) merchants combined; since §54 abolished the body slot
-// it stocks head gear only — see FIELD_SHOP_ROLES below.
-const SHOP_LABELS = Object.freeze({ armor: 'ぼうぐ', sticker: 'シールショップ' });
-
-function makeShop(id, staff) {
-  const furniture = [], targets = [];
-  for (const [role, { x, y }] of Object.entries(SHOP_ROLES)) {
-    const appearance = staff[role] === 'female' ? 'female' : 'male';
-    furniture.push({ type: 'shop-merchant', x, y: y - 1, frame: `${role}-${appearance}` });
-    furniture.push({ type: 'shop-stand', x, y, width: 3, role });
-    targets.push({ id: `${id}-merchant-${role}`, kind: 'merchant', role, x, y,
-      trigger: 'front', frontWidth: 3, markerHeight: 14 });
-  }
-  return { furniture, targets };
-}
-
-// =====================================================================
-// content/room-layouts.js (ported verbatim)
-// =====================================================================
-const ROOM_LAYOUTS = [
-  {
-    furniture: [{ type: 'bed', x: 6, y: 6 }, { type: 'shelf', x: 10, y: 5 }, { type: 'table', x: 10, y: 8 }, { type: 'plant', x: 16, y: 10 }],
-    walls: [],
-  },
-  {
-    furniture: [{ type: 'bed', x: 15, y: 6 }, { type: 'shelf', x: 8, y: 5 }, { type: 'table', x: 14, y: 8 }, { type: 'plant', x: 6, y: 11 }, { type: 'bench', x: 8, y: 9 }],
-    walls: [{ x: 11, y: 5 }, { x: 11, y: 6 }, { x: 11, y: 7 }],
-  },
-  {
-    furniture: [{ type: 'bed', x: 14, y: 6 }, { type: 'shelf', x: 14, y: 5 }, { type: 'table', x: 8, y: 8 }, { type: 'plant', x: 15, y: 10 }, { type: 'shelf', x: 11, y: 5 }],
-    walls: [{ x: 5, y: 7 }, { x: 6, y: 7 }, { x: 7, y: 7 }, { x: 12, y: 8 }, { x: 13, y: 8 }],
-  },
-  {
-    theme: 'shop', bounds: { left: 2, right: 21, top: 5, bottom: 13 },
-    furniture: [{ type: 'plant', x: 2, y: 11 }, { type: 'plant', x: 20, y: 11 }],
-    walls: [],
-  },
-  {
-    theme: 'home', bounds: { left: 8, top: 5, right: 15, bottom: 13 },
-    furniture: [{ type: 'bed', x: 13, y: 7 }, { type: 'plant', x: 14, y: 11 }],
-    walls: [],
-  },
-];
-
-// =====================================================================
-// WORLD MODEL — planet/arc based (the top-view tile engine is DELETED:
-// no tile coordinates, no grid BFS, no tile-map regions anywhere).
-// Every world position is a continuous arc position `s`: arc px along
-// the planet surface from the planet's west edge (native 1280x720-space
-// px; TILEPX = the arc length of one original content unit).
-// =====================================================================
-const TILEPX = 96;
-const arcX = (left, x) => (x - left + 0.5) * TILEPX;
-
-// Planet geometry: every planet is a FULL CIRCLE (user design: walking
-// far enough in one direction returns you to the start). The disc radius
-// is BASE_R world units, so the walkable arc is the whole circumference
-// CIRC and every arc position wraps modulo CIRC — the street has no
-// planet "ends". (BASE_R is defined here, with the world model, because
-// bootResidents() runs during initial script evaluation, long before
-// the scene section; it used to sit there and would TDZ-throw here.)
-const BASE_R = 1024;                   // legacy fallback radius only
-// (FRONT_DY deleted in §25: this is an orthographic SIDE view, not
-// perspective — the front layer shares the EXACT centre/radius of the
-// back layer; front/back depth comes only from render order and the
-// front copy's random phase offset.)
-// §34 (user-designed terrain): planet radius is a per-planet PARAMETER
-// (planet.R). The terrain is a UV-mapped ring MESH built from one
-// hand-drawn band texture — not a fixed-size disc image — so any radius
-// renders the same art at ~1:1 texel density. ACTIVE_R / CIRC track the
-// ACTIVE planet; every arc→angle conversion and wrap reads them, so
-// grounding, rotation rate (speed / R), tape placement and lap length
-// all follow from R automatically.
-let ACTIVE_R = 815; // §159 4-tile minimum
-let CIRC = 2 * Math.PI * ACTIVE_R;     // active planet's circumference — one full lap
+// 現在の惑星の半径と円周。
+let ACTIVE_R = START_PLANET.R;
+let CIRC = 2 * Math.PI * ACTIVE_R;
 function setActivePlanet(planet) {
   if (!planet) return;
-  ACTIVE_R = planet.R ?? BASE_R;
+  ACTIVE_R = planet.R;
   CIRC = 2 * Math.PI * ACTIVE_R;
 }
 const BUFFER_PX = 165;                 // camera deadzone half-width (arc px around the anchor): inside it only the hero moves, the world is still; past it the world rotates 1:1 with the player (§24)
@@ -1059,313 +821,10 @@ const wrapS = s => ((s % CIRC) + CIRC) % CIRC;
 const wrapDelta = (a, b) => { const d = wrapS(a - b); return d > CIRC / 2 ? d - CIRC : d; };
 const wrapDist = (a, b) => Math.abs(wrapDelta(a, b));
 
-const _shopAoi = makeShop('aoi', { head: 'female', body: 'male', weapon: 'female',
-  english: 'male', math: 'female', japanese: 'male' });
-
-// Tape strips: the walkable washi-tape roads between planets (kept
-// mechanic). Standing at a tape and interacting travels to the other end.
-const TAPES = Object.freeze([
-  { id: 'tape-north', kind: 'tape', planet: 'ichichome', s: 1351, // §159 4-tile earth, boss/tape 95°
-    toPlanet: 'north-bank', toS: 2026 }, // §190 school tape 95° on R=1222
-  { id: 'tape-south', kind: 'tape', planet: 'north-bank', s: 2026, // §190
-    toPlanet: 'ichichome', toS: 1351 }, // §159
-  // §191 (user): sky-blue tape school -> village (planet 3), guarded
-  // by the teacher boss; return tape on village is unguarded.
-  { id: 'tape-village', kind: 'tape', planet: 'north-bank', s: 5865, // 275° on R=1222
-    toPlanet: 'village', toS: 2026, tex: 'tape-sky2', guard: true },
-  { id: 'tape-school', kind: 'tape', planet: 'village', s: 2026, // 95°
-    toPlanet: 'north-bank', toS: 5865, tex: 'tape-sky2' },
-]);
-
-const PLANET_ICHICHOME = {
-  id: 'ichichome', name: 'つくえのなかのせかい', disc: 'disc-earth', nextDisc: 'next-mint', R: 815, // §159: 4 band tiles (circ≈5121), minimum world size
-  left: -6, tiles: 32, saveY: 8, minS: 24, maxS: 5056,
-  houses: [
-    { id: STARTER_HOME, title: 'わたしの いえ', planet: 'ichichome', s: arcX(-6, 6), doorS: arcX(-6, 6),
-      layout: 4, signpost: true,
-      placement: { x: 9, y: 6, width: 3, height: 3 },
-      interactables: [{ id: 'home-furniture-sign', kind: 'decorate', x: 12, y: 10, asset: 'signpost' }] },
-    { id: 'asa', title: '朝日の家', planet: 'ichichome', s: arcX(-6, 4), doorS: arcX(-6, 4), layout: 0,
-      interactables: [{ kind: 'chest', id: 'asa', x: 15, y: 6, gold: 5 }] },
-    { id: 'aoi', title: 'ぶきや', planet: 'ichichome', s: arcX(-6, 15), doorS: arcX(-6, 15), layout: 3,
-      signpost: true,
-      furniture: _shopAoi.furniture, interactables: _shopAoi.targets },
-    { id: 'hanami', title: '花だなの家', planet: 'ichichome', s: arcX(-6, 4) + 260, doorS: arcX(-6, 4) + 260, layout: 2,
-      interactables: [{ kind: 'chest', id: 'hanami', x: 7, y: 6, gold: 7 }] },
-    { id: 'minato', title: '運河のそばの家', planet: 'ichichome', s: arcX(-6, 15) + 260, doorS: arcX(-6, 15) + 260, layout: 0, mirror: true,
-      interactables: [{ kind: 'chest', id: 'minato', x: 7, y: 6, gold: 6 }] },
-  ],
-  // Planet-native placement (§23, user top priority #2): designed in arc
-  // coordinates over the FULL circumference — the old layout squeezed the
-  // top-view street map's coordinates into s∈[24,2496] (38% of the circle),
-  // crowded and overlapping, with the back side empty. Fixed points the
-  // design respects: spawn s=5520 (§147 antipode of boss), tape s=1680 (zone kept clear of
-  // props), dressing signposts s=1704/336, lot signposts at s=1435/2299.
-  // Rhythm: plaza cluster near spawn, then alternating
-  // trees (variants alternate), lamps at long intervals, and quiet
-  // negative-space stretches on the back side with only low accents.
-  // Every centre gap ≥ the two sprites' half-width sum (no overlaps).
-  props: [ // §159 scaled to 4-tile circumference
-    { type: 'shrub-bed', s: 166 },
-    { type: 'tree', s: 466 }, { type: 'tree-gold', s: 700 },
-    { type: 'bench', s: 840 },
-    { type: 'flowers', s: 1254 },
-    { type: 'lamp', s: 1654 },
-    { type: 'tree', s: 1800 }, { type: 'flowers', s: 2034 },
-    { type: 'tree-gold', s: 2300 }, { type: 'shrub-bed', s: 2566 },
-    { type: 'lamp', s: 2900 },
-    { type: 'tree', s: 3200 }, { type: 'flowers', s: 3500 },
-    { type: 'tree-gold', s: 3766 }, { type: 'planter-pink', s: 3966 },
-    { type: 'bench', s: 4134 },
-  ],
-  // Content sweep (§26, user blanket order): ALL old-game field content
-  // is deleted — the fish-feed spot and the ported guide/sign NPCs with
-  // their old dialogue are gone. The two signposts remain as pure
-  // set-dressing (no text, no talk target) at their §23 fixed points.
-  spots: [],
-  signs: [1568, 576], // §159 scaled
-  residents: [],
-};
-
-// §190 (user, 2026-12-14): WORLD 2 = school, 6 band tiles
-// (R=1222, circ≈7679). Replaces the north-bank placeholder; the id
-// stays 'north-bank' so existing saves/housing keep working.
-// Floor band = user-approved school corridor cross-section
-// (bright wood floor / concrete slab+pipes / earth). Content
-// (shops common, clinic, vending, piggy, foes, teacher boss
-// guarding the tape) lives in placements.js like world 1.
-const PLANET_NORTH_BANK = {
-  id: 'north-bank', name: 'がっこう', disc: 'disc-mint', nextDisc: 'next-earth', R: 1222,
-  band: { tex: 'band-school', fill: 0x4a3423 },
-  left: 9, tiles: 17, saveY: -9, minS: 24, maxS: 1056,
-  houses: [],
-  props: [],
-  spots: [],
-  signs: [],
-  residents: [],
-};
-
-// §191 planet 3 stub: village, 6 tiles (R=1222), reachable via the
-// sky-blue tape; content = common shops/clinic/vending/piggy +
-// school foes for now (village art/enemies not yet designed).
-const PLANET_VILLAGE = {
-  id: 'village', name: 'まち', disc: 'disc-mint', nextDisc: 'next-earth', R: 1222,
-  band: { tex: 'band-variant1-drawer', fill: 0x6e5036 },
-  left: 9, tiles: 17, saveY: -20, minS: 24, maxS: 1056,
-  houses: [], props: [], spots: [], signs: [], residents: [],
-};
-const PLANETS = Object.freeze([PLANET_ICHICHOME, PLANET_NORTH_BANK, PLANET_VILLAGE]);
-
-
-// =====================================================================
-// World model runtime: derived indexes, rooms (continuous px), resident
-// boot + continuous arc behaviour, field-target picking, save bridging.
-// =====================================================================
-const HOUSES = PLANETS.flatMap(planet => planet.houses);
-const RESIDENTS = PLANETS.flatMap(planet => planet.residents);
-const HOUSE_BY_ID = new Map(HOUSES.map(house => [house.id, house]));
-const PLANET_BY_ID = Object.fromEntries(PLANETS.map(planet => [planet.id, planet]));
-const EMPTY = Object.freeze([]);
-const DOOR_TARGETS = HOUSES.map(h => ({ id: h.id, kind: 'door', house: h, planet: h.planet, s: h.doorS }));
-// Pace (user tuning 2026-12-09/10): the original pacing (one content
-// unit per 138 ms = 695.7 world units/s) was too fast to control. The
-// §14 cut to ≈450 (SPEED_SCALE 0.647) was still too fast, so ALL
-// movement — player and residents — is scaled by SPEED_SCALE ≈ 0.4313:
-// player top speed is now ≈ 300 world units/s (≈43% of the original).
-// Motion is a pure step function (§24): full speed instantly on press,
-// instant stop on release — no acceleration or deceleration anywhere.
+// フィールドでは加減速せず、一定の速度で移動する。
 const SPEED_SCALE = 0.4313;
 const WORLD_SPEED = TILEPX / 0.138 * SPEED_SCALE;
-const chasesIntoBattle = npc => npc.kind === 'foe' && npc.movement === 'chase';
-
-const roomCellX = x => (x - 11 + 0.5) * TILEPX;
-const roomEntryS = () => roomCellX(11);
-
-function roomFor(id) {
-  const house = HOUSE_BY_ID.get(id);
-  if (!house) return null;
-  const layout = ROOM_LAYOUTS[house.layout];
-  const bounds = layout.bounds ?? { left: 5, top: 5, right: 18, bottom: 13 };
-  const conv = item => {
-    const x = house.mirror ? 22 - item.x : item.x;
-    return { ...item, x, sx: roomCellX(x), widthPx: (item.width ?? 1) * TILEPX };
-  };
-  return {
-    house, theme: layout.theme, bounds,
-    boundsPx: { min: (bounds.left - 11) * TILEPX, max: (bounds.right - 11) * TILEPX },
-    furniture: [...layout.furniture, ...(house.furniture ?? [])].map(conv),
-    interactables: (house.interactables ?? []).map(conv),
-    entryS: roomEntryS(),
-    exit: { id, kind: 'exit', house, sx: roomCellX(11) },
-  };
-}
-
-// 1D movement clamp: with all collision removed (user order), this is
-// just the room-end clamp now. Street movement does NOT use it: the
-// planet is a full circle and wraps via wrapS (see the world model).
-function clampMove(from, to, intervals, min, max) {
-  return Math.min(max, Math.max(min, to));
-}
-
-// ---------------------------------------------------------------------
-// Residents: boot + continuous behaviour along the arc.
-// Speeds derive from the original per-tile intervals (TILEPX per
-// interval), so pacing matches the original game.
-// ---------------------------------------------------------------------
-function bootResidents(save) {
-  const list = RESIDENTS.map(item => ({
-    ...item, homeS: item.s, patrolDir: 1, moving: false, alerted: false,
-    hidden: item.kind === 'foe' && (save.defeated[item.id] ?? 0) > save.steps,
-  }));
-  if (save.map === 'street') {
-    const pp = save.y <= -15 ? 'village' : save.y < -5 ? 'north-bank' : 'ichichome';
-    const ps = arcFromTiles(PLANET_BY_ID[pp], save.x);
-    for (const npc of list) {
-      if (!npc.patrolS && npc.planet === pp && wrapDist(npc.s, ps) < TILEPX * 0.6) {
-        npc.s = ps + (npc.s >= ps ? TILEPX : -TILEPX);
-      }
-    }
-  }
-  return list;
-}
-
-// ---------------------------------------------------------------------
-// Field foes (§48): stationery-world monsters placed by placements.js
-// 'foe' entries — sprite AND trigger derive from the same entry (the
-// clinicTargets / shopTargets pattern). ENEMY SIZE CLASSES (user):
-// 소 = 80% of the player (~150 units) ≈ 120 tall, 중 = 100% ≈ 150,
-// 대 = 150% ≈ 225. The stapler is 소가. Stats are TEST values
-// (modelled on the original Lv1 leaf foe: hp36 / power5 / gold7 /
-// exp6) — flagged as such in PORT_REPORT §48.
-// Rig: 2 parts cut from ONE generated original (work/cut_stapler.py,
-// reassembly 0 missing px). The arm pivots on the rear hinge
-// (canvas px, final 180×87 canvas — §49: scaled to 75% of the §48
-// 240×116 after the user played it and said "너무 커") for the
-// 딸깍 click/slam.
-// ---------------------------------------------------------------------
-// §165 (user): enemy gold reverted to pre-×10 (7/9/12/40); shop prices stay ×10 (§155).
-const FOE_TYPES = Object.freeze({
-  stapler: {
-    kind: 'foe', name: 'ホチくん', element: 'grass', subject: 'japanese',
-    battlePlan: { cycle: ['leaf-strike', 'charge', 'guard', 'leaf-renew'] }, skillGrade: 1,
-    level: 1, hp: 30, power: 4, gold: 7, exp: 6, interval: 1100,
-    sizeClass: '소', texBase: 'foe-stapler-base', texArm: 'foe-stapler-arm',
-    rig: Object.freeze({ canvas: [180, 87], hinge: [9.8, 68.0], clickRad: 0.09 }),
-  },
-  // §134 (user approved art): triangle ruler 중/water, scotch-tape
-  // dispenser 소/fire, horseshoe-magnet boss 대 guarding the tape.
-  // Rig: top part cut from the same original sways on a mid hinge
-  // (overlap hides the seam); no limbs.
-  triangle: {
-    kind: 'foe', name: 'さんかくじくん', element: 'water', subject: 'english',
-    battlePlan: { cycle: ['water-shot', 'charge', 'guard', 'water-renew'] }, skillGrade: 1,
-    level: 2, hp: 40, power: 5, gold: 12, exp: 11, interval: 1300,
-    sizeClass: '중', texBase: 'foe-triangle-base', texArm: 'foe-triangle-arm',
-    rig: Object.freeze({ canvas: [158, 150], hinge: [79, 82.5], clickRad: 0.07 }),
-  },
-  scotch: {
-    kind: 'foe', name: 'テープくん', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 1,
-    level: 1, hp: 30, power: 4, gold: 9, exp: 8, interval: 1000,
-    sizeClass: '소', texBase: 'foe-scotch-base', texArm: 'foe-scotch-arm',
-    rig: Object.freeze({ canvas: [224, 120], hinge: [112, 66], clickRad: 0.06 }),
-  },
-  magnet: {
-    kind: 'foe', name: 'じしゃくおう', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass', 'magnet-renew'] }, skillGrade: 1,
-    level: 3, hp: 100, power: 7, gold: 40, exp: 30, interval: 1600,
-    sizeClass: '대', boss: true, guardOffset: 45,
-    texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
-    rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
-  },
-  // §190 WORLD 2 (user-approved art, sizes user-set: drawing 소,
-  // textbook/eraser 중, teacher boss 대). Parts cut from ONE
-  // original each (work/cut_world2.py): limbs/ears/feet/strap
-  // rotate on their hinges — no squash, ever.
-  drawing: {
-    kind: 'foe', name: 'えのこ', element: 'grass', subject: 'japanese',
-    battlePlan: { cycle: ['leaf-strike', 'charge', 'guard', 'leaf-renew'] }, skillGrade: 2,
-    level: 3, hp: 45, power: 6, gold: 14, exp: 14, interval: 1100,
-    sizeClass: '소', texBase: 'foe-drawing-base',
-    rig: Object.freeze({ canvas: [119, 120], clickRad: 0.35, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-drawing-armL', hinge: [11.3, 62.4] },
-      { role: 'armR', tex: 'foe-drawing-armR', hinge: [105.3, 57.6] },
-      { role: 'legL', tex: 'foe-drawing-legL', hinge: [53.6, 100.8] },
-      { role: 'legR', tex: 'foe-drawing-legR', hinge: [66, 100.8] },
-    ]) }),
-  },
-  textbook: {
-    kind: 'foe', name: 'きょうかしょくん', element: 'water', subject: 'english',
-    battlePlan: { cycle: ['water-shot', 'charge', 'guard', 'water-renew'] }, skillGrade: 2,
-    level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
-    sizeClass: '중', texBase: 'foe-textbook-base',
-    rig: Object.freeze({ canvas: [233, 150], clickRad: 0.35, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-textbook-armL', hinge: [29.1, 75] },
-      { role: 'armR', tex: 'foe-textbook-armR', hinge: [215.5, 79.5] },
-      { role: 'legL', tex: 'foe-textbook-legL', hinge: [110.7, 122.2] },
-      { role: 'legR', tex: 'foe-textbook-legR', hinge: [131.6, 122.2] },
-    ]) }),
-  },
-  eraser: {
-    kind: 'foe', name: 'こくばんけしくん', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['ember-strike', 'charge', 'guard', 'ember-renew'] }, skillGrade: 2,
-    level: 4, hp: 60, power: 7, gold: 18, exp: 18, interval: 1200,
-    sizeClass: '중', texBase: 'foe-eraser-base',
-    rig: Object.freeze({ canvas: [91, 150], clickRad: 0.18, parts: Object.freeze([
-      { role: 'earL', tex: 'foe-eraser-earL', hinge: [19.1, 14.2] },
-      { role: 'earR', tex: 'foe-eraser-earR', hinge: [58.2, 14.2] },
-      { role: 'strap', tex: 'foe-eraser-strap', hinge: [79.6, 71.2] },
-      { role: 'footL', tex: 'foe-eraser-footL', hinge: [18.2, 132.8] },
-      { role: 'footR', tex: 'foe-eraser-footR', hinge: [64.6, 132.8] },
-    ]) }),
-  },
-  teacher: {
-    kind: 'foe', name: 'せんせい', element: 'fire', subject: 'math',
-    battlePlan: { cycle: ['teacher-fire', 'teacher-water', 'teacher-grass', 'teacher-renew'] }, skillGrade: 2,
-    level: 6, hp: 140, power: 9, gold: 80, exp: 60, interval: 1500,
-    sizeClass: '대', boss: true, guardOffset: 45,
-    texBase: 'foe-teacher-base',
-    rig: Object.freeze({ canvas: [180, 225], clickRad: 0.4, parts: Object.freeze([
-      { role: 'armL', tex: 'foe-teacher-armL', hinge: [45, 94.5] },
-      { role: 'armR', tex: 'foe-teacher-armR', hinge: [151.2, 90] },
-      { role: 'legL', tex: 'foe-teacher-legL', hinge: [72, 172.1] },
-      { role: 'legR', tex: 'foe-teacher-legR', hinge: [115.2, 172.1] },
-    ]) }),
-  },
-});
-const FOE_SINK = 4;   // §48 addendum: foe base bottom aligns with the hero's foot line — measured in the rendered frame (analyze48fix.py): sink 5 put the 240-wide plate's drawn bottom within ~2px of the feet's depth at the §48 size; §49 scales it with the sprite (5 × 0.75 ≈ 4) and re-measures. The battle foe uses this same sink + tangent rotation (see foe update)
-// 딸깍 click-spark anchor (§49 ADD, user): the sparks burst from the
-// stapler's MOUTH (front jaw / staple exit), NOT the rear hinge.
-// Canvas px (180×87): the arm's flat front underside spans x≈153–167
-// with its bottom at y≈56; at full slam (arm rotated clickRad about
-// the hinge) the jaw lands on the base top (y≈69) at x≈160. Anchor =
-// canvas (160, 70) → dx = 160 − 180/2 = +70 arc units from the foe's
-// ground centre (sign flips with facing), dy = 87 − 70 = 17 units
-// above the sprite's bottom edge.
-const FOE_MOUTH_DX = 70, FOE_MOUTH_DY = 17;
-
-function bootFoes(save) {
-  const list = [];
-  if (typeof PLACEMENTS === 'undefined' || !PLACEMENTS) return list;
-  for (const [planetId, cfg] of Object.entries(PLACEMENTS)) {
-    const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-    (cfg?.back ?? []).filter(e => e.type === 'foe').forEach((e, i) => {
-      const type = FOE_TYPES[e.foe];
-      if (!type) return;
-      const id = `foe-${e.foe}-${planetId}-${i}`;
-      const circP = 2 * Math.PI * R; // §190 wrap on THIS planet (school R≠world1)
-      const homeS = ((e.deg ?? 0) * Math.PI / 180 * R % circP + circP) % circP;
-      const half = (e.range ?? 6) * Math.PI / 180 * R;
-      list.push({ ...type, id, planet: planetId, foeType: e.foe,
-        s: homeS, homeS, patrolS: [homeS - half, homeS + half],
-        patrolDir: 1, moving: false, alerted: false,
-        hidden: (save.defeated[id] ?? 0) > save.steps });
-    });
-  }
-  return list;
-}
-
-const arcFromTiles = (planet, x) => (x - planet.left + 0.5) * TILEPX;
+const FOE_SINK = 4;
 
 function patrolStep(npc, speed, dt) {
   const [a, b] = npc.patrolS;
@@ -1377,54 +836,20 @@ function patrolStep(npc, speed, dt) {
   npc.moving = true;
 }
 
-// Returns 'contact' when a chasing foe reaches the player.
-function stepResident(npc, player, dt) {
-  npc.moving = false;
-  if (npc.hidden || !npc.movement) return null;
-  const speed = TILEPX / (npc.interval / 1000) * SPEED_SCALE;
-  const same = player && player.planet === npc.planet;
-  // All arc distances/directions are wrap-aware: the planet is a circle.
-  const gap = same ? wrapDist(player.s, npc.s) : Infinity;
-  if (npc.movement === 'patrol') {
-    patrolStep(npc, speed, dt);
-  } else if (npc.movement === 'chase') {
-    if (!same || gap > npc.notice * TILEPX) { npc.alerted = false; return null; }
-    npc.alerted = true;
-    if (gap <= TILEPX * 0.55) return 'contact';
-    const dir = Math.sign(wrapDelta(player.s, npc.s)); // shortest way around
-    npc.s = wrapS(npc.s + dir * speed * dt);
-    npc.facing = dir < 0 ? 'left' : 'right';
-    npc.moving = true;
-  } else if (npc.movement === 'flee') {
-    if (same && gap <= npc.notice * TILEPX) {
-      const dir = Math.sign(wrapDelta(npc.s, player.s)) || 1; // directly away
-      npc.s = wrapS(npc.s + dir * speed * dt); // no planet ends: fleeing wraps too
-      npc.facing = dir < 0 ? 'left' : 'right';
-      npc.moving = true;
-    } else {
-      patrolStep(npc, speed, dt);
-    }
-  }
-  return null;
-}
-
 // ---------------------------------------------------------------------
-// Field targets: nearest reachable trigger wins. Every zone below was
-// chosen so it is reachable on the arc / in the room (doors included).
+// フィールドのアクションを距離と優先度で選ぶ。
 // ---------------------------------------------------------------------
-const TARGET_RANGE = { door: 1.7, talk: 1.7, foe: 1.7, chest: 1.6, merchant: 1.8,
-  decorate: 1.6, exit: 1.7, tape: 1.7, clinic: 1.7, signpost: 1.7, vending: 1.7, piggy: 1.1 };
+const TARGET_RANGE = { foe: 1.7, merchant: 1.8, tape: 1.7, clinic: 1.7, signpost: 1.7, vending: 1.7, piggy: 1.1 };
 
 // Type priority when several targets are in range (user order): foes first,
 // signs last — nearest wins only within the same priority class. Interactions
 // are proximity-only: no facing gates (there is no up/down input any more).
-const TARGET_PRIORITY = { foe: 0, talk: 1, door: 2, tape: 2, exit: 2, clinic: 2,
-  merchant: 3, vending: 3, chest: 4, decorate: 4, piggy: 4, signpost: 5 };
+const TARGET_PRIORITY = { foe: 0, tape: 2, clinic: 2, merchant: 3, vending: 3, piggy: 4, signpost: 5 };
 function targetPriority(t) {
   return TARGET_PRIORITY[t.kind] ?? 6;
 }
 
-function pickFieldTarget(cands, pos, facing) {
+function pickFieldTarget(cands, pos) {
   // Two tiers: a target you are standing on (<= 0.35 tile) always wins —
   // every trigger stays reachable at its own spot — otherwise type
   // priority decides, nearest first within the same class.
@@ -1433,11 +858,9 @@ function pickFieldTarget(cands, pos, facing) {
   let close, closeD = Infinity;
   for (const t of cands) {
     if (!t || !typeOf(t, FIELD_TYPES)) continue;
-    const tp = t.s ?? t.sx;
-    if (tp === undefined) continue;
-    const d = wrapDist(tp, pos); // wrap-aware (room coords << CIRC/2, identical there)
-    let range = (TARGET_RANGE[t.kind] ?? 1.2) * TILEPX;
-    if (t.kind === 'merchant') range = (((t.frontWidth ?? 3) / 2) + 0.3) * TILEPX;
+    if (t.s === undefined) continue;
+    const d = wrapDist(t.s, pos);
+    const range = (TARGET_RANGE[t.kind] ?? 1.2) * TILEPX;
     if (d > range) continue;
     if (d <= CLOSE_PX && d < closeD) { close = t; closeD = d; }
     const p = targetPriority(t);
@@ -1447,56 +870,19 @@ function pickFieldTarget(cands, pos, facing) {
 }
 
 // ---------------------------------------------------------------------
-// Save bridging: the save FORMAT is unchanged (same key/version/fields,
-// x/y included). Runtime positions live in planet/arc space; x/y are
-// derived at the save boundary (and converted back on load).
+// セーブ時は座標をタイル単位に変換し、ゲーム内では円周上の距離で扱う。
 // ---------------------------------------------------------------------
 function initRuntimePosition() {
-  if (state.map === 'street') {
-    state.planet = state.y <= -15 ? 'village' : state.y < -5 ? 'north-bank' : 'ichichome';
-    state.s = wrapS(arcFromTiles(PLANET_BY_ID[state.planet], state.x));
-    state.roomS = 0;
-  } else {
-    const room = roomFor(state.map);
-    state.planet = room ? room.house.planet : 'ichichome';
-    state.roomS = roomCellX(state.x);
-    state.s = room ? room.house.doorS : arcFromTiles(PLANET_BY_ID.ichichome, 10);
-  }
-  setActivePlanet(PLANET_BY_ID[state.planet]);
+  const planet = PLANET_BY_ID[state.planet] ?? PLANETS.find(p => p.saveY === state.y) ?? START_PLANET;
+  state.planet = planet.id;
+  setActivePlanet(planet);
+  state.s = wrapS(arcFromTiles(planet, state.x));
 }
 
 function syncSaveCoords() {
-  if (state.map === 'street') {
-    const P = PLANET_BY_ID[state.planet] ?? PLANET_BY_ID.ichichome;
-    // x stays an unbounded tile index (the format only requires an
-    // integer): with wrap-around the arc spans ~67 tiles — more than the
-    // old map's `tiles` count — and clamping here would teleport
-    // positions on the planet's back side back into the segment.
-    state.x = P.left + Math.floor(state.s / TILEPX);
-    state.y = P.saveY;
-  } else {
-    state.x = 11 + Math.round(state.roomS / TILEPX - 0.5);
-    state.y = 12;
-  }
-}
-
-function applyHomeRespawn(save) {
-  const room = save.map !== 'street' ? roomFor(save.map) : null;
-  const here = save.map === 'street'
-    ? { planet: save.planet, s: save.s ?? 0 }
-    : { planet: room?.house.planet, s: room?.house.doorS ?? 0 };
-  let best = null, bestD = Infinity;
-  for (const h of HOUSES) {
-    if (!h.placement || !save.housing.homes.includes(h.id)) continue;
-    const d = h.planet === here.planet ? wrapDist(h.s, here.s) : 1e9 + Math.abs(h.s);
-    if (d < bestD) { bestD = d; best = h; }
-  }
-  if (!best) return false;
-  save.map = best.id;
-  save.planet = best.planet;
-  save.roomS = roomEntryS();
-  save.facing = 'up';
-  return true;
+  const planet = PLANET_BY_ID[state.planet] ?? START_PLANET;
+  state.x = planet.left + Math.floor(state.s / TILEPX);
+  state.y = planet.saveY;
 }
 
 
@@ -1505,45 +891,14 @@ function applyHomeRespawn(save) {
 // travel mechanic from the current build, added as a field type)
 // =====================================================================
 const FIELD_TYPES = Object.freeze({
-  door: {
-    label: target => `${target.house?.title ?? '家'}に入る`, icon: 'door', markerHeight: 27,
-    run: (target, context) => { bridge.sound('panel-open'); context.enterHouse(target.house); }, // §186
-  },
-  exit: {
-    label: '外に出る', icon: 'door',
-    run: (target, context) => { bridge.sound('panel-close'); context.exitHouse(target.house); }, // §186
-  },
-  talk: {
-    label: '話す・読む', icon: 'talk',
-    run: (target, context) => { bridge.sound('bubble'); context.showDialogue({ name: target.name, lines: target.lines, cursor: 0 }); }, // §186
-  },
   foe: {
     label: target => target.duel ? '対戦する' : '戦う', icon: 'battle',
     run: (target, context) => context.startBattle(target),
   },
   merchant: {
-    label: target => `${SHOP_ROLES[target.role]?.label ?? SHOP_LABELS[target.role] ?? target.role}を みる`,
-    // Field shops (§47) carry their own per-shop icon; interior
-    // merchants fall back to the generic merchant glyph.
-    icon: target => target.shopIcon ?? 'merchant', markerHeight: 27,
+    label: target => `${SHOP_ROLES[target.role]?.label ?? target.role}を みる`,
+    icon: target => target.shopIcon, markerHeight: 27,
     run: (target, context) => context.openShop(target.role),
-  },
-  decorate: {
-    label: 'かぐを かざる', icon: 'decorate',
-    run: (target, context) => { bridge.sound('panel-open'); context.openDecoration(); }, // §186
-  },
-  chest: {
-    label: '宝箱を調べる', icon: 'chest', originY: .86,
-    texture: (target, state, now) => (state.chests[target.id] ?? 0) > now
-      ? target.openAsset ?? 'chest-open' : target.asset ?? 'chest',
-    refreshAt: (target, state) => state.chests[target.id],
-    run(target, context) {
-      const reward = openChest(context.state, target, context.now());
-      bridge.sound(reward.gold ? 'coin' : 'click'); // §186
-      if (!reward.gold) return context.showDialogue(closedChestDialogue(reward.remaining));
-      context.floatAt(target, `+${reward.gold}G`);
-      return context.fieldChanged();
-    },
   },
   tape: {
     label: 'テープで 移動する', icon: 'travel', markerHeight: 27,
@@ -1586,28 +941,12 @@ function fieldPresentation(target, types = FIELD_TYPES) {
   return { label, icon, markerHeight: target.markerHeight ?? type.markerHeight ?? 26 };
 }
 
-function fieldVisual(target, state, now, types = FIELD_TYPES) {
-  const type = typeOf(target, types);
-  const texture = type?.texture?.(target, state, now) ?? target.asset;
-  return texture ? { texture, ...(target.frame === undefined ? {} : { frame: target.frame }),
-    originY: target.originY ?? type?.originY ?? .88 } : null;
-}
-
-function nextFieldRefresh(targets, state, now, types = FIELD_TYPES) {
-  let soonest = Infinity;
-  for (const target of targets) {
-    const at = typeOf(target, types)?.refreshAt?.(target, state);
-    if (at > now && at < soonest) soonest = at;
-  }
-  return soonest;
-}
-
 function makeFieldRunner(types = FIELD_TYPES) {
   const active = new Set();
   return (target, context) => {
     const run = typeOf(target, types)?.run;
     if (!run) return false;
-    const key = JSON.stringify([context.state.map, target.kind, target.id ?? target.s ?? target.sx]);
+    const key = JSON.stringify([target.kind, target.id ?? target.s]);
     if (active.has(key)) return false;
     active.add(key);
     try {
@@ -1628,29 +967,6 @@ function makeFieldRunner(types = FIELD_TYPES) {
 // =====================================================================
 // battle/enemy-patterns.js (ported verbatim)
 // =====================================================================
-const ENEMY_SKILLS = Object.freeze({
-  // §154: normal mob = own-element skill + charge + guard + heal.
-  // Charge boosts its next strike; guard nullifies the player's next hit (§173).
-  'water-shot': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english' },
-  'water-renew': { name: 'わきみず', heal: 6 },
-  'ember-strike': { name: 'ひのたま', style: 'math', element: 'fire', subject: 'math' },
-  'ember-renew': { name: 'たきび', heal: 6 },
-  'leaf-strike': { name: 'はなびら', style: 'japanese', element: 'grass', subject: 'japanese' },
-  'leaf-renew': { name: 'もりのしずく', heal: 6 },
-  'charge': { name: 'ちからを ためる', chargeAction: true },
-  'guard': { name: 'まもる', guardAction: true },
-  // §134/§154 boss: 3 element skills + heal, all G1 on planet1.
-  'magnet-fire': { name: 'かえん', style: 'math', element: 'fire', subject: 'math', extra: 1 },
-  'magnet-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 1 },
-  'magnet-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 1 },
-  'magnet-renew': { name: 'じりょくかいふく', heal: 20 },
-  // §190 teacher boss: 3 element skills + heal, G2.
-  'teacher-fire': { name: 'かえん', style: 'math', element: 'fire', subject: 'math', extra: 2 },
-  'teacher-water': { name: 'みずでっぽう', style: 'english', element: 'water', subject: 'english', extra: 2 },
-  'teacher-grass': { name: 'はっぱカッター', style: 'japanese', element: 'grass', subject: 'japanese', extra: 2 },
-  'teacher-renew': { name: 'きゅうけい', heal: 24 },
-});
-
 // §171 (user order): the boss's element rotates each turn, synced
 // with its attack cycle (fire->water->grass->heal): on a turn where
 // it will use a fire skill it IS fire (weak to water), etc. The
@@ -2036,7 +1352,7 @@ const advanceControls = (cmd, label, { pending = false, description } = {}) =>
   `<img class="advance-cue" src="assets/icon-advance.png" alt=""${pending ? ' hidden' : ''}>
    <button type="button" class="advance-hit" data-cmd="${cmd}" aria-label="${html(label)}"${description ? ' aria-description="' + html(description) + '"' : ''}></button>`;
 
-const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'door', 'travel', 'chest', 'merchant', 'decorate', 'heal',
+const FIELD_UI_ART = Object.freeze(['idle', 'talk', 'battle', 'travel', 'heal',
   'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending', 'piggy']);
 const actionPicture = id => `assets/icon-${FIELD_UI_ART.includes(id) ? id : 'idle'}.png`;
 const dialogueSegmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
@@ -2170,7 +1486,7 @@ function makePanels() {
     const previous = content.querySelector('.merchant-list');
     if (previous?.dataset.merchant) shopScroll[previous.dataset.merchant] = previous.scrollTop;
     const y = shopScroll[role] ?? 0;
-    content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role]?.label ?? SHOP_LABELS[role] ?? role)}">
+    content.innerHTML = `<section class="merchant-panel" aria-label="${html(SHOP_ROLES[role]?.label ?? role)}">
       <div class="skills shop-list merchant-list" data-merchant="${role}">${items}</div>
     </section>`;
     const list = content.querySelector('.merchant-list');
@@ -2461,7 +1777,8 @@ function makePanels() {
     debugMenu() {
       content.innerHTML = `<div class="ui town-menu">
         <div class="panel-head"><h2 class="section-name">デバッグメニュー</h2></div>
-        <div class="menu-actions">
+        <div class="menu-actions debug-actions">
+          ${PLANETS.map((planet, i) => button(`ワールド${i + 1}：${planet.name}へ`, 'debug-jump', { arg: planet.id })).join('')}
           ${button('おかね +1000', 'debug-gold')}${button('ボス撃破記録リセット', 'debug-boss-reset')}${button('キャラクター初期化', 'debug-reset')}
         </div>
       </div>`;
@@ -2703,7 +2020,7 @@ function makePanels() {
     },
     equipment(state) {
       // §54: the menu shows weapon + head only — no body (clothes) slot.
-      const slots = Object.entries(GEAR_SLOTS).filter(([slot]) => slot !== 'body').map(([slot, label]) => {
+      const slots = Object.entries(GEAR_SLOTS).map(([slot, label]) => {
         const item = GEAR_BY_ID[state.equipped[slot]];
         return gearButton(item, 'pick-equipment', slot, `${label} ・ ${item?.name ?? 'なし'}`,
           item ? gearDescription(item) : 'えらんで そうびする');
@@ -2718,16 +2035,6 @@ function makePanels() {
       // §58: no panel title, no もどる row (toolbar ✕ steps back).
       content.innerHTML = panel(null,
         `<div class="panel-body skills shop-list">${remove}${items || '<p class="caption">つけられる そうびを もっていないよ。</p>'}</div>`);
-    },
-    decoration(housing, selected, message = '') {
-      const items = DECOR.filter(item => housing.items[item.id]).map(item =>
-        `<button type="button" class="skill decor-entry" data-cmd="select-decor" data-arg="${item.id}" aria-pressed="${selected === item.id}">
-          ${decorPicture(item)}<span class="label">${decorLabel(item)}</span><small>${item.width}×${item.height} ・ ${housing.items[item.id]}こ</small></button>`).join('');
-      content.innerHTML = panel('かぐを かざる',
-        `<div class="panel-body skills shop-list decor-list">${items || '<p class="caption">しまってある かぐは ないよ。</p>'}</div>`,
-        `<span class="caption" role="status">${html(message || (selected === 'store' ? 'しまう かぐを タッチ' : 'かぐを えらんで、マスを タッチ'))}</span>
-          ${confirmActions(button('おわる', 'close-decoration', { primary: true }),
-            `<button type="button" class="action" data-cmd="select-decor" data-arg="store" aria-pressed="${selected === 'store'}">しまう</button>`)}`);
     },
     review(notes, page) {
       // §58: no もどる in the footer — pagination stays, ✕ steps back.
@@ -2836,14 +2143,15 @@ function makePanels() {
 // files. Existing sound toggle mutes everything; playback starts on
 // first user gesture.
 // =====================================================================
+const BGM_FILES = { title: 'bgm-title', battle: 'bgm-battle', boss: 'bgm-boss',
+  ...Object.fromEntries(PLANETS.map(p => [p.id, p.bgm])) };
+const SFX_NAMES = ['coin','correct','wrong','hit','hit-big','hurt','heal',
+  'guard','guard-tick','charge','battle-start','win','levelup',
+  'travel','gacha','page','start','click','panel-open','panel-close',
+  'equip','gacha-N','gacha-R','gacha-SR','gacha-SSR','gacha-SSSR','walk',
+  'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch'];
+
 const Audio175 = (() => {
-  const BGM_FILES = { title: 'bgm-title', ichichome: 'bgm-world1',
-    'north-bank': 'bgm-north', village: 'bgm-north', battle: 'bgm-battle', boss: 'bgm-boss' };
-  const SFX_NAMES = ['coin','correct','wrong','hit','hit-big','hurt','heal',
-    'guard','guard-tick','charge','battle-start','win','levelup','lose',
-    'travel','gacha','page','start','click','panel-open','panel-close',
-    'equip','gacha-N','gacha-R','gacha-SR','gacha-SSR','gacha-SSSR','walk',
-    'bubble','piggy','sticker','skill-select','enemy-attack','defeat','orb-launch'];
   let muted = false, unlocked = false, desiredTheme = 'title', theme = null;
   const lastSfx = {}, played = [];
   let ctx = null, bgmGain = null, sfxGain = null, bgmSrc = null;
@@ -2855,8 +2163,7 @@ const Audio175 = (() => {
   // Now every SFX file is decoded ONCE into an AudioBuffer at unlock
   // and played as a BufferSource (same file playback as BGM, no
   // synthesis). The element path remains only as a fallback for the
-  // first moments before a buffer finishes decoding, and elements no
-  // longer preload='auto' (35 media downloads competing at boot).
+  // 未デコード時のみ要素で再生し、起動時には音声を自動読み込みしない。
   const sfxBuffers = {};
   const sfxEls = {};
   for (const n of SFX_NAMES) { const a = new Audio(`assets/audio/sfx-${n}.mp3`); a.preload = 'none'; sfxEls[n] = a; }
@@ -2953,19 +2260,13 @@ document.addEventListener('visibilitychange', () => {
 // =====================================================================
 const ui = makePanels();
 const state = readSave(window.localStorage);
-const residents = bootResidents(state);
 const foes = bootFoes(state);
+// 配置から一度だけ判定を作る。体力が0のセーブでも復活位置を参照できるようにする。
+const fieldTargets = Object.fromEntries(PLANETS.map(p => [p.id, buildFieldTargets(p)]));
+const foeById = new Map(foes.map(f => [f.id, f]));
+const foesByPlanet = Object.fromEntries(PLANETS.map(p => [p.id, p.enemies.map(e => foeById.get(e.id))]));
 initRuntimePosition();
-if (state.hp <= 0) {
-  applyHomeRespawn(state);
-  state.hp = playerMaxHp(state);
-} else if (state.map !== 'street' && !roomFor(state.map)) {
-  state.map = 'street';
-  state.planet = 'ichichome';
-  setActivePlanet(PLANET_ICHICHOME);
-  state.s = arcFromTiles(PLANET_BY_ID.ichichome, 10);
-  state.hp = playerMaxHp(state);
-}
+if (state.hp <= 0) respawnAtClinic();
 // §187: currentTarget() rebuilds the whole candidate list (fresh
 // shop/signpost/clinic/vending/piggy objects via filter+map over
 // placements) and was called TWICE per frame while walking — once in
@@ -2980,7 +2281,7 @@ function cachedTarget() {
   targetCache = { t: now, v };
   return v;
 }
-const bridge = { state, residents, target: cachedTarget, muted: !!state.muted, onReady };
+const bridge = { state, target: cachedTarget, muted: !!state.muted, onReady };
 let SCENE = null; // set by the Phaser scene on create
 const scenes = {
   open: foe => SCENE ? SCENE.enterBattle(foe) : Promise.resolve(),
@@ -3020,7 +2321,6 @@ let gachaTimer = null;
 const cancelGachaBeat = () => {
   if (gachaTimer !== null) { clearTimeout(gachaTimer); gachaTimer = null; }
 };
-let selectedDecor = null;
 let worldReady = false;
 // §151: Phaser boot/asset loading is deferred until the entry iris
 // has fully closed (the closed iris IS the loading screen), so the
@@ -3029,7 +2329,7 @@ let worldReady = false;
 let resolveWorldReady;
 const worldReadyPromise = new Promise(resolve => { resolveWorldReady = resolve; });
 const randomTitleSkin = titleRandom() < .5 ? 'pencil' : 'eraser';
-let fieldTimer, heldMove;
+let heldMove;
 
 const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
 const menuButton = document.querySelector('#open-menu');
@@ -3093,84 +2393,21 @@ const persist = () => {
   saved = writeSave(window.localStorage, state);
   ui.status(state);
 };
-const mapName = () => roomFor(state.map)?.house.title ?? PLANET_BY_ID[state.planet]?.name ?? 'つくえのなかのせかい';
+const mapName = () => PLANET_BY_ID[state.planet].name;
 const runFieldAction = makeFieldRunner();
-// Clinic interaction targets (§46): derived from the SAME placements.js
-// entries that place the sprites, so the trigger can never drift from
-// the building. One target per 'clinic' entry on the given planet.
-function clinicTargets(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  return (cfg?.back ?? []).filter(e => e.type === 'clinic')
-    .map(e => ({ id: `clinic-${planetId}`, kind: 'clinic', planet: planetId,
-      s: (e.deg ?? 0) * Math.PI / 180 * R }));
-}
-// Field shop mapping (§47, user order: shops live in the world — no
-// interiors — and open on proximity + A exactly like the old interior
-// merchants). The original game splits its merchants by slot/subject:
-// gear — weapon （ぶき） / head （ぼうし） / body （ふく）; skills — math /
-// english / japanese. The field has TWO weapon-shop buildings, so:
-//   weapon-a -> 'weapon' (the ぶき merchant: swords & rods)
-//   weapon-b -> 'armor'  (ぼうぐ: the ぼうし merchant — head gear only
-//                         since §54 abolished the body slot; its
-//                         building carries a shield emblem)
-// and the three skill shops map one-to-one onto their subjects.
-const FIELD_SHOP_ROLES = Object.freeze({
-  'weapon-a': 'weapon',
-  'weapon-b': 'armor',
-  'skill-fire': 'math',
-  'skill-water': 'english',
-  'skill-grass': 'japanese',
-  // §101 (user order): the sticker shop sells housing/decor items.
-  'sticker-shop': 'sticker',
-});
-// Shop interaction targets (§47): derived from the SAME placements.js
-// entries that place the sprites (the clinicTargets pattern), so a
-// trigger can never drift from its building.
-function shopTargets(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  return (cfg?.back ?? []).filter(e => Object.hasOwn(FIELD_SHOP_ROLES, e.type))
-    .map(e => ({ id: `shop-${e.type}-${planetId}`, kind: 'merchant',
-      role: FIELD_SHOP_ROLES[e.type], shopIcon: e.type, planet: planetId,
-      s: (e.deg ?? 0) * Math.PI / 180 * R }));
-}
-// Signpost targets (§107): derived from placements.js 'signpost'
-// entries (the clinicTargets pattern).
-function signpostTargets(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  return (cfg?.back ?? []).filter(e => e.type === 'signpost')
-    .map(e => ({ id: `signpost-${planetId}-${e.deg}`, kind: 'signpost', planet: planetId,
-      s: (e.deg ?? 0) * Math.PI / 180 * R }));
-}
-// Vending targets (§108): derived from placements.js
-// 'vending-machine' entries (the clinicTargets pattern).
-function vendingTargets(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  return (cfg?.back ?? []).filter(e => e.type === 'vending-machine')
-    .map(e => ({ id: `vending-${planetId}`, kind: 'vending', planet: planetId,
-      s: (e.deg ?? 0) * Math.PI / 180 * R }));
-}
-// Piggy-bank targets (§109): derived from placements.js 'piggy-bank'
-// entries (the clinicTargets pattern). The id carries planet+deg so
-// each bank's cooldown in save.piggyBanks is stable across sessions.
-function piggyTargets(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  return (cfg?.back ?? []).filter(e => e.type === 'piggy-bank')
-    .map(e => ({ id: `piggy-${planetId}-${e.deg}`, kind: 'piggy', planet: planetId, deg: e.deg,
-      s: (e.deg ?? 0) * Math.PI / 180 * R }));
+
+function respawnAtClinic() {
+  const clinic = fieldTargets[state.planet].find(t => t.kind === 'clinic');
+  if (clinic) state.s = wrapS(clinic.s + 48);
+  state.hp = playerMaxHp(state);
 }
 // Notable places a signpost can point at (§107): the clinic, the tape
 // to the other world, the shop cluster (each cluster building is a
 // point named しょうてんがい, so the nearest in a direction is the
 // cluster edge you reach first), and the sticker shop.
 function signpostDestinations(planetId) {
-  const cfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS) ? PLACEMENTS[planetId] : null;
-  const R = PLANET_BY_ID[planetId]?.R ?? BASE_R;
-  const at = deg => (deg ?? 0) * Math.PI / 180 * R;
+  const cfg = PLACEMENTS[planetId];
+  const at = deg => arcAt(PLANET_BY_ID[planetId], deg);
   const dests = [];
   for (const e of cfg?.back ?? []) {
     if (e.type === 'clinic') dests.push({ name: 'びょういん', s: at(e.deg) });
@@ -3178,14 +2415,14 @@ function signpostDestinations(planetId) {
     else if (e.type === 'vending-machine') dests.push({ name: 'ガチャ', s: at(e.deg) });
     else if (Object.hasOwn(FIELD_SHOP_ROLES, e.type)) dests.push({ name: 'しょうてんがい', s: at(e.deg) });
   }
-  for (const t of TAPES.filter(t => t.planet === planetId))
+  for (const t of PLANET_BY_ID[planetId].tapes)
     dests.push({ name: 'べつの せかいへ つながる テープ', s: t.s });
   return dests;
 }
 // §107 distance scale: 10 world units (arc px) = 1 metre.
 const SIGNPOST_UNITS_PER_METRE = 10;
 function signpostLines(target) {
-  const R = PLANET_BY_ID[target.planet]?.R ?? BASE_R;
+  const R = PLANET_BY_ID[target.planet].R;
   const circ = 2 * Math.PI * R;
   const dests = signpostDestinations(target.planet);
   // dir +1 = walking right (increasing s), -1 = walking left.
@@ -3204,46 +2441,36 @@ function signpostLines(target) {
   ];
 }
 function currentTarget() {
-  if (state.map === 'street') {
-    // §135 (user): while the magnet boss is undefeated the earth tape
-    // is not an interaction target at all — near the boss/tape area
-    // the interaction is always the boss battle. After defeat the
-    // tape is a normal target again.
-    // §190: same guard on every planet (teacher guards school tape).
-    const boss = foes.find(f => f.boss && f.planet === state.planet && !f.hidden) ?? null;
-    if (boss) {
-      const tape = TAPES.find(t => t.planet === state.planet && t.guard);
-      const range = TARGET_RANGE.tape * TILEPX;
-      if (wrapDist(state.s, boss.s) <= range ||
-          (tape && wrapDist(state.s, tape.s) <= range)) return boss;
-    }
-    const cands = [
-      // No door targets outdoors: interiors are frozen (see buildStreet).
-      ...residents.filter(npc => npc.planet === state.planet && !npc.hidden && !chasesIntoBattle(npc)),
-      ...foes.filter(f => f.planet === state.planet && !f.hidden),
-      ...(PLANET_BY_ID[state.planet]?.spots ?? []),
-      ...TAPES.filter(t => t.planet === state.planet && !(boss && t.guard)),
-      ...clinicTargets(state.planet),
-      ...shopTargets(state.planet),
-      ...signpostTargets(state.planet),
-      ...vendingTargets(state.planet),
-      ...piggyTargets(state.planet),
-    ];
-    return pickFieldTarget(cands, state.s, state.facing);
+  const planet = PLANET_BY_ID[state.planet];
+  const available = [];
+  for (const tape of planet.tapes) {
+    const guard = activeGuard(tape, foeById);
+    if (!guard) available.push(tape);
+    else if (wrapDist(state.s, guard.s) <= TARGET_RANGE.tape * TILEPX ||
+             wrapDist(state.s, tape.s) <= TARGET_RANGE.tape * TILEPX) return guard;
   }
-  const room = roomFor(state.map);
-  if (!room) return undefined;
-  return pickFieldTarget([room.exit, ...room.interactables], state.roomS, state.facing);
+  return pickFieldTarget([
+    ...foesByPlanet[planet.id].filter(f => !f.hidden), ...available, ...fieldTargets[planet.id],
+  ], state.s);
 }
+function arriveAtPlanet(planet, position) {
+  state.planet = planet.id;
+  setActivePlanet(planet);
+  state.s = position;
+  state.facing = 'up';
+  targetCache.t = -Infinity;
+  lastTargetShown = undefined;
+  refreshWorld();
+  persist();
+  enterWorld(true);
+}
+
 const fieldContext = {
-  state, now: Date.now,
-  enterHouse, exitHouse, startBattle, openShop, openDecoration,
+  startBattle, openShop,
   travelTape(target) {
-    // §134/§190: planet boss guards its tape — no travel until beaten.
-    {
-      const boss = target.guard && foes.find(f => f.boss && f.planet === target.planet && !f.hidden);
-      if (boss) { startBattle(boss); return; }
-    }
+    // 表示から操作までの間に撃破記録が変わっても、未解放のテープは通さない。
+    const boss = activeGuard(target, foeById);
+    if (boss) { startBattle(boss); return; }
     // §133 sequence (user): hero climbs the tape fully up/off,
     // THEN iris out (screen-centre circle shrinks), planet loads,
     // iris in (circle expands), THEN hero descends the tape.
@@ -3256,15 +2483,7 @@ const fieldContext = {
     const arrive = () => {
       // Loading step + 1.0s wait start together here.
       const loadStart = performance.now();
-      state.planet = target.toPlanet;
-      setActivePlanet(PLANET_BY_ID[target.toPlanet]);
-      state.s = target.toS;
-      state.map = 'street';
-      state.facing = 'up';
-      lastTargetShown = undefined;
-      refreshWorld();
-      persist();
-      enterWorld(true);
+      arriveAtPlanet(PLANET_BY_ID[target.toPlanet], target.toS);
       const holdLeft = Math.max(0, 1.0 - (performance.now() - loadStart) / 1000);
       if (SCENE) SCENE.playTravelIn(() => { traveling = false; }, target.toS, holdLeft);
       else traveling = false;
@@ -3276,7 +2495,6 @@ const fieldContext = {
         target.s);
     } else arrive();
   },
-  showDialogue(value) { dialogue = value; showTalk(); },
   readSignpost(target) {
     bridge.sound('page'); // §186
     dialogue = { name: 'みちしるべ', cursor: 0, lines: signpostLines(target) };
@@ -3302,13 +2520,6 @@ const fieldContext = {
       ? 'HPは まんたんだよ。 げんきに ぼうけん しよう！'
       : 'おつかれさま！ HPが すっかり かいふくしたよ！'] };
     showTalk();
-  },
-  floatAt: (target, text) => bridge.world.float(target, text),
-  worldEffect: (effect, target) => effect(SCENE, target),
-  fieldChanged() {
-    refreshWorld();
-    persist();
-    scheduleFieldRefresh();
   },
 };
 
@@ -3386,7 +2597,6 @@ function enterWorld(area = false) {
   ensureWorldLoop();
   ui.world(mapName(), bridge.target());
   if (area) ui.enterArea(mapName());
-  scheduleFieldRefresh();
 }
 
 function refreshWorld(animate = false) {
@@ -3394,7 +2604,7 @@ function refreshWorld(animate = false) {
   if (phase === 'world') ui.updateWorld(bridge.target());
 }
 
-const isOutside = () => phase === 'world' && state.map === 'street' && !document.hidden;
+const isOutside = () => phase === 'world' && !document.hidden;
 
 let worldLoopId = null, worldLoopLast = 0, moveVel = 0, stepTravel = 0, lastTargetShown;
 let walkTravel = 0, lastBubbleTarget = null; // §176 walk/bubble SFX
@@ -3409,7 +2619,7 @@ function ensureWorldLoop() {
     const dt = Math.min(50, Math.max(0, now - worldLoopLast)) / 1000;
     worldLoopLast = now;
     updatePlayerMotion(dt);
-    if (state.map === 'street') { updateResidents(dt); updateFoes(dt); }
+    updateFoes(dt);
     syncSaveCoords();
     const t = cachedTarget();
     // §182/§187: key by target id — signpost/shop/clinic targets are
@@ -3435,32 +2645,9 @@ function updatePlayerMotion(dt) {
   moveVel = sign * WORLD_SPEED;
   if (!moveVel) return;
   const delta = moveVel * dt;
-  let travelled = 0;
-  if (state.map === 'street') {
-    // NO body blocking and NO planet ends (user orders): the planet is
-    // a full circle, so movement wraps around the whole circumference —
-    // walking far enough in one direction returns you to the start.
-    state.s = wrapS(state.s + delta);
-    travelled = Math.abs(delta);
-    const foe = residents.find(npc => npc.planet === state.planet && !npc.hidden &&
-      chasesIntoBattle(npc) && wrapDist(npc.s, state.s) < TILEPX * 0.55);
-    if (foe) { foe.alerted = true; startBattle(foe); }
-  } else {
-    const room = roomFor(state.map);
-    if (!room) return;
-    // NO furniture collision (user order): free passage across the room;
-    // only the room ends constrain movement.
-    const before = state.roomS;
-    state.roomS = clampMove(state.roomS, state.roomS + delta,
-      EMPTY, room.boundsPx.min + 20, room.boundsPx.max - 20);
-    travelled = Math.abs(state.roomS - before);
-  }
-  // Step accounting + save persistence are SHARED by street and rooms
-  // (§21): a room save must record where the player actually stands,
-  // exactly like a street save — previously room movement never
-  // persisted, so an indoor save silently kept the position of the
-  // last action (entry/purchase) and a reload teleported the player
-  // back to it, desyncing the saved position from the room layout.
+  // 惑星を一周すると同じ位置に戻る。
+  state.s = wrapS(state.s + delta);
+  const travelled = Math.abs(delta);
   if (travelled) {
     walkTravel += travelled; // §176 soft paper footsteps
     if (walkTravel >= 110) { walkTravel = 0; bridge.sound('walk'); }
@@ -3469,24 +2656,10 @@ function updatePlayerMotion(dt) {
   }
 }
 
-function updateResidents(dt) {
-  const player = { planet: state.planet, s: state.s };
-  for (const npc of residents) {
-    if (npc.hidden) {
-      if (npc.kind === 'foe' && (state.defeated[npc.id] ?? 0) <= state.steps &&
-          (state.planet !== npc.planet || wrapDist(state.s, npc.homeS) > TILEPX * 0.6)) {
-        npc.hidden = false; npc.s = npc.homeS; npc.alerted = false;
-      }
-      continue;
-    }
-    if (stepResident(npc, player, dt) === 'contact') { startBattle(npc); return; }
-  }
-}
 
 // Field foes (§48): patrol a small arc around their placement point
 // (the stapler ambles 딸깍 — the rig animation itself is scene-side).
-// Defeated foes respawn under the original rule (steps-based), same
-// as resident foes.
+// 倒した敵は一定歩数の経過後に復活する。
 function updateFoes(dt) {
   for (const foe of foes) {
     if (foe.hidden) {
@@ -3497,7 +2670,9 @@ function updateFoes(dt) {
       continue;
     }
     foe.moving = false;
-    if (foe.planet !== state.planet || state.map !== 'street') continue;
+    if (foe.planet !== state.planet) continue;
+    // 移動範囲がない先生は、その場で向きを反転させずに待機する。
+    if (foe.rig.parts && foe.patrolS[0] === foe.patrolS[1]) continue;
     patrolStep(foe, TILEPX / (foe.interval / 1000) * SPEED_SCALE, dt);
   }
 }
@@ -3522,18 +2697,6 @@ function tapMove(dir) {
   setTimeout(() => stopHold('tap'), 170);
 }
 
-function scheduleFieldRefresh() {
-  clearTimeout(fieldTimer);
-  const now = Date.now();
-  const next = nextFieldRefresh(state.map === 'street' ? EMPTY : roomFor(state.map)?.interactables ?? EMPTY, state, now);
-  if (!Number.isFinite(next)) return;
-  fieldTimer = setTimeout(() => {
-    if (phase !== 'world') return;
-    refreshWorld();
-    scheduleFieldRefresh();
-  }, next - now + 40);
-}
-
 function useAction() {
   if (phase !== 'world') return;
   const target = bridge.target();
@@ -3542,28 +2705,6 @@ function useAction() {
   // With a target present, A is exactly the field interaction.
   if (!target) { if (bridge.world.fieldSwing()) bridge.sound('orb-launch'); return; } // §186 swing whoosh
   runFieldAction(target, fieldContext);
-}
-
-function enterHouse(house) {
-  state.map = house.id;
-  state.planet = house.planet;
-  state.roomS = roomEntryS();
-  state.facing = 'up';
-  lastTargetShown = undefined;
-  refreshWorld();
-  persist();
-  enterWorld(true);
-}
-
-function exitHouse(house) {
-  state.map = 'street';
-  state.planet = house.planet;
-  state.s = house.doorS;
-  state.facing = 'down';
-  lastTargetShown = undefined;
-  refreshWorld();
-  persist();
-  enterWorld(true);
 }
 
 function showTalk() {
@@ -3916,21 +3057,11 @@ async function winBattle() {
 
 async function returnToTown() {
   setPhase('transition');
-  ui.message('つくえのなかのせかい', '探検にもどるよ。');
+  ui.message(mapName(), '探検にもどるよ。');
   await transition();
   if (!battle.won) {
-    // Lose (§48, user order): respawn at the CURRENT planet's clinic
-    // at full HP (the housing home-respawn is superseded outdoors).
-    const clinic = clinicTargets(state.planet)[0];
-    if (clinic) {
-      state.map = 'street';
-      state.s = wrapS(clinic.s + 48);
-      state.hp = playerMaxHp(state);
-      persist();
-    } else if (applyHomeRespawn(state)) {
-      state.hp = playerMaxHp(state);
-      persist();
-    }
+    respawnAtClinic();
+    persist();
   }
   scenes.close();
   battle = null;
@@ -3954,6 +3085,11 @@ const showDebug = () => {
   setPhase('debug');
   ui.debugMenu();
 };
+function debugJump(planetId) {
+  if (traveling) return;
+  const planet = PLANET_BY_ID[planetId];
+  if (planet) arriveAtPlanet(planet, planet.entryS);
+}
 // §136 amend (user order): debug — clear the boss-defeated record
 // so the magnet boss respawns at the tape and travel locks again.
 const resetBossRecord = () => {
@@ -3969,24 +3105,18 @@ const showDebugResetConfirm = () => {
   setPhase('debug-reset');
   ui.debugResetConfirm();
 };
-// §81 (user order): キャラクター初期化 — everything goes back to a
-// fresh save (level/EXP/HP, skills+loadout, owned+equipped gear,
-// notes/chests/defeated/housing/defense, steps). §156 (user order,
-// supersedes §81's gold-KEPT): gold also resets to the starting
-// amount (freshSave gold = 0). Appearance, starter subject, name
-// and the current position/planet stay, so the hero resets in place.
+// キャラクターを初期化し、外見・科目・現在位置・音の設定だけを引き継ぐ。
 function resetCharacter() {
   const keep = {
     appearance: state.appearance, name: state.name,
-    starterSubject: state.starterSubject, map: state.map, x: state.x, y: state.y,
-    facing: state.facing, planet: state.planet, s: state.s, roomS: state.roomS,
+    starterSubject: state.starterSubject, x: state.x, y: state.y,
+    facing: state.facing, planet: state.planet, s: state.s,
     muted: state.muted,
   };
   Object.assign(state, freshSave(state.starterSubject, { appearance: state.appearance }), keep);
   state.hp = playerMaxHp(state);
-  page = 0; slot = 0; selectedDecor = null;
+  page = 0; slot = 0;
   bridge.world.updateEquipment();
-  bridge.world.refreshHousing();
   bridge.world.refreshStickers();
   persist();
   showDebug();
@@ -4057,14 +3187,6 @@ function openShop(role) {
     ui.decorShop(state);
     return;
   }
-  // 'armor' (§47): the field armour shop — not an interior SHOP_ROLES
-  // merchant, it reuses the gear-shop panel over the head slot (§54).
-  if (role === 'armor') {
-    shopRole = role;
-    setPhase('gear-shop');
-    ui.gearShop(state, role);
-    return;
-  }
   if (!Object.hasOwn(SHOP_ROLES, role)) return;
   shopRole = role;
   if (SHOP_ROLES[role].type === 'skill') {
@@ -4081,7 +3203,7 @@ function openShop(role) {
 // purchase (detailBuy, the old instant-buy guards unchanged) and
 // lands on the equip prompt; そうびする equips gear immediately
 // (confirmEquip) or, for a skill, opens the loadout detour.
-const shopKind = () => shopRole === 'sticker' ? 'decor' : shopRole === 'armor' ? 'gear' : SHOP_ROLES[shopRole]?.type;
+const shopKind = () => SHOP_ROLES[shopRole]?.type;
 
 function viewShopItem(id) {
   if (shopKind() === 'decor') {
@@ -4231,7 +3353,7 @@ function showEquipment() {
 }
 
 function pickEquipment(nextSlot) {
-  if (!Object.hasOwn(GEAR_SLOTS, nextSlot) || nextSlot === 'body') return;
+  if (!Object.hasOwn(GEAR_SLOTS, nextSlot)) return;
   setPhase('pick-equipment');
   gearSlot = nextSlot;
   ui.pickEquipment(state, gearSlot);
@@ -4255,54 +3377,12 @@ function equipGear(id) {
   showMenuEquipResult(`${GEAR_BY_ID[id].name}を そうびしたよ！`, showEquipment);
 }
 
-function openDecoration() {
-  const { house } = roomFor(state.map) ?? {};
-  if (!house?.placement || !state.housing.homes.includes(house.id)) return;
-  selectedDecor = null;
-  setPhase('decorate-home');
-  bridge.world.showDecoration(house.placement);
-  ui.decoration(state.housing, selectedDecor);
-}
-
-function selectDecoration(id) {
-  if (id !== 'store' && (!Object.hasOwn(DECOR_BY_ID, id) || !state.housing.items[id])) return;
-  selectedDecor = id;
-  ui.decoration(state.housing, selectedDecor);
-}
-
-function editDecoration(point) {
-  const { house } = roomFor(state.map);
-  if (!selectedDecor || !point) return;
-  const { x, y } = point;
-  const item = DECOR_BY_ID[selectedDecor];
-  const onPlayer = item && inPlacement({ x, y, width: item.width, height: item.height }, state.x, state.y);
-  const stored = selectedDecor === 'store';
-  const changed = stored
-    ? storeFurniture(state.housing, house.id, x, y)
-    : !onPlayer && placeFurniture(state.housing, house.id, house.placement, selectedDecor, x, y);
-  bridge.sound(changed ? 'sticker' : 'click'); // §186
-  if (changed) {
-    bridge.world.refreshHousing();
-    bridge.world.showDecoration(house.placement);
-    persist();
-  }
-  if (!stored && !state.housing.items[selectedDecor]) selectedDecor = null;
-  ui.decoration(state.housing, selectedDecor, changed ? (stored ? 'しまったよ！' : 'かざったよ！') :
-    (stored ? 'そこに かぐは ないよ。' : 'そこには おけないよ。'));
-}
-
-function closeDecoration() {
-  bridge.world.showDecoration(null);
-  enterWorld();
-}
-
 // §102 (user order): decorate mode — the housing sticker inventory.
 // Movement is LOCKED while it is open (the phase leaves 'world', so
 // the world loop halts and the pad is replaced by the inventory);
 // that also keeps the planet still while dragging. Closing ends
 // drag mode; placed stickers stay.
 function openDecorate() {
-  if (state.map !== 'street') return;
   setPhase('decorate');
   bridge.world.setDecorateMode(true);
   ui.stickerInventory(state);
@@ -4396,6 +3476,7 @@ const commands = {
   // updates immediately), and stays in the submenu for repeats.
   // §81: キャラクター初期化 opens its in-panel confirm phase.
   debug: {
+    'debug-jump': debugJump,
     'debug-gold': () => { state.gold += 1000; persist(); },
     'debug-boss-reset': resetBossRecord,
     'debug-reset': showDebugResetConfirm,
@@ -4409,7 +3490,6 @@ const commands = {
   loadout: { slot: arg => { slot = Number(arg); showSkillPicker(); }, 'close-menu': menuBack },
   equipment: { 'pick-equipment': pickEquipment, 'close-menu': menuBack },
   'pick-equipment': { 'equip-gear': equipGear, 'close-menu': menuBack },
-  'decorate-home': { 'select-decor': selectDecoration, 'close-decoration': closeDecoration },
   'choose-skill': { equip: setSkill, 'close-menu': menuBack },
   // §86: menu equip-result beat — ✕ skips back to the menu screen
   // it came from (any other tap likewise, click listener below).
@@ -4453,10 +3533,6 @@ ui.game.addEventListener('click', event => {
     bridge.sound('click'); // §186 result tap
     if (resultFlow && !resultFlow.ready) finishResultReveal();
     else resultFlow?.exitResolve();
-    return;
-  }
-  if (phase === 'decorate-home' && event.target.closest('#canvas-frame')) {
-    editDecoration(bridge.world.tileAtClient(event.clientX, event.clientY));
     return;
   }
   const button = event.target.closest('button[data-cmd]');
@@ -4564,7 +3640,6 @@ window.addEventListener('keydown', event => {
     // menu screen (not a menuBack pop — the beat is transient).
     else if (phase === 'menu-equipped') finishEquipBeat();
     else if (MENU_STACK.includes(phase)) menuBack();
-    else if (phase === 'decorate-home') closeDecoration();
     else if (phase === 'decorate') closeDecorate();
     else if (phase === 'world') showMenu();
   }
@@ -4575,7 +3650,7 @@ window.addEventListener('keyup', event => {
 });
 
 // =====================================================================
-// Phaser scene — planet view + room view + battle mode.
+// Phaser のフィールド・バトル描画。
 // REFERENCE RESOLUTION (binding): the game view is authored in a fixed
 // 1280x720 space. Manual COVER (fitCamera/scale.resize) is the ONLY
 // output transform (user order: the view fills its area — zero letterbox,
@@ -4602,28 +3677,6 @@ const surfR = () => ACTIVE_R - 2;
 // centre is a CONSTANT — the planet still only rotates in place
 // (§23 law holds at any radius).
 const worldCY = () => AY + 2 + ACTIVE_R - 72;
-// Band texture (§39, user decision 2026-12-10): the §36 spiral is
-// replaced by a SINGLE ring whose texture IS the full visible
-// cross-section — surface line at the picture's top edge, strata
-// running to its bottom edge. §117 (user choice 2026-12-11): the
-// drawer cross-section tile (§116 variant 1) replaces the §40 tile —
-// drawer-bottom board top, buried stationery middle, dark under-
-// drawer shadow bottom; BAND.fill is sampled from the bottom tone.
-// The method
-// is settled: the 1280x128
-// spec texture displayed at depth 132 (vertical stretch +3.125%,
-// measured in §38 at ≈1.07 sy/sx). At exactly depth 128 a ~6-unit
-// sliver of background could show under the land; depth 132 closes
-// it, and the fill circle (the texture's own bottom tone) covers any
-// remainder so the land reads continuous to the stage bottom.
-// The texture is a spec-drawn original (image model, installed
-// byte-for-byte; the generator emits its 10:1 output at 4960x496, so
-// it is sampled WHOLE per segment and the engine works in the spec's
-// logical units). segPx = logical texture width = world length of
-// one repeat segment.
-const BAND = { tex: 'band-variant1-drawer', segPx: 1280, depth: 132, fill: 0x6e5036 };
-// BASE_R / CIRC / wrap helpers are defined with the world model above
-// (they must exist before bootResidents() runs during script evaluation).
 const SKY_PA = 2.2;                    // cloud angular period (rad) between replica sets
 const SKY_FAR_F = 0.2;                 // far-cloud angular speed: fraction of world rotation
 const SKY_NEAR_F = 0.5;                // near-cloud angular speed: fraction of world rotation
@@ -4705,11 +3758,6 @@ const HAT_ANCHOR = { pencil: 124, eraser: 108 };
 // terrain height at the player — while walking, the planet visibly sank
 // into the floor. Both functions are deleted; nothing may reintroduce
 // a position term into the world transform.)
-// No field residents remain (§26 content sweep): the guide/sign actors
-// were old-game content. Future stationery NPCs register textures here.
-const ACTOR_TEX = Object.freeze({});
-const ACTOR_TINT = Object.freeze({});
-
 class Game extends Phaser.Scene {
   constructor() { super('game'); }
 
@@ -4720,18 +3768,9 @@ class Game extends Phaser.Scene {
       if (label) label.textContent = `よみこみ しっぱい: ${file.src || file.key || 'unknown'}`;
     });
     const A = 'assets/';
-    ['disc-drawer', 'disc-mint', 'disc-earth', 'cloud', 'cloud-far',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'clinic', 'signpost', 'piggy-bank', 'npc-eraser', 'npc-eraserL', 'chest', 'chest-open',
-     // §112: twisted drawer decor (memo tree) — replaces §110
-     // plain decor. §113 small decor loads explicitly below.
-     'memo-tree',
-     'foe-stapler-base', 'foe-stapler-arm',
-     'foe-magnet-base', 'foe-magnet-arm',
-     'door'].forEach(k => this.load.image(k, A + k + '.png'));
-    // §136 amend: triangle/scotch re-keyed (enclosed magenta holes);
-    // renamed files for cache busting, texture keys unchanged.
-    ['foe-triangle-base', 'foe-triangle-arm', 'foe-scotch-base', 'foe-scotch-arm']
-      .forEach(k => this.load.image(k, A + k + '-2.png'));
+    ['weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass',
+     'sticker-shop', 'clinic', 'signpost', 'memo-tree'].forEach(k => this.load.image(k, A + k + '.png'));
+    for (const [key, file] of worldImages(PLANETS, FOE_TYPES)) this.load.image(key, A + file);
     // §112: pencil streetlamp, tip buried/not drawn, body cut at
     // ground line, glowing eraser top; renamed for cache busting.
     this.load.image('pencil-lamp', A + 'pencil-lamp3.png');
@@ -4743,37 +3782,16 @@ class Game extends Phaser.Scene {
     this.load.image('button-rock', A + 'button-rock3.png');
     // §114: flat-base vending redraw (old capsule protruded below base).
     this.load.image('vending-machine', A + 'vending-machine2.png');
-    // §115: piggy-bank colour variants (pink is 'piggy-bank' above).
-    ['blue', 'yellow', 'ribbon'].forEach(v =>
-      this.load.image('piggy-bank-' + v, A + 'piggy-bank-' + v + '.png'));
-    // §117: drawer cross-section band (user chose §116 variant 1).
-    this.load.image('band-variant1-drawer', A + 'band-variant1-drawer.webp');
-    // §190 world2 school band + enemy parts (cut from approved art).
-    this.load.image('band-school', A + 'band-school.webp');
-    ['drawing-base','drawing-armL','drawing-armR','drawing-legL','drawing-legR',
-     'textbook-base','textbook-armL','textbook-armR','textbook-legL','textbook-legR',
-     'eraser-base','eraser-earL','eraser-earR','eraser-strap','eraser-footL','eraser-footR',
-     'teacher-base','teacher-armL','teacher-armR','teacher-legL','teacher-legR']
-      .forEach(k => this.load.image('foe-' + k, A + 'foe-' + k + '.png'));
-    // §80: backdrop is the user's own supplied photo of slightly crumpled
-    // white graph paper (faint pale-blue grid), toned down 18% toward white
-    // so it sits behind the foreground — the §78 drawn grid read too sharp.
-    // Cropped to 66x51 whole cells, edges on cell boundaries; displayed at
-    // uniform scale so cells are ~32 world px.
-    this.load.image('paper-bg', A + 'paper-bg-crumpled.webp');
+    this.load.image('piggy-bank', A + 'piggy-bank-yellow.png');
     Object.values(PARTS).forEach(p => this.load.image(p.key, A + 'part-pencil-' + p.key.slice(1) + '.png'));
     Object.values(EPARTS).forEach(p => this.load.image(p.key, A + 'part-eraser-' + p.key.slice(1) + '.png'));
     // Left-facing eraser body (§24): pre-rendered variant whose MONO
     // sleeve print reads correctly — the body is texture-swapped, never
     // flipX'd (flipX mirrors the lettering).
     this.load.image('ebodyL', A + 'part-eraser-bodyL.png');
-    // §110: prop-tree/prop-tree-gold/prop-flowers removed with the
-    // drawer-world decor swap; the rest serve frozen interiors.
-    ['bench', 'lamp', 'planter-pink', 'shrub-bed', 'plant',
-     'bed', 'shelf', 'table'].forEach(k => this.load.image('prop-' + k, A + 'prop-' + k + '.png'));
-    ['idle', 'door', 'travel', 'talk', 'battle', 'merchant', 'decorate', 'chest', 'heal',
-     'weapon-a', 'weapon-b', 'skill-fire', 'skill-water', 'skill-grass', 'sticker-shop', 'vending', 'piggy']
-      .forEach(k => this.load.image('mk-' + k, A + 'mk-' + k + '.png'));
+    // フィールドのアクションに対応する吹き出し。
+    FIELD_UI_ART.filter(id => id !== 'idle').forEach(id =>
+      this.load.image('mk-' + id, A + 'mk-' + id + '.png'));
     // §180 (user): low-HP hospital thought bubble (cloud + trailing
     // circles, model-drawn doodle, 132x113) — distinct from the
     // speech-bubble interaction markers above.
@@ -4787,11 +3805,7 @@ class Game extends Phaser.Scene {
     this.load.image('fx-win', A + 'fx-win.png');
     this.load.image('fx-lose', A + 'fx-lose.png');
     for (const { id } of SKILLS) this.load.image(`wicon-skill-${id}`, A + `wicon-skill-${id}.png`);
-    // §138: unique gear art per item; -3 filenames bust cache.
-    FAMILIES.forEach(f => this.load.image('wicon-gear-' + f.id, A + 'wicon-gear-' + f.id + wiconGearVer(f.id) + '.png'));
-    // Worn-item sprites (§54): one per weapon/head family.
-    FAMILIES.filter(f => f.slot !== 'body')
-      .forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
+    FAMILIES.forEach(f => this.load.image('equip-' + f.id, A + 'equip-' + f.id + gearArtVer(f.id) + '.png'));
     for (const id of ['fire', 'water', 'grass']) this.load.image(`el-${id}`, A + `el-${id}.png`);
     for (const item of DECOR) this.load.image('decor-' + item.id, A + 'decor-' + item.id + (DECOR_ART_VER[item.id] ?? '-2') + '.png');
     // §129: decorate-mode corner brackets 「」 (model-drawn doodle,
@@ -4802,13 +3816,6 @@ class Game extends Phaser.Scene {
     // §118: sticker unplace button — model-drawn doodle circle-X
     // (assets/icon-sticker-remove.png 96x96, displayed 48 world units).
     this.load.image('icon-sticker-remove', A + 'icon-sticker-remove.png');
-    // §123: washi tape redesign (mint star/dot doodle, 1280x112).
-    // Main strip on BACK layer rising off-screen; torn tail (꼬다리)
-    // on FRONT layer at the hero's feet.
-    // §126: ONE tape connects both planets — same pink at both
-    // ends; color never changes on arrival.
-    this.load.image('tape-pink2', A + 'tape-pink2.png');
-    this.load.image('tape-sky2', A + 'tape-sky2.png'); // §191 sky-blue tape to planet 3
   }
 
   create() {
@@ -4817,12 +3824,12 @@ class Game extends Phaser.Scene {
     // Fixed paper backdrop: crumpled graph-paper tiles (§80), scrollFactor 0,
     // laid out by fitCamera()/layoutPaper() to cover the view at any
     // aspect — no void ever shows.
-    this.paperTiles = [this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10)];
+    this.paperTiles = [this.add.image(0, 0, PLANET_BY_ID[state.planet].sky.background).setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10)];
     this.makeFxTextures();
     // Trilinear filtering + mipmaps on every texture (anti-shimmer).
     // Phaser 3.60 API is Texture.setFilter (setFilterMode does not exist in 3.60).
     Object.values(this.textures.list).forEach(tx => tx.setFilter(Phaser.Textures.FilterMode.LINEAR));
-    this.makeSky();
+    this.makeSky(PLANET_BY_ID[state.planet].sky);
     // World container: the disc AND every field entity live in ONE
     // container that carries the single world transform (position =
     // the FIXED disc centre, rotation = -phiD — pure rotation only,
@@ -4859,7 +3866,6 @@ class Game extends Phaser.Scene {
     this.stickerObjs = [];
     this.decorateMode = false;
     this.stickerDrag = null;
-    this.roomC = this.add.container(0, 0).setDepth(1).setVisible(false);
     this.fxC = this.add.container(0, 0).setDepth(40);
     this.makeParticles();
     this.makeFxEmitters();
@@ -4870,7 +3876,7 @@ class Game extends Phaser.Scene {
     this.faceSign = state.facing === 'left' ? -1 : 1;
     this.makeChar();
     this.applyFacing(); // belt-and-braces: stance correct frame one
-    this.marker = this.add.image(0, 0, 'mk-idle').setOrigin(0.5, 1).setDepth(30).setVisible(false);
+    this.marker = this.add.image(0, 0, 'mk-talk').setOrigin(0.5, 1).setDepth(30).setVisible(false);
     this.thoughtMarker = this.add.image(0, 0, 'mk-heal-thought').setOrigin(0.5, 1).setDepth(30).setVisible(false); // §180
     // §132 (user): tape travel is a manga-style IRIS WIPE — the
     // visible circle shrinks to a point centred on the hero as he
@@ -4881,10 +3887,10 @@ class Game extends Phaser.Scene {
     this.travelIris = this.add.graphics().setDepth(100);
     this.irisR = null; this.irisCX = VIEW_W / 2; this.irisCY = VIEW_H / 2;
     this.makeBattleHud();
-    this.phi = 0; this.phiD = 0; this.camLift = 0; this.camX = null;
+    this.phi = 0; this.phiD = 0; this.camLift = 0;
     this.rs = null; this.prevRs = 0; this.velRender = 0; this.phiPx = null;
     this.walkPhase = 0; this.armAngle = 0; this.atkStart = null; this.banzaiStart = null; this.sulkStart = null; this.charFx = { dx: 0, dy: 0 };
-    this.regionId = null; this.roomId = null; this.decorationArea = null;
+    this.regionId = null;
     this.battleMode = null; this.fxCharge = null; this.fxCast = null; this.castLabel = null; this.effectEpoch = 0;
     this.renderCurrent(true);
     this.rs = state.s; this.prevRs = this.rs;
@@ -4914,19 +3920,10 @@ class Game extends Phaser.Scene {
       get save() { return state; },
       target: () => bridge.target(),
       targetsHere: () => {
-        // debug/test helper: every field target of the current location with its zone
-        if (state.map === 'street') {
-          const P = PLANET_BY_ID[state.planet];
-          return [...residents.filter(n => n.planet === state.planet),
-            ...foes.filter(f => f.planet === state.planet),
-            ...(P?.spots ?? []), ...TAPES.filter(t => t.planet === state.planet),
-            ...clinicTargets(state.planet), ...shopTargets(state.planet),
-            ...signpostTargets(state.planet), ...vendingTargets(state.planet),
-            ...piggyTargets(state.planet)]
-            .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
-        }
-        const room = roomFor(state.map);
-        return room ? [room.exit, ...room.interactables].map(t => ({ id: t.id, kind: t.kind, sx: Math.round(t.sx) })) : [];
+        // 確認用に、現在の惑星のアクションとその位置を返す。
+        return [...foesByPlanet[state.planet], ...PLANET_BY_ID[state.planet].tapes,
+          ...fieldTargets[state.planet]]
+          .map(t => ({ id: t.id, kind: t.kind, s: Math.round(t.s) }));
       },
       interact: () => useAction(),
       move: dir => { startHold(dir, 'debug'); setTimeout(() => stopHold('debug'), 170); },
@@ -4964,15 +3961,6 @@ class Game extends Phaser.Scene {
       gg.fillStyle(0xffffff, 0.85); gg.fillCircle(30, 30, 18);
       gg.fillStyle(0xffffff, 1); gg.fillCircle(25.5, 25.5, 7.5);
     });
-    tex('fx-fire', 30, 38, (gg) => {
-      gg.fillStyle(0xff8b3d, 1); gg.fillTriangle(15, 0, 27, 24, 3, 24); gg.fillCircle(15, 25, 11);
-      gg.fillStyle(0xffd23d, 1); gg.fillTriangle(15, 12, 22, 26, 8, 26); gg.fillCircle(15, 27, 6);
-    });
-    tex('fx-water', 34, 26, (gg) => { gg.fillStyle(0x6fc3ff, 1); gg.fillEllipse(17, 13, 32, 20); });
-    tex('fx-wave', 52, 34, (gg) => {
-      gg.fillStyle(0x6fc3ff, 1); gg.fillEllipse(26, 20, 50, 26);
-      gg.fillStyle(0xbfe6ff, 1); gg.fillCircle(38, 10, 8);
-    });
     tex('fx-hit', 44, 44, (gg, w, h) => {
       gg.fillStyle(0xfff3b0, 1);
       for (let i = 0; i < 8; i++) {
@@ -5001,8 +3989,6 @@ class Game extends Phaser.Scene {
     tex('fx-health-fill', 46, 8, (gg, w, h) => { gg.fillStyle(0x7ee787, 1); gg.fillRect(0, 0, w, h); });
     tex('fx-health-lag', 46, 8, (gg, w, h) => { gg.fillStyle(0xfff3b0, 1); gg.fillRect(0, 0, w, h); });
     tex('fx-health-danger', 46, 8, (gg, w, h) => { gg.fillStyle(0xff7b72, 1); gg.fillRect(0, 0, w, h); });
-    tex('fx-grid-free', 96, 30, (gg, w, h) => { gg.lineStyle(2, 0x5b8c5a, 0.8); gg.strokeRect(1, 1, w - 2, h - 2); });
-    tex('fx-grid-taken', 96, 30, (gg, w, h) => { gg.lineStyle(2, 0xb0563f, 0.8); gg.strokeRect(1, 1, w - 2, h - 2); });
     tex('scrap', 7, 4, (gg, w, h) => { gg.fillStyle(0xfff6da, 1); gg.fillRect(0, 0, w, h); });
     tex('dust', 8, 8, (gg) => { gg.fillStyle(0xe9ddc2, 1); gg.fillCircle(4, 4, 4); });
     g.destroy();
@@ -5016,8 +4002,11 @@ class Game extends Phaser.Scene {
   // lower & full-size 'cloud', clear of the play area) and an angle that
   // rotates at the layer's fraction of the world rotation phiD. Replica
   // sets every SKY_PA radians recycle clouds as they leave the view.
-  makeSky() {
+  makeSky(sky) {
+    for (const group of [this.clouds, this.cloudsFar]) group?.forEach(c => c.spr.destroy());
+    this.sky = sky;
     const build = (tex, bases, depth) => {
+      if (!tex) return [];
       const out = [];
       for (const off of [-SKY_PA, 0, SKY_PA, 2 * SKY_PA]) {
         bases.forEach(([a0, r], i) => {
@@ -5028,8 +4017,8 @@ class Game extends Phaser.Scene {
       }
       return out;
     };
-    this.cloudsFar = build('cloud-far', [[0.15, 1640], [0.7, 1675], [1.25, 1610], [1.8, 1655]], -6);
-    this.clouds = build('cloud', [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
+    this.cloudsFar = build(sky.far, [[0.15, 1640], [0.7, 1675], [1.25, 1610], [1.8, 1655]], -6);
+    this.clouds = build(sky.near, [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
   }
   updateSky(t) {
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
@@ -5318,33 +4307,13 @@ class Game extends Phaser.Scene {
   // ---------- world building ----------
   renderCurrent(force = false) {
     this.effectEpoch++;
-    // Hero invariant: the in-scene rig always matches the chosen character
-    // (field, rooms, shop, after reload/respawn — everywhere).
+    // フィールドの表示を選択中のキャラクターに合わせる。
     if (this.parts && typeof this.faceSign === 'number') {
       const wantEraser = state.appearance === 'eraser';
       if (wantEraser !== this.parts.body.spr.texture.key.startsWith('e')) this.makeChar();
     }
-    // Street residents are scene-level sprites: keep them out of rooms.
-    if (this.residentObjs) this.residentObjs.forEach(o =>
-      o.spr.setVisible(state.map === 'street' && !o.npc.hidden));
-    if (state.map === 'street') {
-      this.roomC.setVisible(false);
-      if (this.worldC) this.worldC.setVisible(true);
-      if (this.frontC) this.frontC.setVisible(true);
-      if (this.stickerC) this.stickerC.setVisible(true);
-      if (this.stickerDragC) this.stickerDragC.setVisible(true);
-      const planet = PLANET_BY_ID[state.planet] ?? PLANET_ICHICHOME;
-      if (force || planet.id !== this.regionId) this.buildStreet(planet);
-      this.roomId = null;
-    } else {
-      if (this.worldC) this.worldC.setVisible(false);
-      if (this.frontC) this.frontC.setVisible(false);
-      if (this.stickerC) this.stickerC.setVisible(false);
-      if (this.stickerDragC) this.stickerDragC.setVisible(false);
-      this.roomC.setVisible(true);
-      if (force || state.map !== this.roomId) this.buildRoom();
-      this.regionId = null;
-    }
+    const planet = PLANET_BY_ID[state.planet] ?? START_PLANET;
+    if (force || planet.id !== this.regionId) this.buildStreet(planet);
   }
 
   // Surface radius at an arc position: the planet is a rigid circle.
@@ -5365,31 +4334,9 @@ class Game extends Phaser.Scene {
   }
   pointAtS(sWorldPx) { return this.polar(sWorldPx, this.rAt(sWorldPx)); }
 
-  // §39 terrain builder: ONE ring (annulus) per planet — outer radius
-  // R, inner radius R − BAND.depth. The band texture is sampled WHOLE:
-  // V spans the full picture (v=0 outer = surface line at the top edge,
-  // v=1 inner = darkest bottom edge), and U repeats via geometry
-  // segments — round(circumference / segPx) segments, each mapping the
-  // texture's full width once, so no GPU wrap mode is needed. Columns
-  // per segment are equal (120), so no quad ever spans a segment
-  // boundary.
-  // §42 MIRROR TILING (user-approved after v41 showed cut patterns at
-  // every join): odd segments run U BACKWARDS (1→0), so at every
-  // segment join the texture meets its own mirror image and the drawn
-  // pattern (wood grain, doodles, stone blocks) is continuous by
-  // construction instead of being cut. §43 (user decision): planet
-  // radii are now CHOSEN so the segment count is EVEN — earth R=1222
-  // (CIRC 7678 ≈ 6 × 1280), north R=815 (CIRC 5121 ≈ 4 × 1280) — so
-  // the mirror alternation closes on itself and the closing (wrap)
-  // join at local angle 0 is mirrored too: ZERO non-mirrored joins,
-  // with no horizontal rescale of the texture (the §34 lesson is
-  // honoured because the radius, not the art, absorbed the fit).
-  // See PORT_REPORT §42/§43.
-  // Returns { mesh, inner, segs } — inner = ring's inner radius (fill
-  // size), segs = segment count (front-ring phase quantum, §42).
-  makeRing(R, band = BAND) {
+  // 地面を1区間ずつ交互に鏡映し、最後と最初の継ぎ目もつなぐ。
+  makeRing({ R, band, tiles: segs }) {
     const TAU = Math.PI * 2;
-    const segs = Math.max(1, Math.round((TAU * R) / BAND.segPx));
     const CPS = 120;                       // angle columns per segment
     const NC = segs * CPS;
     const rOut = R, rIn = R - BAND.depth;
@@ -5440,12 +4387,12 @@ class Game extends Phaser.Scene {
     if (this.ringMesh) { this.ringMesh.destroy(); this.ringMesh = null; }
     if (this.ringFill) { this.ringFill.destroy(); this.ringFill = null; }
     if (this.frontRing) { this.frontRing.destroy(); this.frontRing = null; }
-    const R = planet.R ?? BASE_R;
+    const R = planet.R;
     // Flat deep fill behind the ring: the planet core is NEVER visible
     // (planets are larger than the screen) — this only guarantees no
     // hole can ever show below/behind the ring.
-    const band = planet.band ?? BAND; // §190
-    const back = this.makeRing(R, band);
+    const band = planet.band;
+    const back = this.makeRing(planet);
     const g = this.add.graphics();
     g.fillStyle(band.fill, 1);
     g.fillCircle(0, 0, back.inner + 24);
@@ -5453,7 +4400,7 @@ class Game extends Phaser.Scene {
     this.ringFill = g;
     this.ringMesh = back.mesh;
     this.worldC.add(this.ringMesh);
-    const front = this.makeRing(R, band);
+    const front = this.makeRing(planet);
     this.frontRing = front.mesh;
     // Fresh random rotation PHASE offset for the FRONT ring on every
     // planet build (§25): the front pattern never aligns with the back
@@ -5472,34 +4419,16 @@ class Game extends Phaser.Scene {
 
   buildStreet(planet) {
     this.regionId = planet.id;
+    if (this.sky !== planet.sky) {
+      this.makeSky(planet.sky);
+      this.paperTiles.forEach(img => img.setTexture(planet.sky.background));
+      this.layoutPaper();
+    }
     setActivePlanet(planet);
     // Destroy the previous planet's entity sprites (terrain rebuilt).
     if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
     this.buildTerrain(planet);
     this.streetObjs = [];
-    const addObj = (spr, s, kind, extra = {}) => {
-      // Placed ONCE in world-container space: radius surfR() (the
-      // ring's outer edge, §34) on the rim (tape sits 4px in, as
-      // before), angle s/ACTIVE_R, upright against the surface. The
-      // container's rotation does the rest per frame.
-      const th = s / ACTIVE_R, r = surfR() + (kind === 'tape' ? -4 : 0);
-      spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
-      spr.setRotation(th);
-      this.worldC.add(spr);
-      const o = { spr, s, kind, ...extra };
-      this.streetObjs.push(o);
-      return o;
-    };
-    // Terrain architecture (§34, user-designed): decorations can no
-    // longer be baked into a disc image — the terrain is a repeating
-    // band texture, so anything drawn into it would repeat around the
-    // planet. Every field object is a placed sprite instead.
-    // (Interiors stay frozen: buildings cannot be ENTERED — the
-    // room/housing code stays intact but unreachable, and street door
-    // targets stay out of the candidate set, §22. Buildings instead
-    // carry their actions on the FIELD: the clinic's heal (§46) and
-    // the shops' merchant panels (§47) — both targets are derived
-    // from placements.js, see clinicTargets / shopTargets.)
     // §126 (user literal spec): tape is a straight VERTICAL strip
     // stuck on the planet, rising straight up off-screen — NOT
     // diagonal, NOT a runway/ramp, no curve. Main strip on BACK
@@ -5525,7 +4454,7 @@ class Game extends Phaser.Scene {
       this.tapeMeshes.push(mesh);
       return mesh;
     };
-    TAPES.filter(t => t.planet === planet.id).forEach(t => {
+    planet.tapes.forEach(t => {
       const th = t.s / ACTIVE_R;
       const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal (straight up at anchor)
       const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
@@ -5561,7 +4490,7 @@ class Game extends Phaser.Scene {
         const a = r * nCols + c, b = a + 1, d2 = a + nCols, e = d2 + 1;
         tIdx.push(a, d2, b, b, d2, e);
       }
-      const tail = this.add.mesh(0, 0, t.tex ?? 'tape-pink2', null, tVerts, tUvs, tIdx);
+      const tail = this.add.mesh(0, 0, t.tex, null, tVerts, tUvs, tIdx);
       tail.hideCCW = false;
       this.setMeshCam(tail);
       this.tapeMeshes.push(tail);
@@ -5580,7 +4509,7 @@ class Game extends Phaser.Scene {
           bx: cx - T.x * HALF, by: cy - T.y * HALF, u,
         });
       }
-      const rise = stripMesh(t.tex ?? 'tape-pink2', riseSt);
+      const rise = stripMesh(t.tex, riseSt);
       this.worldC.add(rise);
       this.streetObjs.push({ spr: rise, s: t.s, kind: 'tape', target: t });
     });
@@ -5594,12 +4523,7 @@ class Game extends Phaser.Scene {
     // placements.js): th = deg in radians, base on the rim at
     // surfR(), upright against the surface — the same rigid
     // container transform as everything else.
-    const placeCfg = (typeof PLACEMENTS !== 'undefined' && PLACEMENTS && PLACEMENTS[planet.id])
-      || { back: [], front: [] };
-    // texture key == type name (buildings, clinic, §110 drawer
-    // decor); §115 piggy variants append the variant (pink = base).
-    const texFor = e => e.type === 'piggy-bank' && e.variant && e.variant !== 'pink'
-      ? 'piggy-bank-' + e.variant : e.type;
+    const placeCfg = PLACEMENTS[planet.id];
     // Object sink (§43, user order after v42: objects still read as
     // FLOATING — bases must be unmistakably BURIED). Every placed
     // object is sunk so its base sits SINK world units BELOW the
@@ -5625,7 +4549,7 @@ class Game extends Phaser.Scene {
     // grass 3, barnacle rock flat base 5.
     const SINK = { 'pencil-lamp': 6, 'pencil-pot': 4, 'pin-mushroom': 3, 'button-rock': 5, 'memo-tree': 8, 'weapon-a': 10, 'weapon-b': 10, 'skill-fire': 10, 'skill-water': 10, 'skill-grass': 10, 'sticker-shop': 10, 'vending-machine': 10, clinic: 10, signpost: 8, 'piggy-bank': 6 };
     const placeOne = (e, layer) => {
-      const spr = this.add.image(0, 0, texFor(e)).setOrigin(0.5, 1);
+      const spr = this.add.image(0, 0, e.type).setOrigin(0.5, 1);
       if (e.flip) spr.setFlipX(true);
       const th = (e.deg ?? 0) * Math.PI / 180, r = surfR() - (SINK[e.type] ?? 10);
       spr.setPosition(r * Math.sin(th), -r * Math.cos(th));
@@ -5640,46 +4564,13 @@ class Game extends Phaser.Scene {
     };
     (placeCfg.back ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'back'));
     (placeCfg.front ?? []).filter(e => e.type !== 'foe').forEach(e => placeOne(e, 'front'));
-    // Resident sprites live in the world container too (same rigid
-    // transform as the disc): destroy the previous planet's set or
-    // they leak as frozen floaters.
-    if (this.residentObjs) this.residentObjs.forEach(o => o.spr.destroy());
-    this.residentObjs = new Map();
-    residents.filter(npc => npc.planet === planet.id).forEach(npc => {
-      const spr = this.add.image(0, 0, ACTOR_TEX[npc.actor]).setOrigin(0.5, 1).setDepth(2);
-      const tint = ACTOR_TINT[npc.actor];
-      if (tint) spr.setTint(tint);
-      this.worldC.add(spr);
-      this.residentObjs.set(npc.id, { npc, spr });
-    });
-    // Field foe rigs (§48): a container per foe — base part at the
-    // ground point + arm part whose ORIGIN is the rear hinge pixel,
-    // so rotating the arm pivots it exactly like the real hinge.
     if (this.foeObjs) this.foeObjs.forEach(o => o.spr.destroy());
     this.foeObjs = new Map();
-    foes.filter(f => f.planet === planet.id).forEach(foe => {
-      const [cw, chh] = foe.rig.canvas;
-      const spr = this.add.container(0, 0).setDepth(2);
-      const base = this.add.image(0, 0, foe.texBase).setOrigin(0.5, 1);
-      // §190 multi-part rigs (world2 limbs/ears/feet/strap); world1
-      // foes keep the single texArm part. Every part pivots on its
-      // hinge; obj.arm = primary part for battle slam/windup tweens.
-      const partDefs = foe.rig.parts ?? [{ role: 'arm', tex: foe.texArm, hinge: foe.rig.hinge }];
-      const parts = partDefs.map(pd => {
-        const [hx, hy] = pd.hinge;
-        const img = this.add.image(hx - cw / 2, hy - chh, pd.tex).setOrigin(hx / cw, hy / chh);
-        return { role: pd.role, img };
-      });
-      // §193 world2 multi-part limbs render BEHIND base: root
-      // extensions run 18px into the body (hidden), so a rotating
-      // limb emerges from behind the outline and can never detach.
-      // World1 single arm stays in front (stapler jaw over base).
-      spr.add(foe.rig.parts ? [...parts.map(p => p.img), base]
-                            : [base, ...parts.map(p => p.img)]);
-      this.worldC.add(spr);
-      const arm = (parts.find(p => p.role === 'armR') ?? parts.find(p => p.role === 'strap') ?? parts[0]).img;
-      this.foeObjs.set(foe.id, { npc: foe, foe, spr, arm, parts, h: chh, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 });
-    });
+    for (const foe of foesByPlanet[planet.id]) {
+      const obj = createFoeSprite(this, foe);
+      this.worldC.add(obj.spr);
+      this.foeObjs.set(foe.id, obj);
+    }
     this.buildStickers();
   }
 
@@ -5760,107 +4651,6 @@ class Game extends Phaser.Scene {
     return { x: dx * c - dy * s, y: dx * s + dy * c };
   }
 
-  floorBaseY() { return AY + 34; }
-  roomTileY(y) { return this.floorBaseY() - (12 - y) * 30; }
-  roomScreenPoint(x, y) { return { x: this.roomC.x + roomCellX(x), y: this.roomTileY(y) }; }
-
-  buildRoom() {
-    const room = roomFor(state.map);
-    if (!room) return;
-    this.roomId = state.map;
-    this.roomC.removeAll(true);
-    this.roomObjs = { chests: new Map(), decorLayer: null, gridLayer: null, targets: new Map() };
-    const fb = this.floorBaseY();
-    const g = this.add.graphics();
-    const left = roomCellX(room.bounds.left - 2), right = roomCellX(room.bounds.right + 1);
-    g.fillStyle(0xf3ead2, 1); g.fillRect(left, fb - 258, right - left, 258 + 4);
-    // Floor extends far past the reference bottom (+2400) so a tall
-    // EXPANDed view (game height up to ~3300) never outgrows it.
-    g.fillStyle(0xd9c69c, 1); g.fillRect(left, fb, right - left, VIEW_H - fb + 2400);
-    g.lineStyle(2, 0x5b4632, 0.55); g.strokeRect(left, fb - 258, right - left, 258);
-    g.lineBetween(left, fb, right, fb);
-    this.roomC.add(g);
-    const put = (spr, x, y) => {
-      spr.setOrigin(0.5, 1);
-      spr.setPosition(roomCellX(x), this.roomTileY(y));
-      this.roomC.add(spr);
-      return spr;
-    };
-    room.furniture.forEach(f => {
-      if (f.type === 'shop-merchant') {
-        put(this.add.image(0, 0, 'npc-eraser'), f.x, f.y);
-      } else if (f.type === 'shop-stand') {
-        put(this.add.image(0, 0, 'prop-table'), f.x, f.y);
-        put(this.add.image(0, 0, 'prop-shelf'), f.x, f.y - 2);
-        SHOP_ROLES[f.role].wares.forEach((ware, i) => {
-          const wicon = this.add.image(0, 0, 'wicon-' + ware).setOrigin(0.5, 0.5);
-          wicon.setPosition(roomCellX(f.x - 1 + i), this.roomTileY(f.y - 2) - 10);
-          this.roomC.add(wicon);
-        });
-        const mat = this.add.graphics();
-        mat.fillStyle(SHOP_ROLES[f.role].light, 0.55);
-        mat.fillRoundedRect(roomCellX(f.x) - 130, this.roomTileY(f.y + 1) - 12, 260, 14, 6);
-        this.roomC.add(mat);
-      } else {
-        put(this.add.image(0, 0, 'prop-' + f.type), f.x, f.y);
-      }
-    });
-    room.interactables.forEach(t => {
-      const key = t.id ?? `${t.x},${t.y}`;
-      if (t.kind === 'chest') {
-        const vis = fieldVisual(t, state, Date.now());
-        const spr = this.add.image(0, 0, vis.texture).setOrigin(0.5, vis.originY);
-        spr.setPosition(roomCellX(t.x), this.roomTileY(t.y));
-        this.roomC.add(spr);
-        this.roomObjs.chests.set(t.id, spr);
-        this.roomObjs.targets.set(key, { target: t, spr });
-      } else if (t.asset) {
-        const spr = put(this.add.image(0, 0, 'signpost'), t.x, t.y);
-        this.roomObjs.targets.set(key, { target: t, spr });
-      } else if (t.kind === 'merchant') {
-        const stand = room.furniture.find(f => f.type === 'shop-stand' && f.role === t.role);
-        if (stand) this.roomObjs.targets.set(t.id, { target: t, x: stand.x, y: stand.y });
-      }
-    });
-    const exitSpr = put(this.add.image(0, 0, 'door'), room.exit.x ?? 11, 13);
-    this.roomObjs.targets.set('exit', { target: room.exit, spr: exitSpr });
-    this.buildDecorLayer(room);
-    this.buildGridLayer(room);
-  }
-
-  buildDecorLayer(room) {
-    if (this.roomObjs.decorLayer) this.roomObjs.decorLayer.destroy();
-    const layer = this.add.container(0, 0);
-    placementsFor(state.housing, room.house.id).forEach(p => {
-      const item = DECOR_BY_ID[p.id];
-      const spr = this.add.image(0, 0, 'decor-' + p.id).setOrigin(0, 1);
-      const spanCenter = roomCellX(p.x) + (item.width - 1) * TILEPX / 2;
-      spr.setPosition(spanCenter - spr.width / 2, this.roomTileY(p.y + item.height - 1));
-      layer.add(spr);
-    });
-    this.roomC.add(layer);
-    this.roomObjs.decorLayer = layer;
-  }
-
-  buildGridLayer(room) {
-    if (this.roomObjs.gridLayer) this.roomObjs.gridLayer.destroy();
-    const layer = this.add.container(0, 0).setVisible(false);
-    if (room.house.placement) {
-      const area = room.house.placement;
-      for (let y = area.y; y < area.y + area.height; y++) {
-        for (let x = area.x; x < area.x + area.width; x++) {
-          const taken = !!furnitureAt(state.housing, room.house.id, x, y);
-          const cell = this.add.image(0, 0, taken ? 'fx-grid-taken' : 'fx-grid-free').setOrigin(0.5, 1);
-          cell.setPosition(roomCellX(x), this.roomTileY(y));
-          layer.add(cell);
-        }
-      }
-    }
-    this.roomC.add(layer);
-    this.roomObjs.gridLayer = layer;
-    if (this.decorationArea) layer.setVisible(true);
-  }
-
   // ---------- per-frame ----------
   update(t, dtms) {
     // Self-heal: if the camera size ever desyncs from the game size (see
@@ -5870,8 +4660,7 @@ class Game extends Phaser.Scene {
     const dt = Math.min(dtms, 50) / 1000;
     const want = this.battleMode ? 1 : state.facing === 'left' ? -1 : state.facing === 'right' ? 1 : this.faceSign;
     if (want !== this.faceSign) { this.faceSign = want; this.applyFacing(); }
-    if (state.map === 'street') this.updateStreet(t, dt);
-    else this.updateRoom(t, dt);
+    this.updateStreet(t, dt);
     this.rigUpdate(t, this.movingNow);
     this.updateSky(t);
     this.updateMarker(t);
@@ -6004,40 +4793,6 @@ class Game extends Phaser.Scene {
       }
     }
     this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
-    // Residents.
-    if (this.residentObjs) {
-      this.residentObjs.forEach(o => {
-        const npc = o.npc;
-        const inBattle = this.battleMode && this.battleMode.obj === o;
-        o.spr.setVisible(!npc.hidden || inBattle);
-        if (npc.hidden && !inBattle) return;
-        if (inBattle) {
-          const bm = this.battleMode;
-          const p = this.polar(bm.sPx, this.rAt(bm.sPx));
-          o.spr.setPosition(p.x + bm.fx.dx, p.y + bm.fx.dy).setRotation(0);
-          o.spr.setAlpha(bm.fx.alpha);
-          o.spr.setFlipX(this.faceSign > 0);
-          return;
-        }
-        const bob = npc.moving ? Math.abs(Math.sin(t / 130)) * 2.5 : 0;
-        // Container-space placement (same rigid transform as the
-        // ring): radius surfR() + bob along the surface normal at npc.s.
-        const th = npc.s / ACTIVE_R, rr = surfR() + bob;
-        o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
-        o.spr.setRotation(th);
-        // Eraser actor (§24): never flipX (mirrors the MONO print) —
-        // swap to the pre-rendered left-facing texture instead.
-        if (npc.actor === 'guide') {
-          o.spr.setFlipX(false);
-          const wantTex = npc.facing === 'left' ? 'npc-eraserL' : 'npc-eraser';
-          if (o.spr.texture.key !== wantTex) o.spr.setTexture(wantTex);
-        } else {
-          o.spr.setFlipX(npc.facing === 'left');
-        }
-        // No alert bubble above foe heads (user order): the interaction
-        // icon lives above the PLAYER's head only (see updateMarker).
-      });
-    }
     // Field foes (§48): same rigid container transform as every other
     // object; the 딸깍 cycle creeps the arm down, SLAMS it shut
     // (with a tiny spark burst at the MOUTH — §49), then releases.
@@ -6057,106 +4812,39 @@ class Game extends Phaser.Scene {
           // bottom follows the rim and rests on the hero's foot line.
           // (Was: rotation 0 at surfR() — the level 240-wide plate
           // crossed the curved rim, burying its left half ~9px.)
-          const p = this.polar(bm.sPx, surfR() - FOE_SINK);
+          const p = this.polar(bm.sPx, surfR() - (o.parts ? 0 : FOE_SINK));
           o.spr.setPosition(p.x + bm.fx.dx, p.y + bm.fx.dy)
             .setRotation(bm.sPx / ACTIVE_R - this.phiD);
           o.spr.setAlpha(bm.fx.alpha);
           o.spr.setScale(this.faceSign > 0 ? -1 : 1, 1);
-          // §190 battle idle: parts sway (rotation only); primary arm
-          // is left to the strike/windup tweens.
-          if (o.parts && o.parts.length > 1) {
-            o.click += dt * 0.9;
-            const t2 = o.click * Math.PI * 2;
-            for (const p of o.parts) {
-              if (p.img === o.arm) continue;
-              const r = p.role;
-              p.img.setRotation(
-                r.startsWith('leg') || r.startsWith('foot') ? Math.sin(t2 + (r.endsWith('R') ? Math.PI : 0)) * 0.10 :
-                r.startsWith('ear') ? Math.sin(t2 * 0.5 + (r.endsWith('R') ? 1.2 : 0)) * 0.07 :
-                Math.sin(t2 + (r.endsWith('L') ? Math.PI : 0)) * 0.10);
-            }
-          }
+          if (o.parts) animateWalkingFoe(o, dt, false);
           return;
         }
-        const th = foe.s / ACTIVE_R, rr = surfR() - FOE_SINK;
+        const th = foe.s / ACTIVE_R, rr = surfR() - (o.parts ? 0 : FOE_SINK);
         o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
         o.spr.setRotation(th);
         o.spr.setScale(foe.facing === 'left' ? -1 : 1, 1);
+        if (o.parts) {
+          animateWalkingFoe(o, dt, foe.moving);
+          return;
+        }
         o.click += dt * (foe.moving ? 1.5 : 0.7);
         const ph = o.click % 1, CR = o.clickRad;
         const ang = ph < 0.72 ? (ph / 0.72) * CR * 0.4
           : ph < 0.8 ? CR * 0.4 + ((ph - 0.72) / 0.08) * CR * 0.6
           : (1 - (ph - 0.8) / 0.2) * CR;
-        if (o.parts && o.parts.length > 1) {
-          // §190 parts animation: rotation only, NO squash. Legs/feet
-          // swing opposite while moving; arms sway; ears/strap wiggle.
-          const t2 = o.click * Math.PI * 2, mv = foe.moving ? 1 : 0.35;
-          for (const p of o.parts) {
-            const r = p.role;
-            p.img.setRotation(
-              r === 'legL' || r === 'footL' ? Math.sin(t2) * 0.28 * mv :
-              r === 'legR' || r === 'footR' ? Math.sin(t2 + Math.PI) * 0.28 * mv :
-              r === 'armL' ? Math.sin(t2 + Math.PI) * 0.16 * mv - 0.04 :
-              r === 'armR' ? Math.sin(t2) * 0.16 * mv + ang * 0.5 :
-              r === 'earL' ? Math.sin(t2 * 0.5) * 0.07 :
-              r === 'earR' ? Math.sin(t2 * 0.5 + 1.2) * 0.07 :
-              r === 'strap' ? Math.sin(t2) * 0.10 * mv + ang * 0.4 : 0);
-          }
-        } else o.arm.setRotation(ang);
-        if (foe.foeType === 'stapler' && o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
+        o.arm.setRotation(ang);
+        if (foe.sparks && o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
           // §49 ADD: click sparks burst from the MOUTH (front jaw),
           // not the rear hinge — anchor at the slam-closed jaw point.
-          const jp = this.polar(foe.s + (foe.facing === 'left' ? -FOE_MOUTH_DX : FOE_MOUTH_DX), surfR() - FOE_SINK + FOE_MOUTH_DY);
+          const [dx, dy] = foe.sparks;
+          const jp = this.polar(foe.s + (foe.facing === 'left' ? -dx : dx), surfR() - FOE_SINK + dy);
           this.fxSpark.setParticleTint(0xffe9a3);
           this.fxSpark.explode(3, jp.x, jp.y);
         }
         o.prevPh = ph;
       });
     }
-  }
-
-  updateRoom(t, dt) {
-    const targetX = state.roomS;
-    if (this.roomRs === undefined || this.roomRs === null) { this.roomRs = targetX; this.prevRoomRs = targetX; this.camX = targetX; }
-    this.roomRs = targetX;
-    const vel = dt > 0 ? (this.roomRs - this.prevRoomRs) / dt : 0;
-    this.prevRoomRs = this.roomRs;
-    this.movingNow = Math.abs(vel) > 24;
-    if (this.movingNow) this.walkPhase = this.roomRs / 34;
-    const camTarget = this.roomRs - Phaser.Math.Clamp(vel * 0.42, -165, 165);
-    let cd = camTarget - this.camX;
-    let cstep = cd * (1 - Math.exp(-7 * dt));
-    const maxC = 700 * dt;
-    if (Math.abs(cstep) > maxC) cstep = Math.sign(cstep) * maxC;
-    this.camX += cstep;
-    const camXQ = Math.round(this.camX);
-    this.roomC.setPosition(AX - camXQ, 0);
-    this.char.setPosition(AX + Math.round(this.roomRs - camXQ) + this.charFx.dx,
-      this.floorBaseY() + 2 + this.charFx.dy);
-  }
-
-  targetScreenAnchor(target) {
-    if (!target) return null;
-    if (state.map === 'street') {
-      const ts = target.s;
-      if (ts === undefined) return null;
-      const p = this.polar(ts, this.rAt(ts));
-      let h = 150;
-      if (target.kind === 'tape') h = 170; // §121: bubble above hero head, clear of tape
-      else {
-        const ro = this.residentObjs?.get(target.id);
-        if (ro) h = ro.spr.height;
-      }
-      return { x: p.x, y: p.y - h };
-    }
-    if (!this.roomObjs) return null;
-    const key = target.kind === 'exit' ? 'exit' : (target.id ?? `${target.x},${target.y}`);
-    const rec = this.roomObjs.targets.get(key);
-    if (rec) {
-      if (rec.spr) return { x: this.roomC.x + rec.spr.x, y: rec.spr.y - rec.spr.height };
-      return { x: this.roomC.x + roomCellX(rec.x), y: this.roomTileY(rec.y) - 160 };
-    }
-    return null;
   }
 
   // Interaction icon (user order): the bubble floats above the PLAYER's
@@ -6198,27 +4886,7 @@ class Game extends Phaser.Scene {
     if (!animate) {
       this.rs = state.s; this.prevRs = this.rs;
       this.phiPx = this.rs;
-      this.roomRs = null;
-      if (this.roomObjs) {
-        const room = roomFor(state.map);
-        room?.interactables.forEach(tt => {
-          if (tt.kind === 'chest') {
-            const spr = this.roomObjs.chests.get(tt.id);
-            if (spr) spr.setTexture(fieldVisual(tt, state, Date.now()).texture);
-          }
-        });
-      }
     }
-  }
-  w_refreshResidents() { /* resident sprites read live npc state every frame */ }
-  w_stopResidentWalks() { /* resident motion is continuous; nothing to stop */ }
-  w_float(target, text, color = '#fff0a0') {
-    const anchor = this.targetScreenAnchor(target);
-    if (!anchor) return;
-    const label = this.add.text(anchor.x, anchor.y - 12, text, {
-      fontFamily: 'sans-serif', color, fontSize: '19px', fontStyle: 'bold', stroke: '#25333c', strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(55);
-    this.tweens.add({ targets: label, y: label.y - 34, alpha: 0, delay: 300, duration: 650, onComplete: () => label.destroy() });
   }
   // §109 piggy shake: wiggle around the planted base (origin is
   // bottom-centre) with a squash (§189 rollback);
@@ -6253,12 +4921,6 @@ class Game extends Phaser.Scene {
     if (this.battleMode || this.atkStart != null) return false;
     this.atkStart = this.time.now;
     return true;
-  }
-  w_refreshHousing() {
-    if (state.map !== 'street') {
-      const room = roomFor(state.map);
-      if (room) { this.buildDecorLayer(room); this.buildGridLayer(room); }
-    }
   }
   // §102/§129 decorate mode: bracket overlays show only while the housing
   // inventory is open; closing cancels any drag in flight.
@@ -6358,10 +5020,6 @@ class Game extends Phaser.Scene {
       duration: 130, yoyo: true, ease: 'Quad.easeOut',
       onComplete: () => o.spr.setScale(1) });
   }
-  w_showDecoration(area) {
-    this.decorationArea = area;
-    if (this.roomObjs?.gridLayer) this.roomObjs.gridLayer.setVisible(!!area);
-  }
   // COVER, implemented manually (Phaser 3.60 has no built-in COVER
   // resize): with s = max(stageW/1280, stageH/720) — the LARGER ratio —
   // the game size becomes exactly (stageW/s, stageH/s): one dimension
@@ -6426,7 +5084,7 @@ class Game extends Phaser.Scene {
     const ny = Math.max(1, Math.ceil(cam.height / TH));
     const need = nx * ny;
     while (this.paperTiles.length < need) {
-      this.paperTiles.push(this.add.image(0, 0, 'paper-bg').setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10));
+      this.paperTiles.push(this.add.image(0, 0, PLANET_BY_ID[state.planet].sky.background).setOrigin(0.5, 0.5).setScrollFactor(0).setDepth(-10));
     }
     const x0 = cam.width / 2 - (nx - 1) * TW / 2;
     const y0 = cam.height / 2 - (ny - 1) * TH / 2;
@@ -6448,14 +5106,6 @@ class Game extends Phaser.Scene {
       y: cam.scrollY + (clientY - rect.top) / rect.height * cam.height,
       rect,
     };
-  }
-  w_tileAtClient(clientX, clientY) {
-    if (state.map === 'street') return null;
-    const p = this.clientToGame(clientX, clientY);
-    const wx = p.x - this.roomC.x;
-    const x = Math.floor(wx / TILEPX) + 11;
-    const y = 12 - Math.round((this.floorBaseY() - p.y) / 30);
-    return { x, y };
   }
   w_heroClientPoint() {
     // Camera transform (the inverse of clientToGame), so the point is
@@ -6534,8 +5184,7 @@ class Game extends Phaser.Scene {
     this.meter = { fill: 1, lag: 1 };
   }
   enterBattle(foe) {
-    const obj = (this.foeObjs && this.foeObjs.get(foe.id)) ||
-      (this.residentObjs ? this.residentObjs.get(foe.id) : null);
+    const obj = this.foeObjs?.get(foe.id);
     // The foe sprite normally lives in the rotating world container;
     // battle positions it in screen space, so lift it to the scene
     // root for the duration (exitBattle puts it back).
@@ -6727,14 +5376,11 @@ class Game extends Phaser.Scene {
         this.tweens.killTweensOf(bm.obj.arm);
         this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, ease: 'Quad.easeIn' });
         this.tweens.add({ targets: bm.obj.arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
-        // §49 ADD: when the slam lands, click sparks burst from the
-        // MOUTH (front jaw), not the hinge — same anchor as the
-        // patrol click, taken in container space (canvas (160,70) →
-        // local (+FOE_MOUTH_DX, −FOE_MOUTH_DY)) so the container's
-        // world matrix handles rotation/flip/fx offsets.
-        if (this.fxSpark) this.time.delayedCall(110, () => {
+        // 腕を振り下ろした時の火花。反転・回転を反映するためローカル座標を使う。
+        if (!bm.obj.parts && this.fxSpark) this.time.delayedCall(110, () => {
           if (!this.battleMode || !bm.obj?.spr) return;
-          const mp = bm.obj.spr.getWorldTransformMatrix().transformPoint(FOE_MOUTH_DX, -FOE_MOUTH_DY, { x: 0, y: 0 });
+          const [dx, dy] = bm.foe.sparks ?? [70, 17];
+          const mp = bm.obj.spr.getWorldTransformMatrix().transformPoint(dx, -dy, { x: 0, y: 0 });
           this.fxSpark.setParticleTint(0xffe9a3);
           this.fxSpark.explode(5, mp.x, mp.y);
         });
@@ -6866,7 +5512,8 @@ class Game extends Phaser.Scene {
     this.foeWindup = true;   // probe/verify handle
     if (bm.obj?.arm) {
       this.tweens.killTweensOf(bm.obj.arm);
-      this.tweens.add({ targets: bm.obj.arm, rotation: -bm.obj.clickRad * 0.9, duration: 260, ease: 'Sine.easeOut' });
+      const pullback = bm.obj.parts ? 0.32 : 0.9;
+      this.tweens.add({ targets: bm.obj.arm, rotation: -bm.obj.clickRad * pullback, duration: 260, ease: 'Sine.easeOut' });
     }
     this.tweens.killTweensOf(bm.fx);
     this.tweens.add({ targets: bm.fx, dx: 9, duration: 260, ease: 'Sine.easeOut' });

@@ -1,0 +1,21 @@
+// 表示順はデバッグメニューの番号。進行経路は connections.js で決める。
+// tiles は地面の繰り返し数。left と saveY は保存用の座標。entry はこの世界にある到着テープ。
+const START_WORLD = 'ichichome';
+const PAPER_SKY = { background: 'paper-bg-crumpled', near: 'cloud', far: 'cloud-far' };
+const DRAWER_BAND = { tex: 'band-variant1-drawer', fill: 0x6e5036 };
+
+const WORLD_DEFS = [
+  {
+    id: 'ichichome', name: 'つくえのなかのせかい', tiles: 4, left: -6, saveY: 8, spawnX: 34,
+    sky: PAPER_SKY, band: DRAWER_BAND, bgm: 'bgm-world1',
+  },
+  {
+    id: 'north-bank', name: 'がっこう', tiles: 6, left: 9, saveY: -9, entry: 'tape-south',
+    sky: PAPER_SKY, band: { tex: 'band-school', fill: 0x4a3423 }, bgm: 'bgm-north',
+  },
+  // まちは仮配置のまま。専用の素材と敵は未制作。
+  {
+    id: 'village', name: 'まち', tiles: 6, left: 9, saveY: -20, entry: 'tape-school',
+    sky: PAPER_SKY, band: DRAWER_BAND, bgm: 'bgm-north',
+  },
+];

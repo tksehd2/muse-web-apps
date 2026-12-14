@@ -338,6 +338,7 @@ p, h1, h2, h3 { margin: 0; }
   align-content: start; gap: 6px; min-height: 0;
 }
 .menu-actions .action { min-height: 42px; font-size: 14px; }
+.debug-actions { overflow-y: auto; padding: 2px 3px 4px; }
 /* §64 (user order): the 探検メニュー label is vertically CENTRED in
    the title row — the global .panel-head aligns items on the baseline,
    which left the label sitting off-centre against the sound icon
