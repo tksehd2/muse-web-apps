@@ -44,7 +44,6 @@ const SKILLS = Object.freeze([
   { id: 'vine-whip', subject: 'japanese', name: 'つるのムチ', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'びしっと つるの ムチで たたく。' },
   { id: 'petal-storm', subject: 'japanese', name: 'はなのあらし', tier: 3, value: 26, price: 275, kind: 'attack', desc: 'はなびらが あらしみたいに うずまく！' },
   { id: 'dew', subject: 'japanese', name: 'もりのしずく', tier: 1, value: 14, price: 75, kind: 'heal', desc: 'もりの しずくで ひとやすみ。HPが かいふくする。' },
-  { id: 'heal', subject: 'math', name: 'ひとやすみ', tier: 0, value: 12, price: 50, kind: 'heal', desc: 'ちょっと すわって ひとやすみ。HPが かいふくする。' },
 ]);
 const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
 
