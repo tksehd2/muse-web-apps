@@ -976,8 +976,8 @@ const ENEMY_PATTERNS = Object.freeze({
     playerHit(skill, battle, player, rng) {
       const hit = rollPlayerHit(skill, battle, player, rng);
       if (!battle.memory.braced || hit.instant) return hit;
-      delete battle.memory.braced;
-      return { ...hit, damage: 0, braced: true }; // §173 (user): まもる nullifies the next hit
+      // ここでは被ダメージだけを判定し、まもるの解除はプレイヤーの行動確定時に行う。
+      return { ...hit, damage: 0, braced: true };
     },
     choose(battle) {
       const plan = battle.foe.battlePlan;
@@ -2892,8 +2892,16 @@ async function submitAttack(index) {
   // The quiz is resolved: the casting effect ends here — a correct
   // answer flows into the strike (orb) as before, a wrong one
   // fizzles out.
-  bridge.arena.endCast(selected !== activeQuiz.answer);
-  if (selected !== activeQuiz.answer) {
+  const correct = selected === activeQuiz.answer;
+  bridge.arena.endCast(!correct);
+  const hit = correct && skill.kind !== 'heal' ? playerHitFor(skill, battle, state) : null;
+  // まもるは直後の1ターンだけ。回復・不正解でも消費し、問題の取消では消費しない。
+  if (battle.memory.braced) {
+    delete battle.memory.braced;
+    // 防いだときだけ、弾が当たるまでバリアの演出を残す。
+    if (!hit?.braced) bridge.arena.expireFoeGuard();
+  }
+  if (!correct) {
     lockedWrong();
     await wait(BATTLE_MSG_MS);
     bridge.sound('enemy-attack'); // §176 free hit is an enemy attack too
@@ -2912,7 +2920,7 @@ async function submitAttack(index) {
     await bridge.arena.heal(amount, critical, gearBonus);
     state.hp += amount;
   } else {
-    const { weak, critical, damage, instant, gearBonus, braced } = playerHitFor(skill, battle, state);
+    const { weak, critical, damage, instant, gearBonus, braced } = hit;
     // §52: the よわて/クリティカル word annotation is REMOVED — shake,
     // glam particles and the floater's colour carry the crit/weak now.
     // §93: correct feedback is only the big 「せいかい！」.
@@ -5607,10 +5615,7 @@ class Game extends Phaser.Scene {
     if (this.fxStar) { this.fxStar.setParticleTint(0xa8fff4); this.fxStar.explode(14, x, y); }
     if (this.fxSpark) { this.fxSpark.setParticleTint(0xbdf7ff); this.fxSpark.explode(12, x, y); }
   }
-  // §174 (user order): enemy まもる shows the SAME shield/barrier
-  // visual as the player's guard chance — the light-blue doodle
-  // barrier ring pops in around the foe and stays up while braced,
-  // until the player's hit lands on it (a_strike braced) or battle ends.
+  // 敵の「まもる」は、次の行動で攻撃を防ぐか、有効期限が切れるまで表示する。
   async a_guardFoe() {
     if (!this.battleMode) return;
     this.clearFoeGuard();
@@ -5620,6 +5625,9 @@ class Game extends Phaser.Scene {
     this.foeGuardShield = shield;   // probe/verify handle
     this.guardRingFx(f.x, f.y);
     await this.tw({ targets: shield, alpha: 0.95, scaleX: 0.9, scaleY: 0.9, duration: 180, ease: 'Back.easeOut' });
+  }
+  a_expireFoeGuard() {
+    this.clearFoeGuard(true);
   }
   clearFoeGuard(fade = false) {
     const shield = this.foeGuardShield;
