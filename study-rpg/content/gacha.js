@@ -3,9 +3,9 @@ const GACHA_SETS = {
   desk: {
     name: 'ほしの かざりガチャ',
     items: [
-      { id: 'pin-mushroom', name: 'がびょうキノコ', rarity: 'N', img: 'assets/pin-mushroom2.png', sink: 3 },
-      { id: 'pencil-pot', name: 'えんぴつばち', rarity: 'N', img: 'assets/pencil-pot3.png', sink: 4 },
-      { id: 'button-rock', name: 'ボタンいわ', rarity: 'R', img: 'assets/button-rock3.png', sink: 5 },
+      { id: 'pin-mushroom', name: 'がびょうキノコ', rarity: 'N', img: 'assets/pin-mushroom2.png', sink: 3, scale: 0.5 },
+      { id: 'pencil-pot', name: 'えんぴつばち', rarity: 'N', img: 'assets/pencil-pot3.png', sink: 4, scale: 0.5 },
+      { id: 'button-rock', name: 'ボタンいわ', rarity: 'R', img: 'assets/button-rock3.png', sink: 5, scale: 0.5 },
       { id: 'memo-tree', name: 'メモのき', rarity: 'SR', img: 'assets/memo-tree.png', sink: 8 },
       { id: 'pencil-lamp', name: 'えんぴつとう', rarity: 'SSR', img: 'assets/pencil-lamp3.png', sink: 6 },
     ],

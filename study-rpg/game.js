@@ -1063,7 +1063,7 @@ function titleRandom() {
 
 // 個別の版番号がない原画にも共通の版を付け、差し替え前のキャッシュとの混在を防ぐ。
 function artUrl(url) {
-  return url.includes('?') ? url : url + '?v=170';
+  return url.includes('?') ? url : url + '?v=174';
 }
 
 // タイトル・選択画面・フィールドで同じ版のパーツを読み込む。
@@ -1171,7 +1171,7 @@ function animateTitleHero(canvas, state) {
       if (hat?.complete && hat.naturalWidth) {
         const [bx, by, brot] = partPos('body');
         const d = HAT_ANCHOR[who] * S;
-        const w = hat.naturalWidth * S, h = hat.naturalHeight * S;
+        const w = hat.naturalWidth * S * EQUIP_SCALE, h = hat.naturalHeight * S * EQUIP_SCALE;
         g.save();
         g.translate(bx + d * Math.sin(brot), by - d * Math.cos(brot));
         g.scale(dir, 1); g.rotate(brot * dir);
@@ -1182,7 +1182,7 @@ function animateTitleHero(canvas, state) {
       if (weapon?.complete && weapon.naturalWidth) {
         const [cx, cy, rot] = partPos('handR'); // front hand (§127)
         const o = EQUIP_ORIGIN[state.equipped.weapon] ?? [0.5, 0.88];
-        const w = weapon.naturalWidth * S, h = weapon.naturalHeight * S;
+        const w = weapon.naturalWidth * S * EQUIP_SCALE, h = weapon.naturalHeight * S * EQUIP_SCALE;
         g.save();
         g.translate(cx, cy);
         g.scale(dir, 1); g.rotate(rot * dir);
@@ -3800,24 +3800,11 @@ const EQUIP_ORIGIN = {
   'lucky-sword': [0.486, 0.88], 'thunder-spear': [0.537, 0.88], 'star-wand': [0.476, 0.88],
   'dragon-sword': [0.531, 0.88],
 };
-// CAP ROUND 2 (parent verdict): the cap art is redrawn with a tall
-// PLUMP dome and its canvas is padded so the dome's seat point sits at
-// the frame's horizontal centre (work/normalize_hat_cap_round2.py) —
-// origin x = 0.500 by construction, so flipX mirrors exactly and the
-// seat can never shift toward the back of the head.
-// §137: paper hat seat = base line; band/ruler arcs seat inside the
-// arc (origin y 0.60-0.62) so the ends drop over the head sides;
-// star clip seats near its teeth. All canvases are seat-centred
-// (x=0.5 by construction) so flipX mirrors exactly.
-// §141 UNIFORM HAT SPEC: every hat image is 128x110 with the seat
-// point at (64,96) (work/normalize_hats141.py; §145 art shifted down
-// 6px in-image so hats sit lower — 눌러쓰기, user 2026-12-11); seat
-// depth is encoded in the image, so ONE origin + ONE anchor per hero
-// fits all hats. Future hats conform to the image spec — no per-hat
-// code tuning.
-const HAT_ORIGIN = [0.5, 96 / 110];
-// 消しゴムの目が隠れないよう、新しい原画の額に合わせる。
-const HAT_ANCHOR = { pencil: 124, eraser: 117 };
+// 装備は2倍の原画をタイトルと本編で共用する。帽子の中心はつばを除いたかぶり口。
+// 帽子の原画は上の余白だけ詰め、下端中央を共通の支点とする。
+const EQUIP_SCALE = 0.5;
+const HAT_ORIGIN = [0.5, 1];
+const HAT_ANCHOR = { pencil: 109, eraser: 94 };
 
 // TERRAIN BOB REMOVED (§23, user law 2026-12-09 23:07): "The planet, in
 // every situation, only rotates in place — the Earth doesn't wobble
@@ -3935,8 +3922,9 @@ class Game extends Phaser.Scene {
     this.faceSign = state.facing === 'left' ? -1 : 1;
     this.makeChar();
     this.applyFacing(); // belt-and-braces: stance correct frame one
-    this.marker = this.add.image(0, 0, 'mk-talk').setOrigin(0.5, 1).setDepth(30).setVisible(false);
-    this.thoughtMarker = this.add.image(0, 0, 'mk-heal-thought').setOrigin(0.5, 1).setDepth(30).setVisible(false); // §180
+    // 吹き出しは原画だけを高解像度化し、表示寸法と先端の位置を維持する。
+    this.marker = this.add.image(0, 0, 'mk-talk').setScale(0.5).setOrigin(0.5, 1).setDepth(30).setVisible(false);
+    this.thoughtMarker = this.add.image(0, 0, 'mk-heal-thought').setScale(0.5).setOrigin(0.5, 1).setDepth(30).setVisible(false);
     // §132 (user): tape travel is a manga-style IRIS WIPE — the
     // visible circle shrinks to a point centred on the hero as he
     // climbs the tape, the planet swaps, then the circle expands
@@ -4063,13 +4051,7 @@ class Game extends Phaser.Scene {
   // sets every SKY_PA radians recycle clouds as they leave the view.
   makeSky(sky) {
     for (const group of [this.clouds, this.cloudsFar]) group?.forEach(c => c.spr.destroy());
-    this.vistas?.forEach(spr => spr.destroy());
     this.sky = sky;
-    // 方眼紙の手前、プレイヤーが貼るシールの奥。生成はワールド切り替え時だけ。
-    this.vistas = sky.vista?.keys.map(key => {
-      const spr = this.add.image(0, 0, key).setOrigin(.5, 1).setScrollFactor(0).setDepth(-7);
-      return spr.setScale(sky.vista.width / spr.width).setAlpha(sky.vista.alpha);
-    });
     const build = (tex, bases, depth) => {
       if (!tex) return [];
       const out = [];
@@ -4086,13 +4068,6 @@ class Game extends Phaser.Scene {
     this.clouds = build(sky.near, [[0.3, 1520], [1.05, 1555], [1.85, 1495]], -5);
   }
   updateSky(t) {
-    if (this.vistas) {
-      const cam = this.cameras.main, vista = this.sky.vista;
-      const turns = this.phiPx / CIRC;
-      for (let i = 0; i < this.vistas.length; i++) {
-        this.vistas[i].setPosition(cam.width / 2 + vistaOffset(vista, i, turns), cam.height * vista.baseline);
-      }
-    }
     // Polar parallax: cloud angle = a0 - f * phiD (same form as a rim
     // object's s/ACTIVE_R - phiD, at the layer's rate f); radius constant.
     // Positioned around the planet centre exactly like polar(), and the
@@ -4143,7 +4118,7 @@ class Game extends Phaser.Scene {
     this.char = this.add.container(AX, worldCY() - surfR()).setDepth(10);
     // Worn weapon (§54): created before the parts, then re-layered
     // below (§83 ADD) above the hat with the hands above it.
-    this.equipWeaponSpr = this.add.image(0, 0, 'equip-wood-sword').setVisible(false);
+    this.equipWeaponSpr = this.add.image(0, 0, 'equip-wood-sword').setScale(EQUIP_SCALE).setVisible(false);
     this.char.add(this.equipWeaponSpr);
     this.parts = {};
     for (const [name, p] of Object.entries(defs)) {
@@ -4154,7 +4129,7 @@ class Game extends Phaser.Scene {
     }
     this.char.bringToTop(this.parts.body.spr);
     // Worn hat (§54): on TOP of the body, glued to the head.
-    this.equipHatSpr = this.add.image(0, 0, 'equip-yellow-cap').setVisible(false);
+    this.equipHatSpr = this.add.image(0, 0, 'equip-yellow-cap').setScale(EQUIP_SCALE).setVisible(false);
     this.char.add(this.equipHatSpr);
     // §83 ADD (user order): layering — where hat and weapon overlap
     // the WEAPON renders above the hat; the HANDS stay above the
@@ -4496,89 +4471,58 @@ class Game extends Phaser.Scene {
     if (this.streetObjs) this.streetObjs.forEach(o => o.spr.destroy());
     this.buildTerrain(planet);
     this.streetObjs = [];
-    // §126 (user literal spec): tape is a straight VERTICAL strip
-    // stuck on the planet, rising straight up off-screen — NOT
-    // diagonal, NOT a runway/ramp, no curve. Main strip on BACK
-    // layer (worldC, behind hero); tape tail (꼬다리) on FRONT/UPPER
-    // layer (frontC depth 15 > hero 10), stuck on the ground in
-    // front of the hero's feet — hero reads as standing ON the tape.
-    // ONE tape connects both planets: same pink at both ends, color
-    // never changes on arrival. Opaque washi, torn edge on tail.
-    // Both parts are strip meshes over the drawn tape texture (code
-    // only cuts/assembles to spec). Mesh verts are supplied as
-    // (x, -y): the Mesh projection flips y (§34 calibration note).
+    // 幅96の縦向きマスキングテープ。手前の切れ端と奥の帯で同じ柄の位置を使う。
+    const half = 48, repeat = 768, start = -126;
+    const vAt = (d, origin = start) => 1 - (d - origin) / repeat;
     this.tapeMeshes = [];
-    const stripMesh = (tex, stations) => {
-      const verts = [], uvs = [], idx = [];
-      stations.forEach((st, i) => {
-        verts.push(st.ax, -st.ay, st.bx, -st.by);
-        uvs.push(st.u, 0, st.u, 1);
-        if (i > 0) { const v = i * 2; idx.push(v - 2, v, v - 1, v - 1, v, v + 1); }
-      });
-      const mesh = this.add.mesh(0, 0, tex, null, verts, uvs, idx);
+    const tapeMesh = (t, layer, kind, vertices, uvs, indices) => {
+      const mesh = this.add.mesh(0, 0, t.tex, null, vertices, uvs, indices);
       mesh.hideCCW = false;
       this.setMeshCam(mesh);
       this.tapeMeshes.push(mesh);
-      return mesh;
+      layer.add(mesh);
+      this.streetObjs.push({ spr: mesh, s: t.s, kind, target: t });
     };
     planet.tapes.forEach(t => {
       const th = t.s / ACTIVE_R;
-      const N = { x: Math.sin(th), y: -Math.cos(th) };   // outward normal (straight up at anchor)
-      const T = { x: Math.cos(th), y: Math.sin(th) };    // +s tangent
-      // Tail (꼬다리) §127/§128 (user): the SAME tape continuing
-      // DOWNWARD over the front disc face — same width (96) as the
-      // vertical strip, same texture with u continuous with the
-      // strip at the base, physically connected, stuck flat on the
-      // FRONT/UPPER layer, jagged torn (삐죽삐죽) bottom edge
-      // reaching 90–122 units below the surface — most of the
-      // 132-deep front-disc band (≥30% required). §128: the tail
-      // must NOT hide the hero — its top edge starts at d=-6,
-      // BELOW the hero's foot line (feet bottoms sit at d=-2), so
-      // it covers only the front disc below the feet and the hero
-      // stands fully visible on the tape (the back-layer strip
-      // behind the hero carries the tape up to the ground line).
-      // Grid mesh: rows along the radial direction, columns across
-      // the width; only the bottom row's depth varies (torn teeth).
-      const HALF_T = 48;
-      const teeth = [26, 6, 34, 10, 30, 4, 36, 12, 24];
-      const cols = teeth.map((_, i) => -HALF_T + i * (2 * HALF_T / (teeth.length - 1)));
-      const rows = [-6, -26, -46, -66, -84]; // radial offset from surfR(), top below feet
-      const tVerts = [], tUvs = [], tIdx = [];
-      const pushVert = (w, d) => {
-        const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
-        tVerts.push(cx + T.x * w, -(cy + T.y * w));
-        const tri = (((d + 20) / 640) % 2 + 2) % 2, u = tri <= 1 ? tri : 2 - tri; // §127 proper modulo (tail d<0)
-        tUvs.push(u, (HALF_T - w) / (2 * HALF_T));
+      const sin = Math.sin(th), cos = Math.cos(th);
+      // メッシュはY軸が逆向き。横幅を接線方向、高さを半径方向に取る。
+      const vertex = (vertices, w, d) => {
+        const r = surfR() + d;
+        vertices.push(r * sin + w * cos, r * cos - w * sin);
       };
-      rows.forEach(d => cols.forEach(w => pushVert(w, d)));
-      cols.forEach((w, i) => pushVert(w, -(86 + teeth[i]))); // torn bottom
-      const nRows = rows.length + 1, nCols = cols.length;
-      for (let r = 0; r < nRows - 1; r++) for (let c = 0; c < nCols - 1; c++) {
-        const a = r * nCols + c, b = a + 1, d2 = a + nCols, e = d2 + 1;
-        tIdx.push(a, d2, b, b, d2, e);
+
+      // 上端を惑星の丸みに沿わせ、足を覆わずに地面との隙間をなくす。
+      const teeth = [11, 13, 8, 17, 11, 14, 10, 16, 14, 18, 23, 18, 22, 14, 21, 23, 19, 21, 13, 16, 10, 15, 11, 14, 10];
+      const tail = [], tailUV = [], tailIdx = [];
+      teeth.forEach((tooth, i) => {
+        const u = i / (teeth.length - 1);
+        const w = (2 * u - 1) * half;
+        const edge = Math.sqrt(planet.R ** 2 - w ** 2) - surfR() + 0.35;
+        for (const d of [edge, -(86 + tooth)]) {
+          vertex(tail, w, d);
+          tailUV.push(u, vAt(d));
+        }
+        if (i > 0) {
+          const a = (i - 1) * 2;
+          tailIdx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+        }
+      });
+      tapeMesh(t, this.frontC, 'tape-tail', tail, tailUV, tailIdx);
+
+      // 絵柄の上下が逆にならないよう、繰り返しごとに独立した長方形をつなぐ。
+      const rise = [], riseUV = [], riseIdx = [];
+      const total = 1700;
+      for (let origin = start; origin < total; origin += repeat) {
+        const a = rise.length / 2;
+        for (const d of [Math.max(-20, origin), Math.min(total, origin + repeat)]) {
+          vertex(rise, half, d);
+          vertex(rise, -half, d);
+          riseUV.push(1, vAt(d, origin), 0, vAt(d, origin));
+        }
+        riseIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
-      const tail = this.add.mesh(0, 0, t.tex, null, tVerts, tUvs, tIdx);
-      tail.hideCCW = false;
-      this.setMeshCam(tail);
-      this.tapeMeshes.push(tail);
-      this.frontC.add(tail);
-      this.streetObjs.push({ spr: tail, s: t.s, kind: 'tape-tail', target: t });
-      // Main strip: straight VERTICAL (radial) from the ground
-      // anchor straight up off-screen, constant width 96, back
-      // layer behind the hero. No diagonal, no curve, no peel.
-      const riseSt = [];
-      const HALF = 48, TOTAL = 1700;
-      for (let d = -20; d <= TOTAL; d += 60) {
-        const cx = (surfR() + d) * N.x, cy = (surfR() + d) * N.y;
-        const tri = (((d + 20) / 640) % 2 + 2) % 2, u = tri <= 1 ? tri : 2 - tri; // §127 proper modulo (tail d<0) // mirror tile
-        riseSt.push({
-          ax: cx + T.x * HALF, ay: cy + T.y * HALF,
-          bx: cx - T.x * HALF, by: cy - T.y * HALF, u,
-        });
-      }
-      const rise = stripMesh(t.tex, riseSt);
-      this.worldC.add(rise);
-      this.streetObjs.push({ spr: rise, s: t.s, kind: 'tape', target: t });
+      tapeMesh(t, this.worldC, 'tape', rise, riseUV, riseIdx);
     });
     // Object placement (§41, user order): ALL placement is read from
     // the data file placements.js (the PLACEMENTS global, loaded
@@ -4682,7 +4626,10 @@ class Game extends Phaser.Scene {
       const remove = this.add.image(0, 0, 'icon-sticker-remove').setOrigin(0.5, 0.5)
         .setScale(0.5).setVisible(!!this.decorateMode);
       this.stickerDragC.add(remove);
-      const o = { spr, brackets, remove, index };
+      // 高解像度の景品も、操作枠と当たり判定には拡大演出前の表示寸法を使う。
+      const baseScale = planetKind ? (PLANET_DECOR_BY_ID[p.itemId].scale ?? 1) : 1;
+      spr.setScale(baseScale);
+      const o = { spr, brackets, remove, index, baseScale, width: spr.displayWidth, height: spr.displayHeight };
       this.placeStickerObj(o);
       this.stickerObjs.push(o);
     });
@@ -4694,15 +4641,15 @@ class Game extends Phaser.Scene {
     o.spr.setPosition(x, y).setRotation(th);
     // §119: centre in container space (planet decor origin is the
     // base, so its centre sits h/2 radially out from the anchor).
-    const centreLift = p.kind === 'planet' ? o.spr.height / 2 : 0;
+    const centreLift = p.kind === 'planet' ? o.height / 2 : 0;
     const cr = r + centreLift;
     o.cx = cr * Math.sin(th); o.cy = -cr * Math.cos(th);
     // §129: brackets at the object's four corners, padded outward,
     // arm length scaled to the object (small items stay uncovered).
-    const arm = Math.max(22, Math.min(44, Math.min(o.spr.width, o.spr.height) * 0.35));
-    const pad = 6, hw = o.spr.width / 2 + pad;
-    const top = (p.kind === 'planet' ? -o.spr.height : -o.spr.height / 2) - pad;
-    const bot = (p.kind === 'planet' ? 0 : o.spr.height / 2) + pad;
+    const arm = Math.max(22, Math.min(44, Math.min(o.width, o.height) * 0.35));
+    const pad = 6, hw = o.width / 2 + pad;
+    const top = (p.kind === 'planet' ? -o.height : -o.height / 2) - pad;
+    const bot = (p.kind === 'planet' ? 0 : o.height / 2) + pad;
     const cc = Math.cos(th), ss = Math.sin(th);
     [[-hw, top], [hw, top], [-hw, bot], [hw, bot]].forEach(([lx2, ly2], i) => {
       o.brackets[i].setPosition(x + lx2 * cc - ly2 * ss, y + lx2 * ss + ly2 * cc)
@@ -4710,7 +4657,7 @@ class Game extends Phaser.Scene {
     });
     // §118: remove button rides the sticker's top-right corner
     // (local +w/2, top edge, rotated into container space).
-    const lx = o.spr.width / 2, ly = p.kind === 'planet' ? -o.spr.height : -o.spr.height / 2;
+    const lx = o.width / 2, ly = p.kind === 'planet' ? -o.height : -o.height / 2;
     const c = Math.cos(th), s = Math.sin(th);
     o.remove.setPosition(x + lx * c - ly * s, y + lx * s + ly * c).setRotation(th);
   }
@@ -4930,8 +4877,8 @@ class Game extends Phaser.Scene {
       this.marker.setVisible(false); this.thoughtMarker?.setVisible(false); return;
     }
     const b = this.parts.body.spr;
-    // 吹き出しの位置は画像の解像度ではなく、表示上の頭頂から求める。
-    const headY = this.char.y + b.y - b.displayHeight;
+    // 帽子の先に吹き出しが重ならないように、頭と帽子の高い方に合わせる。
+    const headY = this.equipHatSpr?.visible ? this.heroEquippedTop() : this.char.y + b.y - b.displayHeight;
     const bob = 3.5 * Math.sin(t / 320);
     const target = bridge.target();
     if (!target) {
@@ -5027,8 +4974,8 @@ class Game extends Phaser.Scene {
       const dx = local.x - o.cx, dy = local.y - o.cy;
       const th = o.spr.rotation, c = Math.cos(-th), s = Math.sin(-th);
       const lx = dx * c - dy * s, ly = dx * s + dy * c;
-      if (Math.abs(lx) <= Math.max(o.spr.width, 76) / 2 &&
-          Math.abs(ly) <= Math.max(o.spr.height, 76) / 2) {
+      if (Math.abs(lx) <= Math.max(o.width, 76) / 2 &&
+          Math.abs(ly) <= Math.max(o.height, 76) / 2) {
         // §119: remember the press point — a release within a few
         // client px is a TAP (planet decor: layer toggle), anything
         // further is a drag.
@@ -5059,7 +5006,7 @@ class Game extends Phaser.Scene {
     // Dragging tracks the CENTRE; planet decor height is its base.
     p.angleDeg = ((Math.atan2(x, -y) * 180 / Math.PI) % 360 + 360) % 360;
     p.heightAboveSurface = Math.hypot(x, y) - surfR() -
-      (p.kind === 'planet' ? this.stickerDrag.obj.spr.height / 2 : 0);
+      (p.kind === 'planet' ? this.stickerDrag.obj.height / 2 : 0);
     this.placeStickerObj(this.stickerDrag.obj);
     return true;
   }
@@ -5090,9 +5037,9 @@ class Game extends Phaser.Scene {
     this.tweens.add({ targets: o.spr, rotation: baseRot + (front ? 0.07 : -0.07),
       duration: 130, yoyo: true, ease: 'Quad.easeOut',
       onComplete: () => o.spr.setRotation(baseRot) });
-    this.tweens.add({ targets: o.spr, scaleX: 1.18, scaleY: 1.18,
+    this.tweens.add({ targets: o.spr, scaleX: o.baseScale * 1.18, scaleY: o.baseScale * 1.18,
       duration: 130, yoyo: true, ease: 'Quad.easeOut',
-      onComplete: () => o.spr.setScale(1) });
+      onComplete: () => o.spr.setScale(o.baseScale) });
   }
   // COVER, implemented manually (Phaser 3.60 has no built-in COVER
   // resize): with s = max(stageW/1280, stageH/720) — the LARGER ratio —
@@ -5153,6 +5100,15 @@ class Game extends Phaser.Scene {
   // close at every seam.
   layoutPaper() {
     const cam = this.cameras.main;
+    // 黒板と地図は方眼が歪まないよう、縦横比を保って中央の一枚で画面を覆う。
+    if (this.sky.cover) {
+      const [paper, ...rest] = this.paperTiles;
+      for (const tile of rest) tile.setVisible(false);
+      paper.setVisible(true).setFlip(false, false)
+        .setScale(Math.max(cam.width / paper.width, cam.height / paper.height))
+        .setPosition(cam.width / 2, cam.height / 2);
+      return;
+    }
     const TW = 2091.5, TH = 1647.5;
     const nx = Math.max(1, Math.ceil(cam.width / TW));
     const ny = Math.max(1, Math.ceil(cam.height / TH));
@@ -5250,7 +5206,7 @@ class Game extends Phaser.Scene {
     this.hudTrack = this.add.image(0, 0, 'fx-health-track').setOrigin(0);
     this.hudLag = this.add.image(0, 0, 'fx-health-lag').setOrigin(0);
     this.hudFill = this.add.image(0, 0, 'fx-health-fill').setOrigin(0);
-    this.hudElement = this.add.image(0, 0, 'el-water');
+    this.hudElement = this.add.image(0, 0, 'el-water').setScale(0.5);
     this.hudName = this.add.text(0, 0, '', {
       fontFamily: 'sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#fff1c9', stroke: '#243640', strokeThickness: 2,
     }).setOrigin(0.5, 1);
@@ -5716,7 +5672,7 @@ class Game extends Phaser.Scene {
   }
   a_showSkillIcon(id) {
     const h = this.heroScreen();
-    const icn = this.add.image(h.x, this.heroEquippedTop() - 8, `wicon-skill-${id}`).setDepth(46).setAlpha(0.75);
+    const icn = this.add.image(h.x, this.heroEquippedTop() - 8, `wicon-skill-${id}`).setScale(0.5).setDepth(46).setAlpha(0.75);
     this.tw({ targets: icn, y: icn.y - 12, alpha: 1, duration: 200, ease: 'Back.easeOut' })
       .then(() => this.tw({ targets: icn, alpha: 0, delay: 210, duration: 240, ease: 'Sine.easeIn' }))
       .then(() => icn.destroy());

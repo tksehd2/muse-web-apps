@@ -2,12 +2,12 @@
 function createFoeSprite(scene, foe) {
   const [cw, chh] = foe.rig.canvas;
   const spr = scene.add.container(0, 0).setDepth(2);
-  const base = scene.add.image(0, 0, foe.texBase).setOrigin(0.5, 1);
+  // 2枚構成の敵も含め、原画の解像度ではなく定義上の表示寸法にそろえる。
+  const base = scene.add.image(0, 0, foe.texBase).setOrigin(0.5, 1).setDisplaySize(cw, chh);
   const parts = foe.rig.parts ? {} : null;
   let arm;
   if (parts) {
     // 2倍解像度の素材を同じ表示座標系にそろえ、付け根を本体の裏に隠す。
-    base.setDisplaySize(cw, chh);
     const front = [];
     for (const { role, tex, hinge: [hx, hy], front: foreground } of foe.rig.parts) {
       const x = hx - cw / 2, y = hy - chh;
@@ -25,7 +25,7 @@ function createFoeSprite(scene, foe) {
     if (front.length) spr.add(front);
   } else {
     const [hx, hy] = foe.rig.hinge;
-    arm = scene.add.image(hx - cw / 2, hy - chh, foe.texArm).setOrigin(hx / cw, hy / chh);
+    arm = scene.add.image(hx - cw / 2, hy - chh, foe.texArm).setOrigin(hx / cw, hy / chh).setDisplaySize(cw, chh);
     spr.add([base, arm]);
   }
   // ふたを開いたときも名前と体力ゲージが重ならないようにする。
