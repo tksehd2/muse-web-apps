@@ -80,6 +80,8 @@ const FOE_TYPES = Object.freeze({
     battlePlan: { cycle: ['magnet-fire', 'magnet-water', 'magnet-grass', 'magnet-renew'] }, skillGrade: 1,
     level: 3, hp: 100, power: 7, gold: 40, exp: 30, interval: 1600,
     sizeClass: '大', boss: true, guardOffset: 45,
+    // この原画だけは左向き。フィールドの向きには影響させない。
+    battleFacesLeft: true,
     texBase: 'foe-magnet-base', texArm: 'foe-magnet-arm',
     rig: Object.freeze({ canvas: [211, 225], hinge: [105.5, 123.8], clickRad: 0.05 }),
   },

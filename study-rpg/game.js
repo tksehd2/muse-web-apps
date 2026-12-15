@@ -27,13 +27,13 @@ const SUBJECTS = Object.freeze({
   japanese: { label: '国語', reading: 'こくご', element: 'grass', starter: 'petal' },
 });
 
-// 属性ごとの攻撃・回復スキル。
+// 属性ごとの攻撃・補助スキル。
 const SKILLS = Object.freeze([
   { id: 'spark', subject: 'math', name: 'ひのたま', tier: 0, value: 10, price: 40, kind: 'attack', desc: 'ちいさな ひのたまを とばす。' },
   { id: 'sun', subject: 'math', name: 'たいようのひかり', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'にこにこ たいようの ひざしで やっつける。' },
   { id: 'fire-tornado', subject: 'math', name: 'ほのおのたつまき', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'ぐるぐる まわる ほのおの たつまき。' },
   { id: 'dragon-breath', subject: 'math', name: 'りゅうのいき', tier: 3, value: 26, price: 275, kind: 'attack', desc: 'りゅうが ほのおを ふきだす！' },
-  { id: 'campfire', subject: 'math', name: 'たきび', tier: 1, value: 14, price: 75, kind: 'heal', desc: 'あたたかい たきびで ひとやすみ。HPが かいふくする。' },
+  { id: 'campfire', subject: 'math', name: 'ためる', tier: 1, price: 90, kind: 'power', effect: 'つぎの こうげき ×2', desc: 'つぎの こうげきの ダメージが 2ばい！ なんど ためても 2ばいまで。' },
   { id: 'wave', subject: 'english', name: 'みずのたま', tier: 0, value: 10, price: 40, kind: 'attack', desc: 'ちいさな みずのたまを とばす。' },
   { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'ざっぱーん！ おおきな なみが くだける。' },
   { id: 'water-cannon', subject: 'english', name: 'みずでっぽう', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'いきおいよく みずを ふきだす。' },
@@ -43,7 +43,7 @@ const SKILLS = Object.freeze([
   { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'さくらのはなが ふぶきみたいに まう。' },
   { id: 'vine-whip', subject: 'japanese', name: 'つるのムチ', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'びしっと つるの ムチで たたく。' },
   { id: 'petal-storm', subject: 'japanese', name: 'はなのあらし', tier: 3, value: 26, price: 275, kind: 'attack', desc: 'はなびらが あらしみたいに うずまく！' },
-  { id: 'dew', subject: 'japanese', name: 'もりのしずく', tier: 1, value: 14, price: 75, kind: 'heal', desc: 'もりの しずくで ひとやすみ。HPが かいふくする。' },
+  { id: 'dew', subject: 'japanese', name: 'つるしばり', tier: 1, price: 90, kind: 'bind', effect: 'あいてを 1ターン とめる', desc: 'つるを まきつけて、つぎの あいての ターンを おやすみにする。' },
 ]);
 const SKILL_BY_ID = Object.fromEntries(SKILLS.map(skill => [skill.id, skill]));
 
@@ -984,7 +984,10 @@ function patternFor(battle, patterns) {
 }
 
 function playerHitFor(skill, battle, player, patterns = ENEMY_PATTERNS, rng = Math.random) {
-  return (patternFor(battle, patterns).playerHit ?? ENEMY_PATTERNS.standard.playerHit)(skill, battle, player, rng);
+  const hit = (patternFor(battle, patterns).playerHit ?? ENEMY_PATTERNS.standard.playerHit)(skill, battle, player, rng);
+  // 予測表示と実ダメージで同じ倍率を使う。装備・弱点・会心・防御の計算後に一度だけ適用する。
+  if (!battle.powered) return hit;
+  return { ...hit, damage: hit.damage * 2, gearBonus: hit.gearBonus * 2 };
 }
 
 function prepareEnemyTurn(battle, patterns = ENEMY_PATTERNS, actions = ENEMY_ACTIONS) {
@@ -1415,7 +1418,7 @@ function skillButton(skill, command, arg, detail, weak = false, disabled = false
   </button>`;
 }
 
-const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${skill.value}`;
+const skillValue = skill => skill.effect ?? `${skill.kind === 'heal' ? 'かいふく' : 'いりょく'} ${skill.value}`;
 
 // §56 (user order): in the BATTLE select the power number is the
 // REAL effective power against the current foe — computed through
@@ -1428,6 +1431,7 @@ const skillValue = skill => `${skill.kind === 'heal' ? 'かいふく' : 'いり�
 // included.) Menu / shop lists keep the base skillValue above.
 const NO_PROC_RNG = () => 1;
 const battleSkillValue = (skill, battle, player) => {
+  if (skill.effect) return skill.effect;
   const value = skill.kind === 'heal'
     ? healingFor(skill, player, NO_PROC_RNG).amount
     // §173: preview on a cloned memory — reading the effective power
@@ -2237,26 +2241,48 @@ const Audio175 = (() => {
     }
     return buffers.get(name);
   }
+  // 次の曲の読み込みと並行して消音する。切り替えが重なっても同じ終了を待つ。
+  function fadeOutBgm() {
+    const old = bgmSrc;
+    if (!old) return;
+    if (old.ending) return old.ending;
+    const now = ctx.currentTime;
+    const gain = old.gain.gain;
+    if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now);
+    else {
+      const volume = gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(volume, now);
+    }
+    gain.linearRampToValueAtTime(0, now + 0.4);
+    old.ending = new Promise(resolve => {
+      old.src.onended = () => {
+        if (bgmSrc === old) bgmSrc = null;
+        resolve();
+      };
+      old.src.stop(now + 0.4);
+    });
+    return old.ending;
+  }
+
   async function playBgm() {
-    if (!unlocked || muted || theme === desiredTheme) return;
+    if (!unlocked || muted || !desiredTheme || theme === desiredTheme) return;
     const want = desiredTheme;
     const ticket = ++request;
     theme = want;
     try {
-      const buf = await loadBuffer(want);
+      const [buf] = await Promise.all([loadBuffer(want), fadeOutBgm()]);
       if (ticket !== request || muted) return;
       const src = ctx.createBufferSource();
-      src.buffer = buf; src.loop = true; // sample-accurate seamless loop
-      const g = ctx.createGain(); g.gain.value = 0;
-      src.connect(g); g.connect(bgmGain); src.start();
+      src.buffer = buf;
+      src.loop = true;
+      const g = ctx.createGain();
+      src.connect(g);
+      g.connect(bgmGain);
       const now = ctx.currentTime;
+      g.gain.setValueAtTime(0, now);
       g.gain.linearRampToValueAtTime(1, now + 0.4);
-      if (bgmSrc) { const old = bgmSrc;
-        old.gain.gain.cancelScheduledValues(now);
-        old.gain.gain.setValueAtTime(old.gain.gain.value, now);
-        old.gain.gain.linearRampToValueAtTime(0, now + 0.4);
-        try { old.src.stop(now + 0.45); } catch {}
-      }
+      src.start(now);
       bgmSrc = { src, gain: g };
     } catch (error) {
       if (ticket === request) { theme = null; console.warn('BGMの再生に失敗しました', error); }
@@ -2283,7 +2309,13 @@ const Audio175 = (() => {
     },
     setMuted(v) { muted = !!v;
       if (muted) stopBgm(); else if (unlocked) playBgm(); },
-    bgm(name) { if (!BGM_FILES[name]) return; desiredTheme = name; playBgm(); },
+    bgm(name) {
+      // 勝敗確定後は効果音のみ。ミュート解除や読み込み完了でも戦闘曲を再開しない。
+      if (name === null) { desiredTheme = null; stopBgm(); return; }
+      if (!BGM_FILES[name]) return;
+      desiredTheme = name;
+      playBgm();
+    },
     sfx(name) {
       if (!unlocked || muted || !sfxEls[name]) return;
       const now = performance.now();
@@ -2789,7 +2821,7 @@ function transition() {
 
 async function startBattle(foe) {
   if (phase !== 'world' || foe.hidden) return;
-  battle = { foe, hp: foe.hp, won: false, enemyTurns: 0, memory: {}, pendingEnemyTurn: null };
+  battle = { foe, hp: foe.hp, won: false, powered: false, enemyTurns: 0, memory: {}, pendingEnemyTurn: null };
   bridge.bgm(state.planet + (foe.boss ? ':boss' : ':battle'));
   bridge.sound('battle-start');
   setPhase('transition');
@@ -2885,7 +2917,7 @@ async function submitAttack(index) {
   // fizzles out.
   const correct = selected === activeQuiz.answer;
   bridge.arena.endCast(!correct);
-  const hit = correct && skill.kind !== 'heal' ? playerHitFor(skill, battle, state) : null;
+  const hit = correct && skill.kind === 'attack' ? playerHitFor(skill, battle, state) : null;
   // まもるは直後の1ターンだけ。回復・不正解でも消費し、問題の取消では消費しない。
   if (battle.memory.braced) {
     delete battle.memory.braced;
@@ -2902,20 +2934,33 @@ async function submitAttack(index) {
   }
 
   bridge.arena.showSkillIcon(skill.id);
-  if (skill.kind === 'heal') {
+  lockedCorrect();
+  if (skill.kind === 'power') {
+    battle.powered = true;
+    bridge.sound('charge');
+    await bridge.arena.powerUp();
+  } else if (skill.kind === 'bind') {
+    // 行動選択の前に拘束し、ボスの行動順や溜めている技も進めない。連続使用も可能。
+    await bridge.arena.bindFoe();
+    await wait(TURN_BEAT_MS);
+    battle.enemyTurns++;
+    lockedBattle('相手のターン', 'つるに からまって うごけない！');
+    await wait(ENEMY_MSG_MS);
+    bridge.arena.releaseFoe();
+    continueBattle();
+    return;
+  } else if (skill.kind === 'heal') {
     const { amount, critical, gearBonus } = healingFor(skill, state);
-    // §52: no word callout for the crit — the arena shows it (burst).
-    // §93: correct feedback is only the big 「せいかい！」.
-    lockedCorrect();
     bridge.sound('heal'); // §175
     await bridge.arena.heal(amount, critical, gearBonus);
     state.hp += amount;
   } else {
     const { weak, critical, damage, instant, gearBonus, braced } = hit;
-    // §52: the よわて/クリティカル word annotation is REMOVED — shake,
-    // glam particles and the floater's colour carry the crit/weak now.
-    // §93: correct feedback is only the big 「せいかい！」.
-    lockedCorrect();
+    // 攻撃を実行したときだけ消費する。不正解・取消・回復・拘束では維持する。
+    if (battle.powered) {
+      battle.powered = false;
+      bridge.arena.clearPower();
+    }
     // §185: attack SFX sequence lives in a_strike — 슝 orb-launch at
     // launch, 팡 hit/hit-big (guard when braced) at impact.
     await bridge.arena.strike({ subject: skill.subject, amount: instant ? battle.hp : damage, weak, critical, gearBonus, instant, braced });
@@ -2963,6 +3008,7 @@ async function takeHit(amount, element, move) {
   // (concurrent with the strike — the animation is not slowed).
   await (gearMsg ? Promise.all([strikeDone, wait(BATTLE_MSG_MS)]) : strikeDone);
   state.hp = Math.max(0, state.hp - damage);
+  if (state.hp === 0) bridge.bgm(null);
   persist();
 }
 
@@ -3103,6 +3149,7 @@ async function runBattleResult(lines, startArena) {
 }
 
 async function winBattle() {
+  bridge.bgm(null);
   const { foe } = battle;
   battle.won = true;
   foe.hidden = true;
@@ -4825,8 +4872,9 @@ class Game extends Phaser.Scene {
           o.spr.setPosition(p.x + bm.fx.dx, p.y + bm.fx.dy)
             .setRotation(bm.sPx / ACTIVE_R - this.phiD);
           o.spr.setAlpha(bm.fx.alpha);
-          o.spr.setScale(this.faceSign > 0 ? -1 : 1, 1);
-          if (o.parts) animateWalkingFoe(o, dt, false);
+          // 戦闘では右側の敵を左に向ける。左右反転は原画の向きに合わせる。
+          o.spr.setScale(foe.battleFacesLeft ? 1 : -1, 1);
+          if (o.parts && !bm.vines) animateWalkingFoe(o, dt, false);
           return;
         }
         const th = foe.s / ACTIVE_R, rr = surfR() - (o.parts ? 0 : FOE_SINK);
@@ -5231,6 +5279,8 @@ class Game extends Phaser.Scene {
     return Promise.resolve();
   }
   exitBattle() {
+    this.a_clearPower();
+    this.a_releaseFoe();
     this.clearFoeCue();
     this.clearFoeGuard();
     this.clearCast();
@@ -5281,7 +5331,12 @@ class Game extends Phaser.Scene {
     if (typeof battle !== 'undefined' && battle?.foe === foe)
       this.hudElement.setTexture('el-' + currentFoeElement(battle));
   }
-  updateBattleHud() { this.drawMeter(); }
+  updateBattleHud() {
+    this.drawMeter();
+    const { aura, vines, obj } = this.battleMode;
+    if (aura) this.drawPowerAura(aura);
+    if (vines) vines.setPosition(obj.spr.x, obj.spr.y).setRotation(obj.spr.rotation);
+  }
   arenaCall(name, ...args) { const m = this['a_' + name]; return m ? m.apply(this, args) : Promise.resolve(); }
   tw(config) { return new Promise(resolve => this.tweens.add({ ...config, onComplete: resolve })); }
   bFloat(x, y, value, color = '#fff0ac', scale = 1) {
@@ -5638,6 +5693,96 @@ class Game extends Phaser.Scene {
     if (this.guardShield === shield) this.guardShield = null;
     this.battleMode.acting = false;
   }
+  // 足元を支点にした金色のオーラ。表情と装備を隠さないよう勇者の後ろに描く。
+  async a_powerUp() {
+    const bm = this.battleMode;
+    if (!bm) return;
+    if (!bm.aura) bm.aura = this.add.graphics().setDepth(this.char.depth - 1);
+    await this.tw({ targets: bm.aura, scale: { from: .55, to: 1 }, duration: 350, ease: 'Back.easeOut' });
+  }
+
+  drawPowerAura(aura) {
+    aura.setPosition(this.char.x, this.char.y);
+    // 位置は毎フレーム追従し、手描きの輪郭の更新は毎秒24回までに抑える。
+    const frame = Math.floor(this.time.now * .024);
+    if (aura.flameFrame === frame) return;
+    aura.flameFrame = frame;
+    aura.clear();
+    const t = frame / 24;
+    const height = this.char.y - this.heroEquippedTop() + 62;
+    // 炎の先端と谷を交互に配置し、下から上へ波を伝える。
+    const edge = [[-28,2],[-63,26],[-89,75],[-62,55],[-95,140],[-68,115],
+      [-78,194],[-50,161],[-42,218],[-24,191],[3,244],[19,189],
+      [56,222],[51,156],[85,187],[68,108],[98,141],[63,50],[85,72],[56,20],[26,2]];
+    const outer = edge.map(([x,y],i) => {
+      const wave = t * 13 - y * .04 + i * .54;
+      const tip = i % 2 === 0 && y > 5;
+      return { x: x + Math.sin(wave) * (tip ? 9 : 3),
+        y: -(y + Math.sin(wave * 1.4) * (tip ? 14 : 3)) * height / 240 };
+    });
+    const scaled = (sx,sy) => outer.map(p => ({x:p.x*sx, y:p.y*sy}));
+    aura.fillStyle(0xffad17, .22).fillPoints(scaled(1.10,1.05), true);
+    aura.fillStyle(0xffb31a, .77).fillPoints(outer, true);
+    aura.lineStyle(2.2, 0xcc620f, .93).strokePoints(outer, true, true);
+    aura.fillStyle(0xffec36).fillPoints(scaled(.91,.94), true);
+    aura.fillStyle(0xfff9ba).fillPoints(scaled(.78,.86), true);
+    // 外側を駆け上がる火の粉と、内側の細い光の筋。
+    for (let i = 0; i < 16; i++) {
+      const k = (t * (1.25 + (i % 3) * .27) + i * .381) % 1;
+      const side = i % 2 ? 1 : -1;
+      const x = side * ((i % 4 < 2 ? 46 : 77) + Math.sin(k * Math.PI) * 24 + Math.sin(i + t * 9) * 5);
+      const y = -k * height;
+      const size = Math.sin(k * Math.PI);
+      aura.fillStyle(i % 4 < 2 ? 0xffffff : 0xffcb14, size);
+      aura.fillTriangle(x-2.6,y,x+2.6,y+3, x + side * 7, y - (i % 4 < 2 ? 43 : 19) * size);
+    }
+  }
+  a_clearPower() {
+    const bm = this.battleMode;
+    if (!bm?.aura) return;
+    bm.aura.destroy();
+    bm.aura = null;
+  }
+
+  // 胴体の幅に合わせた二本のつる。顔を隠さず、足元から交差させて巻き上げる。
+  async a_bindFoe() {
+    const bm = this.battleMode;
+    if (!bm?.obj) return;
+    const [w, h] = bm.foe.rig.canvas;
+    const vines = this.add.graphics().setDepth(16);
+    bm.vines = vines;
+    const ink = 0x21392b;
+    const radius = w * .39;
+    const leaf = (x, y, dir) => {
+      const tip = { x: x + dir * 24, y: y - 16 };
+      const points = [{x,y}, {x:x+dir*3,y:y-12}, {x:x+dir*11,y:y-17}, tip,
+        {x:x+dir*20,y:y-5}, {x:x+dir*12,y:y+1}];
+      vines.fillStyle(0xa4df4d).fillPoints(points, true);
+      vines.lineStyle(2, ink).strokePoints(points, true, true);
+      vines.lineStyle(1.5, ink).lineBetween(x, y, x + dir * 15, y - 10);
+    };
+    for (const side of [-1, 1]) {
+      const path = [];
+      for (let i = 0; i <= 64; i++) {
+        const t = i / 64;
+        path.push({ x: side * radius * Math.sin(t * Math.PI * 2.6 - .12),
+          y: -h * (.045 + t * .51) + side * 3 });
+      }
+      vines.lineStyle(11, ink).strokePoints(path);
+      vines.lineStyle(6, side > 0 ? 0x55bc59 : 0x96d646).strokePoints(path);
+      for (const i of [12, 38, 64]) {
+        const {x,y} = path[i];
+        leaf(x, y, Math.sign(x));
+      }
+    }
+    await this.tw({ targets: vines, scaleY: { from: 0, to: 1 }, duration: 400, ease: 'Back.easeOut' });
+  }
+  a_releaseFoe() {
+    const bm = this.battleMode;
+    if (!bm?.vines) return;
+    bm.vines.destroy();
+    bm.vines = null;
+  }
   async a_heal(amount, critical = false, gearBonus = 0) {
     const h = this.heroPoint();
     this.burstAt(h.x, h.y, 'guard', critical ? 34 : 20);
@@ -5919,6 +6064,7 @@ class Game extends Phaser.Scene {
     this.startResultLoops(cx, bw, 272);
   }
   async a_resultLose() {
+    this.a_clearPower();
     if (!this.battleMode) return;
     this.clearFoeCue();
     this.hud.setVisible(false);
