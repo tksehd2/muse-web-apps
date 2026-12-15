@@ -8,12 +8,12 @@ const TOWN_BGM = { field: 'bgm-town-field', battle: 'bgm-town-battle', boss: 'bg
 const WORLD_DEFS = [
   {
     id: 'ichichome', name: 'つくえのなかのせかい', tiles: 4, left: -6, saveY: 8, spawnX: 34,
-    sky: PAPER_SKY, band: DRAWER_BAND,
+    sky: PAPER_SKY, band: DRAWER_BAND, gacha: 'desk',
     bgm: { field: 'bgm-desk-field', battle: 'bgm-desk-battle', boss: 'bgm-desk-boss' },
   },
   {
     id: 'north-bank', name: 'がっこう', tiles: 6, left: 9, saveY: -9, entry: 'tape-south',
-    sky: { background: 'bg-school-grid', cover: true },
+    sky: { background: 'bg-school-grid', cover: true }, gacha: 'school',
     band: { tex: 'band-school', fill: 0x4a3423, revision: 168 },
     bgm: { field: 'bgm-school-field', battle: 'bgm-school-battle', boss: 'bgm-school-boss' },
   },

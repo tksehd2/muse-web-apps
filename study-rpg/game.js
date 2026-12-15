@@ -581,52 +581,9 @@ function gearDescription(item) {
 // =====================================================================
 // housing.js (ported verbatim)
 // =====================================================================
-const RARITIES = ['N', 'R', 'SR', 'SSR', 'SSSR'];
 const HIGH_FIRST = [...RARITIES].reverse();
 const LOOT = Object.freeze({ N: [.15, 12], R: [.03, 24], SR: [.01, 40], SSR: [.003, 75], SSSR: [.001, 120] }); // §179 (user): N drop 8%→15%
-// §101 (user order): sticker-shop prices by rarity — decor had no
-// price data; N 30 / R 80 / SR 200 / SSR 400 / SSSR 800.
-// §120 (user order): character cosmetic items deleted entirely
-// (magic-circle etc.) — DECOR is sky stickers only; old saves'
-// cosmetic entries are silently dropped in housingFrom.
-// §139 (user): inner outline darker/bolder inside the white border
-// (decor-*-2 / icon-decor-*-2 art, cache-busted names).
-// §138 (user spec): 30 common stickers, real die-cut sticker feel
-// (white border, doodle crayon), sizes S/M/L mixed. Prices keep the
-// §101 rarity ladder. §137 ids star/heart/rainbow/fish/rocket/
-// pencil-pal/eraser-pal/crown carry over; sun-face/galaxy migrate.
-const DECOR = Object.freeze([
-  { id: 'star', name: 'ほしシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'moon', name: 'つきシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'sun', name: 'たいようシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'rainbow', name: 'にじシール', rarity: 'R', size: 'L', width: 2, height: 2, blocks: false, price: 400, desc: '' },
-  { id: 'cloud', name: 'くもシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'rocket', name: 'ロケットシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'cat', name: 'ねこシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'dog', name: 'いぬシール', rarity: 'N', size: 'M', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'rabbit', name: 'うさぎシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'bear', name: 'くまシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'penguin', name: 'ペンギンシール', rarity: 'SR', size: 'M', width: 1, height: 1, blocks: false, price: 1000, desc: '' },
-  { id: 'fish', name: 'さかなシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'cake', name: 'ケーキシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'icecream', name: 'アイスシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'strawberry', name: 'いちごシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'donut', name: 'ドーナツシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'candy', name: 'キャンディシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'pencil-pal', name: 'えんぴつくんシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 1000, desc: '' },
-  { id: 'eraser-pal', name: 'けしごむちゃんシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 1000, desc: '' },
-  { id: 'crayon', name: 'クレヨンシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'eraser', name: 'けしごむシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'scissors', name: 'はさみシール', rarity: 'R', size: 'M', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-  { id: 'car', name: 'くるまシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 1000, desc: '' },
-  { id: 'airplane', name: 'ひこうきシール', rarity: 'SR', size: 'L', width: 2, height: 2, blocks: false, price: 1000, desc: '' },
-  { id: 'boat', name: 'ふねシール', rarity: 'SSR', size: 'L', width: 2, height: 2, blocks: false, price: 2000, desc: '' },
-  { id: 'crown', name: 'おうかんシール', rarity: 'SSSR', size: 'M', width: 1, height: 1, blocks: false, price: 4000, desc: '' },
-  { id: 'heart', name: 'ハートシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'lightning', name: 'かみなりシール', rarity: 'SR', size: 'S', width: 1, height: 1, blocks: false, price: 1000, desc: '' },
-  { id: 'flower', name: 'はなシール', rarity: 'N', size: 'S', width: 1, height: 1, blocks: false, price: 150, desc: '' },
-  { id: 'butterfly', name: 'ちょうちょシール', rarity: 'R', size: 'S', width: 1, height: 1, blocks: false, price: 400, desc: '' },
-]);
+// 共通シールと地面の飾りは配置方法が異なるため、別々の索引で管理する。
 const DECOR_BY_ID = Object.freeze(Object.fromEntries(DECOR.map(item => [item.id, item])));
 // 景品の抽選と共通の所持品一覧は content/gacha.js で定義する。
 const PLANET_DECOR_BY_ID = Object.freeze(Object.fromEntries(PLANET_DECOR.map(item => [item.id, item])));
@@ -880,8 +837,7 @@ const FIELD_TYPES = Object.freeze({
     label: 'よむ', icon: 'talk',
     run: (target, context) => context.readSignpost(target),
   },
-  // Vending-machine gacha (§108, user order): 50G pulls a random
-  // sticker into the housing owned counts.
+  // この惑星のシールショップの品ぞろえから1品を抽選する。
   vending: {
     label: 'ガチャを まわす', icon: 'vending', markerHeight: 27,
     run: (target, context) => context.openVending(),
@@ -1063,7 +1019,7 @@ function titleRandom() {
 
 // 個別の版番号がない原画にも共通の版を付け、差し替え前のキャッシュとの混在を防ぐ。
 function artUrl(url) {
-  return url.includes('?') ? url : url + '?v=174';
+  return url.includes('?') ? url : url + '?v=175';
 }
 
 // タイトル・選択画面・フィールドで同じ版のパーツを読み込む。
@@ -1507,7 +1463,9 @@ function gearButton(item, command, arg, title, detail, disabled = false, price =
 // §119: planet decor pictures are the field sprites themselves
 // (item.img); sky stickers keep their icon-decor-* art.
 const DECOR_ART_VER = { candy: '-3', icecream: '-3', 'pencil-pal': '-3' }; // §178 redrawn uncropped
-const decorPicture = item => `<img class="decor-icon"${knownDecor(item.id) ? ' data-sticker' : ''} src="${artUrl(item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`)}" alt="">`;
+// 共通シールだけに白い縁を付け、ガチャ結果でも店頭と同じ絵を表示する。
+const decorImage = (item, className) => `<img class="${className}"${knownDecor(item.id) ? ' data-sticker' : ''} src="${artUrl(item.img ?? `assets/icon-decor-${item.id}${DECOR_ART_VER[item.id] ?? '-2'}.png`)}" alt="">`;
+const decorPicture = item => decorImage(item, 'decor-icon');
 const decorLabel = item => `<span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}`;
 function noteBox(note) {
   if (!note) return '<div class="panel-body textbox">まだまちがいノートは空だよ。</div>';
@@ -1903,14 +1861,19 @@ function makePanels() {
     // items, duplicates allowed, so the price always shows (right
     // end, §86) and the owned count rides in the small line.
     decorShop(state) {
-      const items = DECOR.map(item => {
+      const { exclusive, items } = gachaFor(PLANET_BY_ID[state.planet]);
+      const rows = items.map(item => {
         const owned = state.housing.items[item.id] ?? 0;
         return `<button type="button" class="skill decor-entry" data-cmd="view-decor" data-arg="${item.id}">
           <span class="icon" aria-hidden="true">${decorPicture(item)}</span><span class="label">${html(item.name)}</span>
           <small><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span>${owned ? ` ・ もっている ${owned}こ` : ''}</small><span class="row-price">${item.price}G</span>
         </button>`;
-      }).join('');
-      purchaseList('sticker', items, state.gold, '');
+      });
+      const list = [
+        '<p class="sticker-section">このほしの かざり</p>', ...rows.slice(0, exclusive.length),
+        '<p class="sticker-section">そらの シール</p>', ...rows.slice(exclusive.length),
+      ].join('');
+      purchaseList('sticker', list, state.gold, '');
     },
     // §102 (user order): housing sticker inventory — owned items with
     // counts, real images, 66px rows like the shops (merchant-list).
@@ -1981,7 +1944,8 @@ function makePanels() {
       if (kind === 'decor') {
         // §101: duplicates allowed — always the buy pair, never an
         // equip pair; rarity rides in the grade position (§87).
-        const item = DECOR_BY_ID[id];
+        const item = decorForSale(PLANET_BY_ID[state.planet], id);
+        if (!item) return;
         const owned = state.housing.items[item.id] ?? 0;
         const poor = state.gold < item.price;
         content.innerHTML = panel(null, `<div class="panel-body shop-detail shop-flow">
@@ -2038,7 +2002,7 @@ function makePanels() {
     vending(state, view = 'idle', item = null) {
       const poor = state.gold < GACHA_PRICE;
       if (view === 'pull') {
-        const capsule = GACHA_CAPSULE[item?.rolledRarity ?? item?.rarity ?? 'N'];
+        const capsule = GACHA_CAPSULE[item?.rarity ?? 'N'];
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
             <img class="gacha-machine shaking" src="${artUrl(`assets/vending-machine2.png`)}" alt="">
@@ -2052,7 +2016,7 @@ function makePanels() {
         // it only rolls out during the pull beat.
         content.innerHTML = panel(null, `<div class="panel-body gacha-body">
           <div class="gacha-stage" aria-hidden="true">
-            <img class="gacha-result-art" src="${item.img}" alt="">
+            ${decorImage(item, 'gacha-result-art')}
           </div>
           <p class="confirm-text gacha-result-text" role="status"><span class="decor-rank" data-rarity="${item.rarity}">${item.rarity}</span> ${html(item.name)}を てにいれた！</p>
         </div>`, confirmActions(
@@ -3245,8 +3209,8 @@ function openVending() {
 }
 function pullGacha() {
   if (phase !== 'vending' || gachaTimer !== null || state.gold < GACHA_PRICE) return;
-  state.gold -= GACHA_PRICE;
   const item = rollGacha(PLANET_BY_ID[state.planet]);
+  state.gold -= GACHA_PRICE;
   state.housing.items[item.id] = (state.housing.items[item.id] ?? 0) + 1;
   if (!state.housing.found.includes(item.rarity)) state.housing.found.push(item.rarity);
   bridge.sound('gacha'); // §175 capsule rattle (coin replaced)
@@ -3254,7 +3218,7 @@ function pullGacha() {
   ui.vending(state, 'pull', item);
   gachaTimer = setTimeout(() => {
     gachaTimer = null;
-    if (phase === 'vending') { bridge.sound('gacha-' + (item.rolledRarity ?? item.rarity)); ui.vending(state, 'result', item); } // §176 rarity result
+    if (phase === 'vending') { bridge.sound('gacha-' + item.rarity); ui.vending(state, 'result', item); } // §176 rarity result
   }, 1100);
 }
 
@@ -3287,7 +3251,7 @@ const shopKind = () => SHOP_ROLES[shopRole]?.type;
 
 function viewShopItem(id) {
   if (shopKind() === 'decor') {
-    if (!knownDecor(id)) return;
+    if (!decorForSale(PLANET_BY_ID[state.planet], id)) return;
   } else if (shopKind() === 'skill') {
     if (SKILL_BY_ID[id]?.subject !== shopRole) return;
   } else {
@@ -3322,7 +3286,7 @@ function detailBuy() {
     // §101: duplicates allowed; no equip prompt — straight back to
     // the list. Owned count lives in housing.items (same pool the
     // battle awardDecor drops feed).
-    const item = DECOR_BY_ID[id];
+    const item = decorForSale(PLANET_BY_ID[state.planet], id);
     if (!item || state.gold < item.price) return;
     state.gold -= item.price;
     state.housing.items[id] = (state.housing.items[id] ?? 0) + 1;
