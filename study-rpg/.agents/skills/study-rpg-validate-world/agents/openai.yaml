@@ -1,0 +1,4 @@
+interface:
+  display_name: "Study RPG：ワールド検証"
+  short_description: "素材と接続の自動検査に加え、実画面・戦闘・店・音を確認する"
+  default_prompt: "$study-rpg-validate-world を使って、対象の世界を検証し、自動検査、目視と試聴、未確認範囲を分けて報告してください。"

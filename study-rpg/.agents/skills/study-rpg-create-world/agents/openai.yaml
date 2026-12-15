@@ -1,0 +1,4 @@
+interface:
+  display_name: "Study RPG：ワールド制作"
+  short_description: "コンセプトから素材と接続を洗い出し、承認後に惑星を制作する"
+  default_prompt: "$study-rpg-create-world を使って、指定された世界の制作案をまとめ、不足する判断だけを質問し、承認を待ってください。"

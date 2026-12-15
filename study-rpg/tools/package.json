@@ -1,0 +1,13 @@
+{
+  "name": "study-rpg-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test world.test.js && node check-game.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "phaser": "3.60.0",
+    "pngjs": "7.0.0"
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Study RPG：音楽制作"
+  short_description: "主題から探索・通常戦・ボス戦の三曲を編曲し、ループと固有音を仕上げる"
+  default_prompt: "$study-rpg-create-music を使って、指定された世界の主題、三つの編曲と固有効果音の案をまとめてください。"

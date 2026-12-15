@@ -1,0 +1,4 @@
+interface:
+  display_name: "Study RPG：背景制作"
+  short_description: "方眼背景・地面の断面・移動テープ・飾りを実寸で比較する"
+  default_prompt: "$study-rpg-create-background を使って、既存の絵と比較し、指定された背景や地面の試案を提案してください。"
