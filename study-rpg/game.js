@@ -1476,6 +1476,32 @@ function noteBox(note) {
   </div>`;
 }
 
+// 問題文の実幅を測り、収まらない場合だけ縮小する。向きが変わったら元の大きさから測り直す。
+function fitQuestion(panel) {
+  const line = panel.querySelector('.question');
+  const text = line.firstElementChild;
+  const fit = () => {
+    const width = line.clientWidth;
+    if (!width) return;
+    text.style.fontSize = '';
+    // 字間やフォントごとの丸めを考慮し、縮小後も実際の幅で判定する。
+    let size = parseFloat(getComputedStyle(text).fontSize);
+    for (let pass = 0; pass < 3; pass++) {
+      const measured = text.getBoundingClientRect().width;
+      if (measured <= width) break;
+      size = Math.floor(size * (width - 1) / measured * 10) / 10;
+      text.style.fontSize = size + 'px';
+    }
+  };
+  fit();
+  const observer = new ResizeObserver(() => {
+    if (!line.isConnected) observer.disconnect();
+    else fit();
+  });
+  observer.observe(line);
+  document.fonts.ready.then(fit);
+}
+
 function makePanels() {
   const game = document.querySelector('#game');
   const content = document.querySelector('#panel-content');
@@ -2077,7 +2103,8 @@ function makePanels() {
       // (prompt + やめる) are deleted, space collapses (panel(null)).
       // The skill name floats over the hero on stage (a_beginCast)
       // and quitting is the morphed toolbar menu button.
-      content.innerHTML = panel(null, `<div class="panel-body quiz-body"><p class="question one-line">${html(quiz.headline)}</p>${choices(quiz, 'answer')}</div>`);
+      content.innerHTML = panel(null, `<div class="panel-body quiz-body"><p class="question one-line"><span>${html(quiz.headline)}</span></p>${choices(quiz, 'answer')}</div>`);
+      fitQuestion(content);
     },
     defenseIntro() {
       defense.dataset.view = 'intro';
@@ -2097,10 +2124,11 @@ function makePanels() {
           <div class="timer" role="progressbar" aria-label="残り時間" aria-valuemin="0" aria-valuemax="100"><i></i></div>
           <span id="defense-seconds"></span>
         </div>
-        <p class="question${quiz.subject === 'math' ? '' : ' one-line'}">${html(question)}</p>
+        <p class="question${quiz.subject === 'math' ? '' : ' one-line'}"><span>${html(question)}</span></p>
         <div class="guard-answers">${answers}</div>
       </section>`;
       defense.hidden = false;
+      fitQuestion(defense);
       return { bar: defense.querySelector('i'), clock: defense.querySelector('#defense-seconds'), quizView: defense.firstElementChild };
     },
     hideDefense() {
@@ -3474,7 +3502,7 @@ function unplaceSticker(index) {
 // front/back layer; saved per item, brief flash/pop feedback.
 function toggleStickerLayer(index) {
   const p = state.housing.stickers[index];
-  if (!p || p.kind !== 'planet') return;
+  if (!p) return;
   bridge.sound('click'); // §186 layer toggle
   p.layer = p.layer === 'front' ? 'back' : 'front';
   persist();
@@ -4567,15 +4595,13 @@ class Game extends Phaser.Scene {
     this.stickerObjs = [];
     (state.housing.stickers ?? []).forEach((p, index) => {
       if (p.planet !== state.planet) return;
-      // §119: planet decor lives in the field layers (back = worldC
-      // depth 1 behind hero 10, front = frontC depth 15 occluding),
-      // ground-anchored origin (0.5,1) like placed objects; sky
-      // stickers stay centre-anchored in stickerC (depth 0).
+      // 前面は共通。背面に戻すときは、空のシールと地面の飾りをそれぞれの元の層に戻す。
       const planetKind = p.kind === 'planet';
       const spr = planetKind
         ? this.add.image(0, 0, p.itemId).setOrigin(0.5, 1)
         : this.add.image(0, 0, this.skyStickerTexture(p.itemId)).setOrigin(0.5, 0.5);
-      (planetKind ? (p.layer === 'front' ? this.frontC : this.worldC) : this.stickerC).add(spr);
+      const back = planetKind ? this.worldC : this.stickerC;
+      (p.layer === 'front' ? this.frontC : back).add(spr);
       // §129: four corner brackets framing the object.
       const brackets = [[0, 0, false, false], [1, 0, true, false],
         [0, 1, false, true], [1, 1, true, true]].map(([ox, oy, fx, fy]) => {
@@ -4941,7 +4967,7 @@ class Game extends Phaser.Scene {
       if (Math.abs(lx) <= Math.max(o.width, 76) / 2 &&
           Math.abs(ly) <= Math.max(o.height, 76) / 2) {
         // §119: remember the press point — a release within a few
-        // client px is a TAP (planet decor: layer toggle), anything
+        // client px is a TAP (layer toggle), anything
         // further is a drag.
         this.stickerDrag = { obj: o, offX: local.x - o.cx, offY: local.y - o.cy,
           startClientX: clientX, startClientY: clientY, movedClient: 0 };
@@ -4986,7 +5012,7 @@ class Game extends Phaser.Scene {
       o.remove.setVisible(true);
     });
     const p = state.housing.stickers[obj.index];
-    if (movedClient <= 8 && p?.kind === 'planet') return { tapped: obj.index };
+    if (movedClient <= 8 && p) return { tapped: obj.index };
     return true;
   }
   // §119: brief visual feedback for the layer toggle — the decor

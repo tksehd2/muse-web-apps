@@ -204,15 +204,14 @@ p, h1, h2, h3 { margin: 0; }
   font-size: clamp(19px, 6vw, 30px); line-height: 1.06; font-weight: 850; letter-spacing: .04em;
   color: var(--gold); font-variant-numeric: tabular-nums;
 }
-/* §51: the quiz question is ONE merged line (「木」を 英語で？) — it
-   never wraps; the cqw size (quiz-body is the inline-size container)
-   shrinks the type to fit the panel width on long prompts. */
-.quiz-body { container-type: inline-size; }
+/* 問題文の長さで列が広がらないようにし、内側の文字列だけを実測する。 */
+.quiz-body { container-type: inline-size; grid-template-columns: minmax(0, 1fr); }
+.question { width: 100%; min-width: 0; white-space: nowrap; }
+.question > span { display: inline-block; width: max-content; }
 .question.one-line {
-  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   font-size: clamp(15px, 5.2vw, 27px); font-size: clamp(15px, 5.6cqw, 27px);
 }
-.defense-quiz .question.one-line { white-space: nowrap; font-size: clamp(16px, 5.2vw, 30px); }
+.defense-quiz .question.one-line { font-size: clamp(16px, 5.2vw, 30px); }
 /* §51 (+addendum): during a quiz the toolbar menu button morphs into
    the quit button — the menu icon hides, the drawn ✕ icon shows. */
 .toolbar-quit-icon { display: none; }
