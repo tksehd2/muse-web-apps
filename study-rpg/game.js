@@ -38,7 +38,7 @@ const SKILLS = Object.freeze([
   { id: 'tide', subject: 'english', name: 'おおきななみ', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'ざっぱーん！ おおきな なみが くだける。' },
   { id: 'water-cannon', subject: 'english', name: 'みずでっぽう', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'いきおいよく みずを ふきだす。' },
   { id: 'tsunami', subject: 'english', name: 'つなみ', tier: 3, value: 26, price: 275, kind: 'attack', desc: 'でっかい つなみが おしよせる！' },
-  { id: 'spring', subject: 'english', name: 'わきみず', tier: 1, value: 14, price: 75, kind: 'heal', desc: 'きれいな わきみずで ひとやすみ。HPが かいふくする。' },
+  { id: 'spring', subject: 'english', name: 'わきみず', tier: 1, value: 14, price: 90, kind: 'heal', desc: 'きれいな わきみずで ひとやすみ。HPが かいふくする。' },
   { id: 'petal', subject: 'japanese', name: 'はなびら', tier: 0, value: 10, price: 40, kind: 'attack', desc: 'はなびらが かぜに のって とんでいく。' },
   { id: 'bloom', subject: 'japanese', name: 'はなふぶき', tier: 1, value: 16, price: 100, kind: 'attack', desc: 'さくらのはなが ふぶきみたいに まう。' },
   { id: 'vine-whip', subject: 'japanese', name: 'つるのムチ', tier: 2, value: 20, price: 175, kind: 'attack', desc: 'びしっと つるの ムチで たたく。' },
