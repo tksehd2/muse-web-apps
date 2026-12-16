@@ -137,9 +137,10 @@ function worldImages(planets, monsters) {
     images.set(key, file);
   }
   const used = new Set();
+  const webp = (key, revision) => add(key, key + '.webp' + (revision ? '?v=' + revision : ''));
   for (const p of planets) {
-    add(p.band.tex, p.band.tex + '.webp' + (p.band.revision ? '?v=' + p.band.revision : ''));
-    add(p.sky.background, p.sky.background + '.webp');
+    webp(p.band.tex, p.band.revision);
+    webp(p.sky.background, p.sky.revision);
     for (const key of [p.sky.near, p.sky.far]) if (key) add(key, key + '.png');
     for (const tape of p.tapes) add(tape.tex, tape.tex + '.png');
     for (const foe of p.enemies) used.add(foe.foeType);

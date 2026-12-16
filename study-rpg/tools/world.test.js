@@ -16,14 +16,24 @@ const { defs, links, layouts, types, skills, start, build, guard, images } = vm.
 const data = () => structuredClone({ defs, links, layouts, types });
 const compile = d => build(d.defs, d.links, d.layouts, d.types, start);
 
-test('学校・まち・そらは一枚絵の方眼背景を使い、机は元の方眼紙と雲を保つ', () => {
+test('机は方眼紙のみ、そらは水色の方眼に近景と遠景の雲を重ねる', () => {
   const { planets, byId } = compile(data());
   const files = images(planets, types);
   assert.equal(byId.ichichome.sky.background, 'paper-bg-crumpled');
-  assert.equal(byId.ichichome.sky.near, 'cloud');
-  assert.equal(byId.ichichome.sky.far, 'cloud-far');
+  const desk = images([byId.ichichome], types);
+  assert.ok(!desk.has('cloud') && !desk.has('cloud-far'));
   assert.ok(!byId.ichichome.sky.cover);
-  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid'], ['clouds', 'bg-sky-grid']]) {
+  const skyFiles = images([byId.clouds], types);
+  assert.equal(byId.clouds.sky.near, 'cloud');
+  assert.equal(byId.clouds.sky.far, 'cloud-far');
+  assert.equal(skyFiles.get('cloud'), 'cloud.png');
+  assert.equal(skyFiles.get('cloud-far'), 'cloud-far.png');
+  assert.equal(skyFiles.get('bg-sky-grid'), 'bg-sky-grid.webp?v=182');
+  for (const id of ['sea','plane','rocket']) {
+    assert.equal(byId[id].sky.near, 'cloud');
+    assert.equal(byId[id].sky.far, 'cloud-far');
+  }
+  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid']]) {
     const { sky } = byId[id];
     assert.equal(sky.background, key);
     assert.equal(sky.cover, true);

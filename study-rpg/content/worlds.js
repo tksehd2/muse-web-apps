@@ -1,7 +1,9 @@
 // 表示順はデバッグメニューの番号。進行経路は connections.js で決める。
 // tiles は地面の繰り返し数。left と saveY は保存用の座標。entry はこの世界にある到着テープ。
 const START_WORLD = 'ichichome';
-const PAPER_SKY = { background: 'paper-bg-crumpled', near: 'cloud', far: 'cloud-far' };
+const PAPER_SKY = { background: 'paper-bg-crumpled' };
+const CLOUD_LAYERS = { near: 'cloud', far: 'cloud-far' };
+const TEMP_SKY = { ...PAPER_SKY, ...CLOUD_LAYERS };
 const DRAWER_BAND = { tex: 'band-variant1-drawer', fill: 0x6e5036 };
 const TOWN_BGM = { field: 'bgm-town-field', battle: 'bgm-town-battle', boss: 'bgm-town-boss' };
 
@@ -25,21 +27,21 @@ const WORLD_DEFS = [
   },
   {
     id: 'clouds', name: 'そら', tiles: 6, left: 0, saveY: -30, entry: 'tape-from-clouds',
-    sky: { background: 'bg-sky-grid', cover: true }, gacha: 'sky',
+    sky: { background: 'bg-sky-grid', cover: true, revision: 182, ...CLOUD_LAYERS }, gacha: 'sky',
     band: { tex: 'band-sky', fill: 0x4da815 },
     bgm: { field: 'bgm-sky-field', battle: 'bgm-sky-battle', boss: 'bgm-sky-boss' },
   },
   // 接続確認用。帰りのテープだけを置き、専用曲はまだ作らない。
   {
     id: 'sea', name: 'うみ（仮）', tiles: 4, left: 0, saveY: -40, entry: 'tape-from-sea',
-    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
   {
     id: 'plane', name: 'ひこうき（仮）', tiles: 4, left: 0, saveY: -50, entry: 'tape-from-plane',
-    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
   {
     id: 'rocket', name: 'ロケット（仮）', tiles: 4, left: 0, saveY: -60, entry: 'tape-from-rocket',
-    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
 ];
