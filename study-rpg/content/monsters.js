@@ -72,18 +72,18 @@ const skyRigs = {
     attack:{duration:.56,tracks:{rotor:{spin:[0,15,13,7,1.6]},leftHand:{angle:[-.37,.31,0]},rightHand:{angle:[.37,-.31,0]}}},
   },158),
   captain: skyRig('captain',[324,225],[151,154],[
-    ['mainGear',110,149],['noseGear',202,156],['wingFar',94,89],['wingNear',137,121,true],['propeller',239,114,true],
+    ['mainGear',110,149],['noseGear',202,156],['wingNear',137,121,true],['propeller',239,114,true],
   ],{
-    idle:{duration:1.16,tracks:{wingFar:{angle:[-.19,.19,-.19]},wingNear:{angle:[-.23,.24,-.23]},
+    idle:{duration:1.16,tracks:{wingNear:{angle:[-.23,.24,-.23]},
       propeller:{x:9,spin:8,scaleX:.37}}},
-    windup:{duration:.26,hold:true,tracks:{wingFar:{angle:[0,.56]},wingNear:{angle:[0,.61]},
+    windup:{duration:.26,hold:true,tracks:{wingNear:{angle:[0,.61]},
       propeller:{spin:[8,17]},base:{angle:[0,-.045]},
       mainGear:{y:[0,-1.8]},noseGear:{y:[0,2.3]}}},
     attack:{duration:.44,events:releaseSound,tracks:{
       // 離陸時は主輪と前輪を機体の中央へたたみ、着地の直前に下ろす。
       mainGear:{angle:[0,-.26,-.53,-.17,0],y:[-1.8,-10,-21,-5,0]},
       noseGear:{angle:[0,.27,.51,.16,0],y:[2.3,-11,-22,-6,0]},
-      wingNear:{angle:[.61,-.55,-.21,.06,0]},wingFar:{angle:[.56,-.45,-.15,.06,0]},
+      wingNear:{angle:[.61,-.55,-.21,.06,0]},
       propeller:{spin:[17,24,18,11,8]},base:{angle:[-.045,.13,.04,0],y:[0,-12,-6,0]}}},
   },234),
   professor: skyRig('professor',[246,225],[123,117],[['flame',123,174],['glasses',123,110,true]],{

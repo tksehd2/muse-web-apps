@@ -231,7 +231,7 @@ test('従来の歩行・攻撃の両端で傘、ふた、コーン、笛を動�
 });
 
 test('そらの5種は専用の動作から復帰し、音は指定時刻に一度だけ鳴る', () => {
-  for (const [id,count] of Object.entries({ shizuku:5, hinata:6, kazaguruma:7, captain:6, professor:3 })) {
+  for (const [id,count] of Object.entries({ shizuku:5, hinata:6, kazaguruma:7, captain:5, professor:3 })) {
     const f = types[id], events = [];
     assert.equal(ctx.foeTextureKeys(f).length,count);
     const a = ctx.createFoePlayer(f.rig, e=>events.push(e));
@@ -252,6 +252,7 @@ test('そらの5種は専用の動作から復帰し、音は指定時刻に一�
     }
     if (id === 'kazaguruma') assert.ok(pose.rotor.spin > 12 && pose.hub.rotation === 0);
     if (id === 'captain') {
+      assert.deepEqual(Array.from(f.rig.parts, p => p.role), ['mainGear','noseGear','wingNear','propeller']);
       assert.ok(pose.propeller.spin > 20 && pose.wingNear.angle < 0);
       assert.ok(!pose.legL && !pose.legR && pose.mainGear.angle < -.25 && pose.noseGear.angle > .25);
     }
