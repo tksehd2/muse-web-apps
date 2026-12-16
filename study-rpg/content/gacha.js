@@ -70,6 +70,13 @@ const GACHA_SETS = {
     SSR:  { id: 'town-fountain', name: 'ふんすい', sink: 8 },
     SSSR: { id: 'town-ferris-wheel', name: 'だいかんらんしゃ', sink: 8 },
   }),
+  sky: decorCatalog('そらのガチャ', {
+    N:    { id: 'sky-windsock', name: 'ふきながし', sink: 6, scale: 0.5 },
+    R:    { id: 'sky-bench', name: 'にじのベンチ', sink: 8, scale: 0.5 },
+    SR:   { id: 'sky-cottage', name: 'くものおうち', sink: 7, scale: 0.5 },
+    SSR:  { id: 'sky-tower', name: 'かんせいとう', sink: 7, scale: 0.5 },
+    SSSR: { id: 'sky-balloon', name: 'にじいろききゅう', sink: 6, scale: 0.5 },
+  }),
 };
 
 // 獲得した飾りは購入先や抽選先に関係なく、どの惑星にも置ける。

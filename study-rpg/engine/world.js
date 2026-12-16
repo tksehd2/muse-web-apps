@@ -124,6 +124,11 @@ function activeGuard(tape, enemyById) {
   return boss.hidden ? null : boss;
 }
 
+// 新方式は本体1枚だけでもよい。従来の2枚構成も同じ一覧で検証する。
+function foeTextureKeys({ texBase, texArm, rig }) {
+  return [texBase, ...(rig.parts ? rig.parts.map(part => part.tex) : [texArm])];
+}
+
 // キーとファイル名は一箇所で対応付ける。複数のワールドで使う画像は一度だけ読み込む。
 function worldImages(planets, monsters) {
   const images = new Map();
@@ -140,9 +145,8 @@ function worldImages(planets, monsters) {
     for (const foe of p.enemies) used.add(foe.foeType);
   }
   for (const id of used) {
-    const { texBase, texArm, rig, suffix = '', revision } = monsters[id];
-    const keys = rig.parts ? [texBase, ...rig.parts.map(part => part.tex)] : [texBase, texArm];
-    for (const key of keys) add(key, key + suffix + '.png' + (revision ? '?v=' + revision : ''));
+    const { suffix = '', revision } = monsters[id];
+    for (const key of foeTextureKeys(monsters[id])) add(key, key + suffix + '.png' + (revision ? '?v=' + revision : ''));
   }
   return images;
 }

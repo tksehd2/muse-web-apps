@@ -1,4 +1,4 @@
-// 敵の行動と表示。2枚構成は hinge、5枚構成は parts に表示座標で支点を指定する。
+// 敵の行動と表示。新しい動作は rig.clips と任意個の parts、従来の動作は hinge または四肢を使う。
 // 支点は表示座標。傘とふた、笛を持つ右腕は本体の手前に描く。
 function townRig(id, canvas, motion, clickRad, stride, pace, lift, hinges) {
   const parts = Object.entries(hinges).map(([role, hinge]) => ({
@@ -14,7 +14,121 @@ const OFFICER = {
 // 腕の付け根と足元は笛・旗の両方で共通の表示座標を使う。
 const officerHinges = { armL: [79.5,128], armR: [168,128], legL: [102,182], legR: [146.5,182] };
 
+// 支点は等倍座標。待機・移動に戦闘の動作を加算し、回転速度だけを上書きする。
+function skyRig(id, canvas, pivot, parts, clips, hudHeight) {
+  return {
+    canvas, pivot, hudHeight,
+    parts: parts.map(([role,x,y,front=false]) => ({role,tex:'foe-'+id+'-'+role,hinge:[x,y],front})),
+    clips: {
+      damage: {duration:.24, tracks:{base:{angle:[0,-.09,.045,0],scaleX:[1,.9,1.05,1]}}},
+      guard: {duration:.36, tracks:{base:{scaleX:[1,1.1,1],scaleY:[1,.85,1]}}},
+      defeat: {duration:.38, hold:true, tracks:{base:{angle:[0,.15,.36],scaleX:[1,1.08,.68],scaleY:[1,.86,.55]}}},
+      victory: {duration:.69, loop:true, tracks:{base:{y:[0,-12,0,0,0],angle:[0,.06,0,0,0]}}},
+      ...clips,
+    },
+  };
+}
+const releaseSound = [{at:.055,event:'attackSound'}];
+const skyRigs = {
+  // 足裏を支点に伸び縮みする。跳ねたら両手を上げ、着地に合わせて足を戻す。
+  shizuku: skyRig('shizuku',[144,120],[72,120],[
+    ['armL',38,68],['armR',106,68],['legL',57,92],['legR',87,92],
+  ],{
+    idle:{duration:1.25,tracks:{base:{scaleX:[1,1.055,1],scaleY:[1,.945,1]},
+      armL:{angle:[-.14,.08,-.14]},armR:{angle:[.14,-.08,.14]}}},
+    move:{duration:.57,tracks:{base:{y:[0,0,-17,-27,-17,0,0],scaleX:[1,1.19,.88,.97,.91,1.18,1],scaleY:[1,.8,1.11,1.02,1.08,.83,1]},
+      armL:{angle:[-.15,-.36,.16,.31,.16,-.36,-.15]},armR:{angle:[.15,.36,-.16,-.31,-.16,.36,.15]},
+      legL:{angle:[0,0,.24,.43,.24,0,0]},legR:{angle:[0,0,-.24,-.43,-.24,0,0]}}},
+    windup:{duration:.26,hold:true,tracks:{base:{scaleX:[1,1.32],scaleY:[1,.66]},armL:{angle:[0,-.48]},armR:{angle:[0,.48]}}},
+    attack:{duration:.39,events:releaseSound,tracks:{base:{x:[0,13,20,3,0],y:[0,-25,-17,0,0],scaleX:[1.32,.8,.92,1.19,1],scaleY:[.66,1.23,1.09,.8,1]},
+      armL:{angle:[-.48,.27,.16,-.2,0]},armR:{angle:[.48,-.28,.68,.2,0]},
+      legL:{angle:[0,.38,.22,0,0]},legR:{angle:[0,-.38,-.22,0,0]}}},
+  },134),
+  // 手足を顔の裏に固定し、光だけを独立して回す。
+  hinata: skyRig('hinata',[184,150],[92,73],[
+    ['armL',39,84],['armR',143,84],['legL',62,103],['legR',114,103],['rays',92,73],
+  ],{
+    idle:{duration:1.96,tracks:{base:{y:[-4,-13,-4]},rays:{spin:.52},
+      armL:{x:16,scaleX:1.38,angle:[-.28,.09,-.28]},armR:{x:-14,scaleX:1.38,angle:[-.09,.28,-.09]},
+      legL:{x:9,y:-10,scaleY:1.21,angle:[.06,.27,.06]},legR:{x:-1,y:-10,scaleY:1.21,angle:[-.27,-.06,-.27]}}},
+    move:{duration:1.27,tracks:{base:{y:[-5,-19,-5]},rays:{spin:1.08},
+      armL:{x:16,scaleX:1.38,angle:[-.48,.17,-.48]},armR:{x:-14,scaleX:1.38,angle:[-.17,.48,-.17]},
+      legL:{x:9,y:-10,scaleY:1.21,angle:[.45,-.12,.45]},legR:{x:-1,y:-10,scaleY:1.21,angle:[.12,-.45,.12]}}},
+    windup:{duration:.26,hold:true,tracks:{rays:{scaleX:[1,.81],scaleY:[1,.81],spin:[.52,0]}}},
+    attack:{duration:.42,tracks:{rays:{scaleX:[.81,1.25,1.09,1],scaleY:[.81,1.25,1.09,1],spin:[0,3,1,.52]},base:{y:[0,-9,-3,0]}}},
+  },172),
+  // 棒と顔は回さない。手足の付け根は回転羽根の裏側に置く。
+  kazaguruma: skyRig('kazaguruma',[180,150],[90,122],[
+    ['leftHand',88,103],['rightHand',92,103],['leftFoot',86,120],['rightFoot',94,120],
+    ['rotor',90,65,true],['hub',90,65,true],
+  ],{
+    idle:{duration:1.6,tracks:{rotor:{spin:1.6},leftHand:{angle:[-.57,-.81,-.57]},rightHand:{angle:[.81,.57,.81]},
+      leftFoot:{angle:.31},rightFoot:{angle:-.31}}},
+    move:{duration:.74,tracks:{rotor:{spin:5.3},base:{y:[0,-1.5,0,-1.5,0]},
+      leftHand:{angle:[-.49,-1.04,-.49]},rightHand:{angle:[1.04,.49,1.04]},
+      leftFoot:{angle:[.52,.25,-.09,.25,.52],y:[3,-3,0,2,3]},
+      rightFoot:{angle:[.09,-.25,-.52,-.25,.09],y:[0,2,3,-3,0]}}},
+    windup:{duration:.26,hold:true,tracks:{rotor:{spin:[1.6,0,0]},leftHand:{angle:[0,-.37]},rightHand:{angle:[0,.37]}}},
+    attack:{duration:.56,tracks:{rotor:{spin:[0,15,13,7,1.6]},leftHand:{angle:[-.37,.31,0]},rightHand:{angle:[.37,-.31,0]}}},
+  },158),
+  captain: skyRig('captain',[324,225],[151,154],[
+    ['mainGear',110,149],['noseGear',202,156],['wingFar',94,89],['wingNear',137,121,true],['propeller',239,114,true],
+  ],{
+    idle:{duration:1.16,tracks:{wingFar:{angle:[-.19,.19,-.19]},wingNear:{angle:[-.23,.24,-.23]},
+      propeller:{x:9,spin:8,scaleX:.37}}},
+    windup:{duration:.26,hold:true,tracks:{wingFar:{angle:[0,.56]},wingNear:{angle:[0,.61]},
+      propeller:{spin:[8,17]},base:{angle:[0,-.045]},
+      mainGear:{y:[0,-1.8]},noseGear:{y:[0,2.3]}}},
+    attack:{duration:.44,events:releaseSound,tracks:{
+      // 離陸時は主輪と前輪を機体の中央へたたみ、着地の直前に下ろす。
+      mainGear:{angle:[0,-.26,-.53,-.17,0],y:[-1.8,-10,-21,-5,0]},
+      noseGear:{angle:[0,.27,.51,.16,0],y:[2.3,-11,-22,-6,0]},
+      wingNear:{angle:[.61,-.55,-.21,.06,0]},wingFar:{angle:[.56,-.45,-.15,.06,0]},
+      propeller:{spin:[17,24,18,11,8]},base:{angle:[-.045,.13,.04,0],y:[0,-12,-6,0]}}},
+  },234),
+  professor: skyRig('professor',[246,225],[123,117],[['flame',123,174],['glasses',123,110,true]],{
+    idle:{duration:1.55,tracks:{base:{y:[-2,-13,-2]},glasses:{y:[0,2,-1,1,0],angle:[-.03,.025,-.03]},
+      flame:{scaleY:[.73,1,.65,.92,.71,1,.73],scaleX:[1,.89,1.03,.9,1],alpha:[.96,.78,1,.8,.96]}}},
+    windup:{duration:.26,hold:true,tracks:{base:{x:[0,-2,2,-3,3,0],y:[0,9]},glasses:{y:[0,3]},flame:{scaleY:[1,.55]}}},
+    attack:{duration:.52,events:releaseSound,tracks:{base:{y:[9,-38,-44,-20,0]},glasses:{y:[3,5,-3,0]},
+      flame:{scaleY:[.55,1.95,1.7,1.2,1],scaleX:[1,1.16,1]}}},
+  },267),
+};
+
 const FOE_TYPES = Object.freeze({
+  shizuku: {
+    kind: 'foe', name: 'しずくちゃん', element: 'water', subject: 'english', sizeClass: '小',
+    battlePlan: { cycle: ['rain-drop', 'guard', 'charge', 'sky-rest'] }, skillGrade: 3,
+    level: 7, hp: 90, power: 10, gold: 32, exp: 32, interval: 1150,
+    texBase: 'foe-shizuku-base', attackSound: 'sky-drop',
+    rig: skyRigs.shizuku,
+  },
+  hinata: {
+    kind: 'foe', name: 'たいようくん', element: 'fire', subject: 'math', sizeClass: '中',
+    battlePlan: { cycle: ['sunbeam', 'charge', 'sunbeam', 'sky-rest'] }, skillGrade: 3,
+    level: 7, hp: 100, power: 10, gold: 35, exp: 35, interval: 1080,
+    texBase: 'foe-hinata-face', rig: skyRigs.hinata,
+  },
+  kazaguruma: {
+    kind: 'foe', name: 'かざぐるまくん', element: 'grass', subject: 'japanese', sizeClass: '中',
+    battlePlan: { cycle: ['sky-gust', 'guard', 'sky-gust', 'sky-rest'] }, skillGrade: 4,
+    level: 8, hp: 110, power: 11, gold: 38, exp: 38, interval: 1190,
+    texBase: 'foe-kazaguruma-stick', rig: skyRigs.kazaguruma,
+  },
+  captain: {
+    kind: 'foe', name: 'プロペラたいちょう', element: 'grass', subject: 'japanese',
+    sizeClass: '大', boss: true, guardOffset: 45, skillGrade: 4,
+    battlePlan: { cycle: ['sky-gust', 'sky-shower', 'sky-heat', 'sky-refuel'] },
+    level: 10, hp: 220, power: 13, gold: 160, exp: 120, interval: 1550,
+    texBase: 'foe-captain-fuselage', attackSound: 'sky-propeller', rig: skyRigs.captain,
+  },
+  professor: {
+    kind: 'foe', name: 'ロケットはかせ', element: 'fire', subject: 'math',
+    sizeClass: '大', boss: true, guardOffset: 45, skillGrade: 4,
+    battlePlan: { cycle: ['sky-ignition', 'sky-gust', 'sky-cool', 'sky-refuel'] },
+    level: 10, hp: 220, power: 13, gold: 160, exp: 120, interval: 1600,
+    texBase: 'foe-professor-hull', attackSound: 'sky-liftoff', rig: skyRigs.professor,
+  },
   cone: {
     kind: 'foe', name: 'コーンくん', element: 'fire', subject: 'math', sizeClass: '小',
     battlePlan: { cycle: ['cone-dash', 'charge', 'guard', 'town-rest'] }, skillGrade: 3,
@@ -142,6 +256,14 @@ const FOE_TYPES = Object.freeze({
 
 // 行動順は各モンスターの battlePlan.cycle で設定する。
 const ENEMY_SKILLS = Object.freeze({
+  'sky-rest': { name: 'くものベッド', heal: 10 },
+  'sunbeam': { name: 'ぽかぽかひざし', style: 'math', element: 'fire', subject: 'math' },
+  'sky-gust': { name: 'とっぷう', style: 'japanese', element: 'grass', subject: 'japanese' },
+  'sky-shower': { name: 'にわかあめ', style: 'english', element: 'water', subject: 'english', extra: 2 },
+  'sky-heat': { name: 'ねっぷう', style: 'math', element: 'fire', subject: 'math', extra: 2 },
+  'sky-ignition': { name: 'てんか！', style: 'math', element: 'fire', subject: 'math', extra: 2 },
+  'sky-cool': { name: 'れいきゃくすい', style: 'english', element: 'water', subject: 'english', extra: 2 },
+  'sky-refuel': { name: 'エネルギーほきゅう', heal: 28 },
   'cone-dash': { name: 'あつあつダッシュ', style: 'math', element: 'fire', subject: 'math' },
   'rain-drop': { name: 'あめのしずく', style: 'english', element: 'water', subject: 'english' },
   'green-spin': { name: 'このはぐるぐる', style: 'japanese', element: 'grass', subject: 'japanese' },

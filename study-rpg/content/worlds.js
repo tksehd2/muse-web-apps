@@ -23,13 +23,23 @@ const WORLD_DEFS = [
     band: { tex: 'band-town', fill: 0x874827, revision: 170 },
     bgm: TOWN_BGM, gacha: 'town',
   },
-  // 接続確認用の仮ワールド。帰りのテープだけを置き、専用曲はまだ作らない。
   {
-    id: 'clouds', name: 'くも（仮）', tiles: 4, left: 0, saveY: -30, entry: 'tape-from-clouds',
+    id: 'clouds', name: 'そら', tiles: 6, left: 0, saveY: -30, entry: 'tape-from-clouds',
+    sky: { background: 'bg-sky-grid', cover: true }, gacha: 'sky',
+    band: { tex: 'band-sky', fill: 0x4da815 },
+    bgm: { field: 'bgm-sky-field', battle: 'bgm-sky-battle', boss: 'bgm-sky-boss' },
+  },
+  // 接続確認用。帰りのテープだけを置き、専用曲はまだ作らない。
+  {
+    id: 'sea', name: 'うみ（仮）', tiles: 4, left: 0, saveY: -40, entry: 'tape-from-sea',
     sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
   {
-    id: 'sea', name: 'うみ（仮）', tiles: 4, left: 0, saveY: -40, entry: 'tape-from-sea',
+    id: 'plane', name: 'ひこうき（仮）', tiles: 4, left: 0, saveY: -50, entry: 'tape-from-plane',
+    sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+  },
+  {
+    id: 'rocket', name: 'ロケット（仮）', tiles: 4, left: 0, saveY: -60, entry: 'tape-from-rocket',
     sky: PAPER_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
 ];

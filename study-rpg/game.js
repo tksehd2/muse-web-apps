@@ -4612,7 +4612,15 @@ class Game extends Phaser.Scene {
     if (this.foeObjs) this.foeObjs.forEach(o => o.spr.destroy());
     this.foeObjs = new Map();
     for (const foe of foesByPlanet[planet.id]) {
-      const obj = createFoeSprite(this, foe);
+      const obj = createFoeSprite(this, foe, event => {
+        if (event === 'attackSound' && foe.attackSound) bridge.sound(foe.attackSound);
+        if (event === 'click' && foe.sparks && this.fxSpark) {
+          const [dx, dy] = foe.sparks;
+          const pt = this.polar(foe.s + (foe.facing === 'left' ? -dx : dx), surfR() - FOE_SINK + dy);
+          this.fxSpark.setParticleTint(0xffe9a3);
+          this.fxSpark.explode(3, pt.x, pt.y);
+        }
+      });
       this.worldC.add(obj.spr);
       this.foeObjs.set(foe.id, obj);
     }
@@ -4849,9 +4857,7 @@ class Game extends Phaser.Scene {
       }
     }
     this.char.setPosition(hx + this.charFx.dx, hy + this.charFx.dy);
-    // Field foes (§48): same rigid container transform as every other
-    // object; the 딸깍 cycle creeps the arm down, SLAMS it shut
-    // (with a tiny spark burst at the MOUTH — §49), then releases.
+    // 足元の座標と向きは地面に合わせ、ローカルな姿勢だけを更新する。
     if (this.foeObjs) {
       this.foeObjs.forEach(o => {
         const foe = o.foe;
@@ -4874,32 +4880,14 @@ class Game extends Phaser.Scene {
           o.spr.setAlpha(bm.fx.alpha);
           // 戦闘では右側の敵を左に向ける。左右反転は原画の向きに合わせる。
           o.spr.setScale(foe.battleFacesLeft ? 1 : -1, 1);
-          if (o.parts && !bm.vines) animateWalkingFoe(o, dt, false);
+          if (!bm.vines) updateFoeSprite(o, dt, false, true);
           return;
         }
         const th = foe.s / ACTIVE_R, rr = surfR() - (o.parts ? 0 : FOE_SINK);
         o.spr.setPosition(rr * Math.sin(th), -rr * Math.cos(th));
         o.spr.setRotation(th);
         o.spr.setScale(foe.facing === 'left' ? -1 : 1, 1);
-        if (o.parts) {
-          animateWalkingFoe(o, dt, foe.moving);
-          return;
-        }
-        o.click += dt * (foe.moving ? 1.5 : 0.7);
-        const ph = o.click % 1, CR = o.clickRad;
-        const ang = ph < 0.72 ? (ph / 0.72) * CR * 0.4
-          : ph < 0.8 ? CR * 0.4 + ((ph - 0.72) / 0.08) * CR * 0.6
-          : (1 - (ph - 0.8) / 0.2) * CR;
-        o.arm.setRotation(ang);
-        if (foe.sparks && o.prevPh < 0.8 && ph >= 0.8 && this.fxSpark) {
-          // §49 ADD: click sparks burst from the MOUTH (front jaw),
-          // not the rear hinge — anchor at the slam-closed jaw point.
-          const [dx, dy] = foe.sparks;
-          const jp = this.polar(foe.s + (foe.facing === 'left' ? -dx : dx), surfR() - FOE_SINK + dy);
-          this.fxSpark.setParticleTint(0xffe9a3);
-          this.fxSpark.explode(3, jp.x, jp.y);
-        }
-        o.prevPh = ph;
+        updateFoeSprite(o, dt, foe.moving);
       });
     }
   }
@@ -5437,29 +5425,20 @@ class Game extends Phaser.Scene {
       await this.tw({ targets: ring, alpha: 0, duration: 280, ease: 'Quad.easeIn' });
       ring.destroy();
     } else {
-      if (bm.foe.attackSound) bridge.sound(bm.foe.attackSound);
+      playFoeAction(bm.obj, 'attack');
       this.burstAt(fromPt.x, fromPt.y, style, 8);
-      // §100: release the guard-chance windup pose into the slam —
-      // the pullback lunges forward and the opened arm slams shut,
-      // then settles back to rest (explicit two-step, no yoyo back
-      // to the wound-up angle).
+      // 予備動作で引いた表示位置を元に戻す。
       this.foeWindup = false;
       this.tweens.killTweensOf(bm.fx);
       this.tweens.add({ targets: bm.fx, dx: 0, duration: 110, ease: 'Quad.easeIn' });
-      // The stapler foe SLAMS its arm shut as it attacks (딸깍).
-      if (bm.obj?.arm) {
-        this.tweens.killTweensOf(bm.obj.arm);
-        this.tweens.add({ targets: bm.obj.arm, rotation: bm.obj.clickRad, duration: 110, ease: 'Quad.easeIn' });
-        this.tweens.add({ targets: bm.obj.arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
-        // 腕を振り下ろした時の火花。反転・回転を反映するためローカル座標を使う。
-        if (!bm.obj.parts && this.fxSpark) this.time.delayedCall(110, () => {
-          if (!this.battleMode || !bm.obj?.spr) return;
-          const [dx, dy] = bm.foe.sparks ?? [70, 17];
-          const mp = bm.obj.spr.getWorldTransformMatrix().transformPoint(dx, -dy, { x: 0, y: 0 });
-          this.fxSpark.setParticleTint(0xffe9a3);
-          this.fxSpark.explode(5, mp.x, mp.y);
-        });
-      }
+      // 机の2枚構成では、閉じる瞬間だけ火花を出す。
+      if (bm.obj && !bm.obj.parts && this.fxSpark) this.time.delayedCall(110, () => {
+        if (this.battleMode !== bm) return;
+        const [dx, dy] = bm.foe.sparks ?? [70, 17];
+        const mp = bm.obj.spr.getWorldTransformMatrix().transformPoint(dx, -dy, { x: 0, y: 0 });
+        this.fxSpark.setParticleTint(0xffe9a3);
+        this.fxSpark.explode(5, mp.x, mp.y);
+      });
     }
     // §185 (user order): 슝 — magic orb launch/travel whoosh as the
     // orb leaves; 팡 — magic pop burst the moment it lands. Player
@@ -5468,6 +5447,7 @@ class Game extends Phaser.Scene {
     await this.projectileFx(fromPt, toPt, style, fromEnemy, projectile,
       { s0: fromEnemy ? bm.sPx : bm.heroS, s1: fromEnemy ? bm.heroS : bm.sPx });
     if (!fromEnemy) bridge.sound(braced ? 'guard' : (weak || critical || instant) ? 'hit-big' : 'hit');
+    if (!fromEnemy && !braced) playFoeAction(bm.obj, 'damage');
     const major = instant || critical || quake > 0;
     if (fromEnemy && quake && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.cameras.main.shake(155, quake, true);
@@ -5585,11 +5565,7 @@ class Game extends Phaser.Scene {
     if (!this.battleMode) return Promise.resolve();
     const bm = this.battleMode;
     this.foeWindup = true;   // probe/verify handle
-    if (bm.obj?.arm) {
-      this.tweens.killTweensOf(bm.obj.arm);
-      const pullback = bm.obj.parts ? 0.32 : 0.9;
-      this.tweens.add({ targets: bm.obj.arm, rotation: -bm.obj.clickRad * pullback, duration: 260, ease: 'Sine.easeOut' });
-    }
+    playFoeAction(bm.obj, 'windup');
     this.tweens.killTweensOf(bm.fx);
     this.tweens.add({ targets: bm.fx, dx: 9, duration: 260, ease: 'Sine.easeOut' });
     const fp = this.foePoint();
@@ -5618,6 +5594,7 @@ class Game extends Phaser.Scene {
   // 敵の「まもる」は、次の行動で攻撃を防ぐか、有効期限が切れるまで表示する。
   async a_guardFoe() {
     if (!this.battleMode) return;
+    playFoeAction(this.battleMode.obj, 'guard');
     this.clearFoeGuard();
     const f = this.foePoint();
     const shield = this.add.image(f.x, f.y, 'fx-barrier')
@@ -5664,18 +5641,12 @@ class Game extends Phaser.Scene {
     await this.tw({ targets: shield, alpha: 0.95, scaleX: 1, scaleY: 1, duration: 180, ease: 'Back.easeOut' });
     if (incoming.charged) this.clearFoeCue();
     this.battleMode.acting = true;
-    if (this.battleMode.foe.attackSound) bridge.sound(this.battleMode.foe.attackSound);
+    playFoeAction(this.battleMode.obj, 'attack');
     const fp = this.foePoint();
     // §100: release the windup pose into the slam (same as a_strike).
     this.foeWindup = false;
     this.tweens.killTweensOf(this.battleMode.fx);
     this.tweens.add({ targets: this.battleMode.fx, dx: 0, duration: 110, ease: 'Quad.easeIn' });
-    if (this.battleMode.obj?.arm) {
-      const arm = this.battleMode.obj.arm;
-      this.tweens.killTweensOf(arm);
-      this.tweens.add({ targets: arm, rotation: this.battleMode.obj.clickRad, duration: 110, ease: 'Quad.easeIn' });
-      this.tweens.add({ targets: arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
-    }
     this.burstAt(fp.x, fp.y, incoming.style || 'hit', 8);
     const dx = fp.x - center.x, dy = fp.y - center.y;
     const k = radius / Math.max(radius, Math.hypot(dx, dy));
@@ -5926,10 +5897,7 @@ class Game extends Phaser.Scene {
     this.banzaiStart = null;
     this.sulkStart = null;
     this.foeWindup = false;
-    if (this.battleMode?.obj?.arm) {
-      this.tweens.killTweensOf(this.battleMode.obj.arm);
-      this.battleMode.obj.arm.setRotation(0);
-    }
+    playFoeAction(this.battleMode?.obj, 'reset');
     if (this.battleMode?.fx) {
       this.tweens.killTweensOf(this.battleMode.fx);
       this.battleMode.fx.dx = 0;
@@ -6051,6 +6019,7 @@ class Game extends Phaser.Scene {
     const cx = VIEW_W / 2;
     // Foe defeat burst (existing) + foe fades out.
     this.resultBeat = 'burst';
+    playFoeAction(this.battleMode.obj, 'defeat');
     const f = this.foePoint();
     this.burstAt(f.x, f.y, 'math', 24);
     this.tw({ targets: this.battleMode.fx, alpha: 0.03, dy: 8, duration: 380 });
@@ -6077,14 +6046,9 @@ class Game extends Phaser.Scene {
     // pose) while the stapler keeps 딸깍-slamming toward the hero
     // (motion only: no orbs, no damage). Cleaned in cleanupResultFx.
     this.sulkStart = this.time.now;
-    if (this.battleMode.obj?.arm) {
-      const arm = this.battleMode.obj.arm;
-      arm.setRotation(0);
-      this.resultTweens.push(this.tweens.add({
-        targets: arm, rotation: this.battleMode.obj.clickRad,
-        duration: 130, yoyo: true, repeat: -1, repeatDelay: 430,
-        ease: 'Quad.easeIn',
-      }));
+    if (this.battleMode.obj) {
+      const loop = playFoeAction(this.battleMode.obj, 'victory');
+      if (loop) this.resultTweens.push(loop);
       this.resultTweens.push(this.tweens.add({
         targets: this.battleMode.fx, dx: -12,
         duration: 130, yoyo: true, repeat: -1, repeatDelay: 430,

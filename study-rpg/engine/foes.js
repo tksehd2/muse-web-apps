@@ -1,5 +1,6 @@
-// 2枚構成と四肢付きの敵に共通の表示・動作。描画本体はゲームのシーンが所有する。
-function createFoeSprite(scene, foe) {
+// フィールドと戦闘で同じ個体を使う。外側の位置・向きはシーン、内側の姿勢はここで管理する。
+function createFoeSprite(scene, foe, emit) {
+  if (foe.rig.clips) return createClipFoe(scene, foe, emit);
   const [cw, chh] = foe.rig.canvas;
   const spr = scene.add.container(0, 0).setDepth(2);
   // 2枚構成の敵も含め、原画の解像度ではなく定義上の表示寸法にそろえる。
@@ -30,7 +31,44 @@ function createFoeSprite(scene, foe) {
   }
   // ふたを開いたときも名前と体力ゲージが重ならないようにする。
   const h = chh + (parts?.lid ? 50 : 0);
-  return { foe, spr, base, arm, parts, h, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 };
+  return { foe, spr, base, arm, parts, h, emit, clickRad: foe.rig.clickRad, click: Math.random(), prevPh: 0 };
+}
+
+function updateFoeSprite(o, dt, walking, inBattle = false) {
+  if (o.motion) return o.motion.update(dt, walking);
+  if (o.parts) return animateWalkingFoe(o, dt, walking);
+  if (inBattle) return;
+  // 机の2枚構成だけは、移動していないときも一定のリズムで開閉する。
+  o.click += dt * (walking ? 1.5 : .7);
+  const ph = o.click % 1, angle = o.clickRad;
+  o.arm.setRotation(ph < .72 ? (ph / .72) * angle * .4
+    : ph < .8 ? angle * .4 + ((ph - .72) / .08) * angle * .6
+    : (1 - (ph - .8) / .2) * angle);
+  if (o.foe.sparks && o.prevPh < .8 && ph >= .8) o.emit?.('click');
+  o.prevPh = ph;
+}
+
+// 従来の開閉・右腕の演出をここに閉じ込める。戦闘側は部品名を知らなくてよい。
+function playFoeAction(o, action) {
+  if (!o) return;
+  if (o.motion) return o.motion.play(action);
+  const { arm, clickRad, spr: { scene } } = o;
+  if (action === 'windup') {
+    scene.tweens.killTweensOf(arm);
+    scene.tweens.add({ targets: arm, rotation: -clickRad * (o.parts ? .32 : .9), duration: 260, ease: 'Sine.easeOut' });
+  } else if (action === 'attack') {
+    o.emit?.('attackSound');
+    scene.tweens.killTweensOf(arm);
+    scene.tweens.add({ targets: arm, rotation: clickRad, duration: 110, ease: 'Quad.easeIn' });
+    scene.tweens.add({ targets: arm, rotation: 0, delay: 110, duration: 150, ease: 'Quad.easeOut' });
+  } else if (action === 'victory') {
+    arm.setRotation(0);
+    return scene.tweens.add({ targets: arm, rotation: clickRad, duration: 130, yoyo: true,
+      repeat: -1, repeatDelay: 430, ease: 'Quad.easeIn' });
+  } else if (action === 'reset') {
+    scene.tweens.killTweensOf(arm);
+    arm.setRotation(0);
+  }
 }
 
 function animateWalkingFoe(o, dt, walking) {

@@ -16,14 +16,14 @@ const { defs, links, layouts, types, skills, start, build, guard, images } = vm.
 const data = () => structuredClone({ defs, links, layouts, types });
 const compile = d => build(d.defs, d.links, d.layouts, d.types, start);
 
-test('学校とまちは一枚絵の方眼背景を使い、机は元の方眼紙と雲を保つ', () => {
+test('学校・まち・そらは一枚絵の方眼背景を使い、机は元の方眼紙と雲を保つ', () => {
   const { planets, byId } = compile(data());
   const files = images(planets, types);
   assert.equal(byId.ichichome.sky.background, 'paper-bg-crumpled');
   assert.equal(byId.ichichome.sky.near, 'cloud');
   assert.equal(byId.ichichome.sky.far, 'cloud-far');
   assert.ok(!byId.ichichome.sky.cover);
-  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid']]) {
+  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid'], ['clouds', 'bg-sky-grid']]) {
     const { sky } = byId[id];
     assert.equal(sky.background, key);
     assert.equal(sky.cover, true);
@@ -105,6 +105,12 @@ test('戦闘数値・行動順・支点・パーツ名が有効', () => {
     assert.ok(f.skillGrade <= 4 && f.gold >= 0 && f.exp >= 0, id);
     for (const key of f.battlePlan.cycle) assert.ok(Object.hasOwn(skills, key), id + ': ' + key);
     const { canvas: [w,h], parts, hinge, clickRad, pace, stride, lift } = f.rig;
+    if (f.rig.clips) {
+      assert.ok(w > 0 && h > 0, id);
+      assert.doesNotThrow(() => ctx.validateFoeClips(f.rig), id);
+      assert.equal(ctx.foeTextureKeys(f).length, parts.length+1, id);
+      continue;
+    }
     assert.ok(w > 0 && h > 0 && Number.isFinite(clickRad), id);
     if (parts) {
       const expected = ['armL','armR','legL','legR'];
@@ -122,6 +128,138 @@ test('戦闘数値・行動順・支点・パーツ名が有効', () => {
 function tempoValid(...values) {
   return values.every(n => Number.isFinite(n) && n > 0);
 }
+
+test('従来の13種の回転角・重なり順・寸法を保持する', () => {
+  const original = {
+    stapler:[180,87,.09], triangle:[158,150,.07], scotch:[224,120,.06], magnet:[211,225,.05],
+    drawing:[119,120,-.74], textbook:[233,150,-.92], eraser:[116,150,-.98], teacher:[180,225,.68],
+    cone:[136,120,-.48], umbrella:[180,150,-.7,'canopy'], bin:[150,150,-.66,'lid'],
+    whistle:[246,225,-1.59,'armR'], flag:[246,225,.88],
+  };
+  for (const [id,expected] of Object.entries(original)) {
+    const rig = types[id].rig;
+    const front = (rig.parts ?? []).filter(p => p.front).map(p => p.role);
+    assert.deepEqual([...rig.canvas,rig.clickRad,...front], expected, id);
+  }
+});
+
+const clipRig = () => ({
+  canvas:[80,100], pivot:[40,60], parts:[],
+  clips:{
+    idle:{ duration:1, tracks:{ base:{y:[0,-4,0],spin:2} } },
+    move:{ duration:.5, tracks:{ base:{y:-12,spin:4} } },
+    windup:{duration:.2,hold:true,tracks:{base:{scaleX:[1,1.2],spin:0}}},
+    attack:{duration:.4,tracks:{base:{scaleY:[1,1.3,1]}},events:[{at:.1,event:'attackSound'}]},
+  },
+});
+
+test('本体だけの敵でも待機・移動と戦闘を合成し、停止後の回転角を保持する', () => {
+  const rig = clipRig();
+  assert.deepEqual(Array.from(ctx.foeTextureKeys({texBase:'body',rig})),['body']);
+  const events = [];
+  const actor = ctx.createFoePlayer(rig, e => events.push(e));
+  const other = ctx.createFoePlayer(rig);
+  assert.equal(actor.update(.5,false).base.y,-4);
+  assert.equal(actor.update(.125,true).base.y,-12);
+  actor.play('windup');
+  const ready = actor.update(.3,false).base;
+  assert.equal(ready.rotation,1.5);
+  assert.equal(ready.scaleX,1.2);
+  assert.equal(other.update(0,false).base.scaleX,1);
+  actor.play('attack');
+  assert.equal(actor.update(.2,false).base.scaleY,1.3);
+  actor.update(.25,false);
+  assert.deepEqual(events,['attackSound']);
+  actor.play('attack');
+  actor.play('reset');
+  assert.equal(actor.update(.2,false).base.scaleY,1);
+  assert.deepEqual(events,['attackSound']);
+});
+
+test('複数階層の支点と自由な部品名を許可し、循環・未定義・不正な値を拒否する', () => {
+  const rig = clipRig();
+  rig.parts.push({role:'wheel',tex:'rotor',hinge:[40,33]},
+    {role:'pin',parent:'wheel',tex:'button',hinge:[40,33]});
+  rig.clips.idle.tracks.pin = {alpha:[.3,1,.3]};
+  assert.equal(ctx.createFoePlayer(rig).update(.5,false).pin.alpha,1);
+  for (const change of [
+    r=>r.parts[0].parent='pin', r=>r.parts[1].role='wheel',
+    r=>r.parts[0].hinge[1]=110, r=>r.clips.idle.tracks.bad={x:0},
+    r=>r.clips.attack.duration=0, r=>r.clips.attack.events[0].at=-1,
+    r=>r.clips.idle.tracks.pin.spin=[NaN], r=>r.clips.idle.tracks.pin.wrong=1,
+  ]) {
+    const wrong=structuredClone(rig);
+    change(wrong);
+    assert.throws(()=>ctx.validateFoeClips(wrong),/敵の動作/);
+  }
+});
+
+test('従来の歩行・攻撃の両端で傘、ふた、コーン、笛を動かす', () => {
+  const part = () => ({
+    x:0, y:0, scale:.5,
+    img:{ setY(y){this.y=y; return this;}, setX(x){this.x=x; return this;},
+      setRotation(r){this.rotation=r; return this;}, setScale(x,y){this.scaleX=x; this.scaleY=y; return this;} },
+  });
+  function pose(id, stroke, walking=false) {
+    const foe = types[id];
+    const parts = Object.fromEntries(foe.rig.parts.map(p=>[p.role,part()]));
+    const arm = part().img.setRotation(foe.rig.clickRad * stroke);
+    const o = {foe, parts, base:part().img, arm, click:.25, clickRad:foe.rig.clickRad};
+    ctx.animateWalkingFoe(o,0,walking);
+    return o;
+  }
+  for (const id of ['drawing','textbook','eraser','teacher','cone','bin','umbrella','whistle','flag']) {
+    const {parts} = pose(id,0,true);
+    assert.equal(parts.legL.img.rotation,types[id].rig.stride);
+    assert.equal(parts.legR.img.rotation,-types[id].rig.stride);
+  }
+  assert.equal(pose('umbrella',1).parts.canopy.img.scaleX,.56);
+  assert.ok(pose('umbrella',-.32).parts.canopy.img.scaleX < .3);
+  assert.equal(pose('bin',1).parts.lid.img.rotation,-1.04);
+  assert.equal(pose('cone',1).base.rotation,.183);
+  assert.equal(pose('whistle',1).parts.armR.img.rotation,0);
+});
+
+test('そらの5種は専用の動作から復帰し、音は指定時刻に一度だけ鳴る', () => {
+  for (const [id,count] of Object.entries({ shizuku:5, hinata:6, kazaguruma:7, captain:6, professor:3 })) {
+    const f = types[id], events = [];
+    assert.equal(ctx.foeTextureKeys(f).length,count);
+    const a = ctx.createFoePlayer(f.rig, e=>events.push(e));
+    a.play('windup');
+    const pose = a.update(.5,false);
+    if (id === 'shizuku' || id === 'hinata') {
+      for(const role of ['armL','armR','legL','legR']) assert.ok(pose[role], id+': '+role);
+    }
+    if (id === 'shizuku') assert.ok(pose.base.scaleY < .7);
+    if (id === 'kazaguruma') assert.equal(pose.rotor.spin,0);
+    a.play('attack');
+    a.update(.04,false);
+    assert.deepEqual(events,[]);
+    a.update(.1,false);
+    if (id === 'hinata') {
+      assert.ok(pose.rays.scaleX > 1.2 && pose.rays.spin > 0 && pose.base.rotation === 0);
+      for (const role of ['armL','armR','legL','legR']) assert.equal(pose[role].rotation,0);
+    }
+    if (id === 'kazaguruma') assert.ok(pose.rotor.spin > 12 && pose.hub.rotation === 0);
+    if (id === 'captain') {
+      assert.ok(pose.propeller.spin > 20 && pose.wingNear.angle < 0);
+      assert.ok(!pose.legL && !pose.legR && pose.mainGear.angle < -.25 && pose.noseGear.angle > .25);
+    }
+    if (id === 'professor') assert.ok(pose.flame.scaleY > 1.2 && pose.base.y < -30);
+    a.update(.6,false);
+    if (id === 'captain') {
+      for(const gear of [pose.mainGear,pose.noseGear]) assert.deepEqual([gear.angle,gear.y],[0,0]);
+    }
+    assert.deepEqual(events,f.attackSound ? ['attackSound'] : []);
+    for (const mode of ['guard','damage','defeat','reset','victory','reset']) {
+      a.play(mode);
+      for (let i=0;i<30;i++) {
+        for (const p of Object.values(a.update(1/60,false))) assert.ok(Object.values(p).every(Number.isFinite));
+      }
+    }
+    assert.equal(pose.base.angle,0);
+  }
+});
 
 test('まちの三つの道と二人の門番は独立している', () => {
   const { byId } = compile(data());
@@ -147,6 +285,35 @@ test('まちの三つの道と二人の門番は独立している', () => {
   for (const type of ['cone','umbrella','bin']) assert.equal(w.enemies.filter(f => f.foeType === type).length, 4);
 });
 
+test('そらは6区間、通常敵各3体、門番2体。片方を倒しても他方は通れない', () => {
+  const { byId } = compile(data());
+  const w = byId.clouds;
+  assert.deepEqual([w.tiles, w.R, w.left, w.saveY, w.enemies.length, w.tapes.length], [6,1222,0,-30,11,3]);
+  assert.equal(w.sky.background, 'bg-sky-grid');
+  assert.equal(w.sky.cover, true);
+  assert.equal(w.band.tex, 'band-sky');
+  for (const type of ['shizuku','hinata','kazaguruma']) {
+    assert.equal(w.enemies.filter(e => !e.boss && e.foeType === type).length, 3);
+  }
+  const guards = new Map(w.enemies.filter(e => e.boss).map(e => [e.id,e]));
+  assert.equal(guards.size, 2);
+  const entry = w.tapes.find(t => t.id === 'tape-from-clouds');
+  assert.deepEqual([w.entryS,entry.deg,entry.toPlanet,guard(entry,guards)], [entry.s,95,'village',null]);
+  for (const [dest,deg,kind] of [['plane',335,'captain'],['rocket',215,'professor']]) {
+    const gate = w.tapes.find(t => t.toPlanet === dest);
+    const other = w.tapes.find(t => t.guardId && t !== gate);
+    const boss = guard(gate,guards);
+    assert.deepEqual([gate.deg,boss.foeType,boss.hp,boss.level], [deg,kind,220,10]);
+    boss.hidden = true;
+    assert.equal(guard(gate,guards), null);
+    assert.ok(guard(other,guards));
+    boss.hidden = false;
+    const [back] = byId[dest].tapes;
+    assert.deepEqual([byId[dest].tapes.length,back.s,back.toPlanet,back.toS,guard(back,guards)],
+      [1,gate.toS,'clouds',gate.s,null]);
+  }
+});
+
 test('各惑星のシールショップとガチャは共通30品とレア度別の専用5品を共有する', () => {
   const { rollGacha, gachaFor, decorForSale, GACHA_PRICE, DECOR } =
     vm.runInContext('({rollGacha,gachaFor,decorForSale,GACHA_PRICE,DECOR})', ctx);
@@ -155,6 +322,7 @@ test('各惑星のシールショップとガチャは共通30品とレア度別
     ichichome: ['pin-mushroom', 'pencil-pot', 'button-rock', 'memo-tree', 'pencil-lamp'],
     'north-bank': ['school-broom', 'school-desk', 'school-globe', 'school-blackboard', 'school-piano'],
     village: ['town-flowerbed', 'town-avenue-tree', 'town-traffic-light', 'town-fountain', 'town-ferris-wheel'],
+    clouds: ['sky-windsock', 'sky-bench', 'sky-cottage', 'sky-tower', 'sky-balloon'],
   };
   const ranks = [['N', 50, 0], ['R', 80, .60], ['SR', 150, .85], ['SSR', 350, .95], ['SSSR', 800, .99]];
   assert.equal(GACHA_PRICE, 80);

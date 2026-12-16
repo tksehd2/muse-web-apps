@@ -32,7 +32,9 @@ export function inventory() {
     objects: [...PLACEMENTS[p.id].back, ...PLACEMENTS[p.id].front].filter(e => e.type !== 'foe'),
     enemies: p.enemies, targets: fieldTargets[p.id],
   }));
-  return { urls, images, worlds, monsters: FOE_TYPES };
+  const monsters = Object.fromEntries(Object.entries(FOE_TYPES).map(([id,foe]) =>
+    [id,{...foe,textureKeys:foeTextureKeys(foe)}]));
+  return { urls, images, worlds, monsters };
 }
 
 export function checkAssets({ urls, images, worlds, monsters }) {
@@ -57,11 +59,11 @@ export function checkAssets({ urls, images, worlds, monsters }) {
   const usedTypes = new Set(worlds.flatMap(p => p.enemies.map(f => f.foeType)));
   for (const [id, f] of Object.entries(monsters)) {
     assert.ok(usedTypes.has(id), '未配置の敵: ' + id);
-    const { canvas: [w,h], parts } = f.rig;
+    const { canvas: [w,h] } = f.rig;
     const base = get(f.texBase);
     const scale = base.width / w;
     assert.ok(scale === base.height / h && scale === 2, id + ': 表示寸法に対して2倍の素材が必要です');
-    for (const key of [f.texBase, ...(parts ? parts.map(p => p.tex) : [f.texArm])]) {
+    for (const key of f.textureKeys) {
       const image = get(key);
       assert.deepEqual([image.width, image.height], [base.width, base.height], key + ': 座標系が不一致');
       const extra = fragments(image);

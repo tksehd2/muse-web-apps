@@ -1,4 +1,4 @@
 interface:
   display_name: "Study RPG：モンスター制作"
-  short_description: "通常敵とボスの原画・関節・技順・向きと門番の役割を設計する"
-  default_prompt: "$study-rpg-create-monster を使って、指定された敵の制作案と必要な部品をまとめてください。"
+  short_description: "通常敵とボスの固有動作から原画の分割・支点・技順を設計する"
+  default_prompt: "$study-rpg-create-monster を使って、敵の特徴を生かした動きから、必要な部品と支点、攻撃音のタイミングを提案してください。"
