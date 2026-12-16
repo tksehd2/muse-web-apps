@@ -9,6 +9,9 @@ description: Study RPG に惑星・ワールドを追加する、仮の海や雲
 
 ## 1. 制作案を作る前に
 
+- **何を描くか**：[ワールドマップ](references/ワールドマップ.jpg) で対象と前後の世界を確認する。手元に [拡大版](../../../preview/冒険の地図/index.html) があれば対象の絵を開く。いずれも舞台・歩行面・足元の断面・モチーフ・行き先を考えるためのコンセプト資料に限る。画風見本や確定仕様として扱わず、画像を切り出して素材にしない。
+- **どう描くか**：画風の基準は [SCHOOL 原図](references/SCHOOL.png) のみ。新規・描き直しとも制作前に原図を開き、画像生成のたびに原図を画風参照として直接指定する。地図、前回の生成結果、採用済み素材で代用しない。原図を確認できなければ画像制作を止めて提供を依頼する。
+- 試案の提示前と本適用前に、各画像を SCHOOL 原図と並べ、細い濃色の輪郭の揺れや重ね線、形のデフォルメ、鮮やかな色面の塗り方を目視で照合する。矢印・文字などの図柄は模倣せず、各世界で役割のある物だけを描く。
 - コンセプト、ボス、接続元・接続先の指定を会話と既存データから拾う。既に決まった内容を再質問しない。仮の接続先・構想・承認済みの本制作範囲を混同しない。
 - [素材台帳と実装規約](references/resources.md) を読み、対象と隣の惑星を読み取り専用で調べる。ルートで `node .agents/skills/study-rpg-create-world/scripts/check-world.mjs`。既存の惑星は末尾に ID を付けるとファイル明細を確認できる。新規なら近い既存例と比較する。v179 の数値は基準であり、変更時は現行の定義と合意を優先する。
 - 遊び方・進行・制作量を左右する不足だけをまとめて聞く。例：どこから来るか不明、出口が複数で担当ボスが未定、新しい到着先も本制作するか不明、原画指定があるのに未提供。確認済みの事実、選択肢と影響、推奨案を添える。分岐が既存機能で表現できない場合は代用しない。
@@ -30,6 +33,6 @@ description: Study RPG に惑星・ワールドを追加する、仮の海や雲
 
 ## 3. 承認後
 
-- 画像は [study-rpg-create-background](../study-rpg-create-background/SKILL.md)、[study-rpg-create-monster](../study-rpg-create-monster/SKILL.md)、音は [study-rpg-create-music](../study-rpg-create-music/SKILL.md) を使う。現行の採用原画と比較し、絵の試案は実寸の仮画面で見せてから本適用する。試案だけの依頼ではゲームを変更しない。承認済みの絵を再承認させない。
+- 画像は [study-rpg-create-background](../study-rpg-create-background/SKILL.md)、[study-rpg-create-monster](../study-rpg-create-monster/SKILL.md)、音は [study-rpg-create-music](../study-rpg-create-music/SKILL.md) を使う。画風は SCHOOL 原図と、寸法や既存意匠は採用済み素材と比較し、絵の試案は実寸の仮画面で見せてから本適用する。試案だけの依頼ではゲームを変更しない。承認済みの絵を再承認させない。
 - 台帳に沿って素材・定義・接続・配置・商品・音を一組で組み込む。既存機能で表せるものは game.js や engine/ に惑星名で分岐を書かない。既存座標・識別子を保ち、依頼のない移行処理、他の惑星の再制作、素材削除を行わない。
 - [study-rpg-validate-world](../study-rpg-validate-world/SKILL.md) で自動検査と実画面・実音確認を分ける。行き方、画像・試聴、検証結果、未解決事項を報告。コミット・Pages 公開は明示依頼時のみ。

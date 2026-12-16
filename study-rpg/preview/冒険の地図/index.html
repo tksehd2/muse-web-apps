@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>えんぴつくんと けしごむちゃんの 大冒険｜ぼうけんマップ</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#233044;--navy:#24415d;--jp:"UD Digi Kyokasho NK-B","UD Digi Kyokasho NK","HGMaruGothicMPRO","Meiryo",sans-serif}
+body{margin:0;background:#e8f0f1;color:var(--ink);font:bold 20px var(--jp);display:grid;min-height:100vh;align-items:center}
+button,a{font:inherit;color:inherit}
+button{cursor:pointer}
+#view{position:relative;overflow:hidden;margin:auto}
+main{position:relative;width:2400px;height:1650px;transform-origin:top left;isolation:isolate;overflow:hidden;background-color:#fffcf4}
+#paper,#lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#paper{z-index:-2}
+#lines{z-index:-1}
+#title{position:absolute;top:51px;left:39px;width:356px;text-align:center;transform:rotate(-3deg)}
+#title img{width:100%;display:block;margin:auto}
+#title h1{display:inline-block;position:relative;margin:8px auto 0;font:900 43px/1.35 "HGMaruGothicMPRO",var(--jp);letter-spacing:2px;-webkit-text-stroke:1.6px var(--ink)}
+#title h1:after{position:absolute;content:"";z-index:-1;bottom:4px;left:-12px;width:calc(100% + 24px);height:18px;transform:rotate(1deg);background:#ffdf63;clip-path:polygon(1% 12%,99% 3%,100% 88%,0 100%)}
+#places{position:absolute;inset:0}
+.card{display:block;width:336px;position:absolute;height:278px;transform:translate(-50%,-50%);text-decoration:none;background:#fffdf8;border:3px solid #243243;border-radius:15px 11px 15px 14px;box-shadow:4px 6px 0 var(--tone),5px 7px 0 #233044;transition:translate .16s ease;outline-offset:7px}
+@media(hover:hover){.card:hover{translate:0 -5px;box-shadow:4px 10px 0 var(--tone),5px 11px 0 #233044}}
+.card img{border-radius:11px 8px 3px 3px;display:block;width:330px;height:220px;object-fit:contain;background:white}
+.caption{display:flex;align-items:center;justify-content:center;width:100%;height:52px;padding:0 6px;border-top:2.5px solid var(--ink);gap:9px;white-space:nowrap;font-size:29px;letter-spacing:0.3px;line-height:1;color:#202d40}
+.caption b{font:bold 23px/34px "Comic Sans MS",sans-serif;background:var(--tone);min-width:45px;padding:0 4px;text-align:center;border:2px solid var(--ink);border-radius:50% 45% 49% 48%;transform:rotate(-5deg)}
+.caption em{font-style:normal;display:block;-webkit-text-stroke:.45px currentColor}
+.card[data-id="1"] .caption{font-size:25px}
+.card[data-id="21"] .caption{font-size:20px;gap:5px;letter-spacing:-.35px}
+.card[data-id="1"]{box-shadow:4px 6px 0 #fb7361,5px 7px #233044}
+.note{position:absolute;display:flex;justify-content:center;align-items:center;letter-spacing:.5px;line-height:1.1;text-align:center;font-size:28px}
+.tape{clip-path:polygon(0 0,100% 0,98% 16%,99.6% 34%,98% 51%,100% 68%,98% 83%,100% 100%,0 100%,2% 80%,.3% 63%,2% 47%,0 30%,2% 15%);padding:10px 23px;transform:rotate(-3deg);background:var(--tape);color:#162f45}
+.tape:after{content:"";border-top:2px dashed #fff9;border-bottom:2px dashed #fff9;position:absolute;inset:4px 0}
+.start{top:378px;left:102px;font-size:26px;width:230px;height:50px;background:#ffda65;border:3px solid var(--ink);border-radius:28px 19px 24px 15px;transform:rotate(-2deg);z-index:1}
+#key{position:absolute;left:46px;top:1215px;width:337px;background:#fff9cf;padding:31px 19px 22px;border:2px solid #bbab70;border-radius:4px 6px 13px 6px;transform:rotate(-2deg);box-shadow:5px 6px 0 #23304420}
+#key:before{content:"";position:absolute;left:92px;top:-18px;width:145px;height:36px;background:repeating-linear-gradient(60deg,#f7a49acc 0 11px,#ffc9bdcc 11px 21px);transform:rotate(5deg)}
+#key h2{font-size:30px;margin:0 0 18px;text-align:center}
+#key p{margin:13px 0;display:flex;align-items:center;font-size:22px;gap:11px;white-space:nowrap}
+#key svg{width:78px;height:31px;overflow:visible}
+#key footer{font-size:19px;line-height:1.55;margin:17px 3px 0;padding-top:12px;border-top:2px dashed #9e945f}
+dialog{border:0;border-radius:14px;padding:0;max-width:min(96vw,1510px);max-height:97dvh;background:#fffcf4;color:var(--ink);box-shadow:0 10px 70px #12213270}
+dialog::backdrop{background:#152840d6}
+#large{display:block;width:auto;max-width:100%;max-height:75dvh;object-fit:contain;margin:auto}
+dialog header{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 18px;font-size:clamp(16px,2vw,26px)}
+dialog p{font-size:clamp(15px,1.3vw,20px);line-height:1.65;margin:12px 20px 18px}
+dialog button,dialog a{border:2px solid var(--ink);border-radius:8px;font-size:16px;text-decoration:none;background:#ffdf63;padding:6px 13px;white-space:nowrap}
+dialog a{margin-left:auto;background:#fff}
+@media(max-width:620px){dialog header{gap:6px;padding:8px}dialog button,dialog a{padding:4px 7px;font-size:13px}}
+</style>
+<div id="view"><main aria-label="全21の世界をつなぐ地図">
+<svg id="paper" viewBox="0 0 2400 1650" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" stroke="#608fb6" stroke-width="1.7" opacity=".22" fill="none"/></pattern>
+<linearGradient id="upper" x2="0" y2="1"><stop stop-color="#dbf5fc"/><stop offset="1" stop-color="#f4fbff"/></linearGradient>
+<linearGradient id="lower" x2="0" y2="1"><stop stop-color="#ebfbf7"/><stop offset="1" stop-color="#aee8e8"/></linearGradient>
+</defs>
+<path fill="url(#upper)" d="M403 0H2400V682Q1993 751 1639 722T825 714Q679 659 545 661Q414 660 418 504Z"/>
+<path fill="#fff0d8" d="M0 0H418L418 450Q414 637 568 655Q730 657 807 792L800 1214L0 1162Z"/>
+<path fill="#fff1ea" d="M800 801Q1197 767 1606 798T2400 793V1218H790Z"/>
+<path fill="url(#lower)" d="M0 1162Q201 1132 415 1162T836 1165T1240 1166T1660 1163T2070 1163T2460 1161V1700H0Z"/>
+<path d="M0 1162Q201 1132 415 1162T836 1165T1240 1166T1660 1163T2070 1163T2460 1161" stroke="white" fill="none" stroke-width="9"/>
+<rect width="2400" height="1650" fill="url(#grid)"/>
+</svg>
+<svg id="lines" viewBox="0 0 2400 1650" xmlns="http://www.w3.org/2000/svg"></svg>
+<header id="title"><img src="表題.png" alt="えんぴつくんと けしごむちゃんの 大冒険"><h1>ぼうけんマップ</h1></header>
+<div id="places"></div>
+<div class="note start">ここからスタート</div>
+<div class="note tape" style="--tape:#93e0fb;top:90px;left:474px;width:270px;font-size:36px">空のぼうけん</div>
+<div class="note tape" style="--tape:#80e5d2;top:1519px;left:470px;width:275px;font-size:36px;transform:rotate(2deg)">海のぼうけん</div>
+<aside id="key">
+<h2>地図の見かた</h2>
+<p><svg viewBox="0 0 78 31"><path d="M5 15H63" stroke="#20516a" stroke-width="10" stroke-linecap="round"/><path d="M48 3L72 15 48 27Z" fill="#20516a"/></svg>次の世界へ</p>
+<p><svg viewBox="0 0 78 31"><path d="M5 15H61" stroke="#b63159" stroke-width="7" stroke-dasharray="7 12" stroke-linecap="round"/><path d="M48 3L72 15 48 27Z" fill="#b63159"/></svg>机にもどる</p>
+<p><svg viewBox="0 0 78 31"><path d="M5 15H65" stroke="#945521" stroke-width="13"/><path d="M5 15H65" stroke="#ffcb59" stroke-width="9" stroke-dasharray="5 3"/><path d="M49 3L73 15 49 27Z" fill="#945521"/></svg>なわで空へ</p>
+<footer>全21の世界<br>ひこうきの内装は検討中。</footer>
+</aside>
+</main></div>
+<dialog aria-labelledby="name"><header><strong id="name"></strong><a id="source" target="_blank" rel="noopener">原画</a><button type="button" autofocus>閉じる</button></header><img id="large" alt=""><p id="detail"></p></dialog>
+<script>
+const worlds = [
+ {
+  "n": 1,
+  "id": "desk",
+  "name": "つくえのなかのせかい",
+  "x": 216,
+  "y": 550,
+  "c": 0,
+  "desc": "木の天板と文房具の引き出し。ノートの階段を上ってランドセルの中へ。",
+  "file": "原画/01-つくえのなかのせかい.png"
+ },
+ {
+  "n": 2,
+  "id": "school",
+  "name": "がっこう",
+  "x": 216,
+  "y": 975,
+  "c": 0,
+  "desc": "黒板の前の板張りの床。床下にしまった夢の絵と、教室の外に見える観覧車。",
+  "file": "原画/02-がっこう.png"
+ },
+ {
+  "n": 3,
+  "id": "town",
+  "name": "まち",
+  "x": 610,
+  "y": 975,
+  "c": 0,
+  "desc": "れんがの歩道と噴水の水道管。観覧車の向こうに空、港の向こうに海が広がる。",
+  "file": "原画/03-まち.png"
+ },
+ {
+  "n": 4,
+  "id": "sky",
+  "name": "そら",
+  "x": 610,
+  "y": 370,
+  "c": 1,
+  "desc": "雨粒を含んだ雲の滑走路。飛行機とロケットのどちらに乗ろう？",
+  "file": "原画/04-そら.png"
+ },
+ {
+  "n": 5,
+  "id": "plane",
+  "name": "ひこうき",
+  "x": 1004,
+  "y": 190,
+  "c": 2,
+  "desc": "窓の下を通る機内の通路と、床下の貨物室。楽器を積んで音楽の世界へ。内装は検討中。",
+  "file": "原画/05-ひこうき.png"
+ },
+ {
+  "n": 6,
+  "id": "music",
+  "name": "おんがくのせかい",
+  "x": 1398,
+  "y": 190,
+  "c": 2,
+  "desc": "歩くたびに音の鳴る木琴のステージ。足元の共鳴管と、次の曲を待つ譜面台。",
+  "file": "原画/06-おんがくのせかい.png"
+ },
+ {
+  "n": 7,
+  "id": "score",
+  "name": "がくふ",
+  "x": 1792,
+  "y": 190,
+  "c": 2,
+  "desc": "楽譜の下は鍵盤の道。ハンマーが弦をたたき、オルゴールが子守歌を奏でる。",
+  "file": "原画/07-がくふ.png"
+ },
+ {
+  "n": 8,
+  "id": "rocket",
+  "name": "ロケット",
+  "x": 1004,
+  "y": 550,
+  "c": 3,
+  "desc": "月を望む操縦室。デッキの下でタンクと配管が噴射口につながる。",
+  "file": "原画/08-ロケット.png"
+ },
+ {
+  "n": 9,
+  "id": "moon",
+  "name": "つき",
+  "x": 1398,
+  "y": 550,
+  "c": 3,
+  "desc": "クレーターに囲まれた砂の道と、地下に眠る結晶。小さな足跡を追っていこう。",
+  "file": "原画/09-つき.png"
+ },
+ {
+  "n": 10,
+  "id": "rabbit",
+  "name": "つきうさぎのいえ",
+  "x": 1792,
+  "y": 550,
+  "c": 3,
+  "desc": "月のうさぎが餅をつく縁側。足元まで白いお餅がのびていく。",
+  "file": "原画/10-つきうさぎのいえ.png"
+ },
+ {
+  "n": 11,
+  "id": "milky",
+  "name": "あまのがわ",
+  "x": 2186,
+  "y": 550,
+  "c": 3,
+  "desc": "星が流れる川を渡る橋。岸に結んだ小舟で、夢の入り口へ。",
+  "file": "原画/11-あまのがわ.png"
+ },
+ {
+  "n": 12,
+  "id": "dream",
+  "name": "ゆめ",
+  "x": 2186,
+  "y": 190,
+  "c": 2,
+  "desc": "ふわふわの布団の下に詰まった綿とばね。目を覚ますと、いつもの机へ。",
+  "file": "原画/12-ゆめ.png"
+ },
+ {
+  "n": 13,
+  "id": "sea",
+  "name": "うみ",
+  "x": 610,
+  "y": 1320,
+  "c": 4,
+  "desc": "砂浜から続く木の桟橋。ウミガメに会うか、はしごを下りて潜水艦に乗るか。",
+  "file": "原画/13-うみ.png"
+ },
+ {
+  "n": 14,
+  "id": "sub",
+  "name": "せんすいかん",
+  "x": 1004,
+  "y": 1450,
+  "c": 4,
+  "desc": "丸窓の向こうに竜宮城と深い海。床下のタンクで潜る深さを変える。",
+  "file": "原画/14-せんすいかん.png"
+ },
+ {
+  "n": 15,
+  "id": "palace",
+  "name": "りゅうぐうじょう",
+  "x": 1398,
+  "y": 1310,
+  "c": 4,
+  "desc": "サンゴが支える真珠色の参道。竜宮の門から玉手箱を手に、昔話の浜辺へ。",
+  "file": "原画/15-りゅうぐうじょう.png"
+ },
+ {
+  "n": 16,
+  "id": "deep",
+  "name": "しんかい",
+  "x": 1792,
+  "y": 1450,
+  "c": 4,
+  "desc": "光の届かない岩棚と海底の熱水。頭上を通り過ぎる大きな影は、くじら。",
+  "file": "原画/16-しんかい.png"
+ },
+ {
+  "n": 17,
+  "id": "whale",
+  "name": "くじら",
+  "x": 2186,
+  "y": 1320,
+  "c": 4,
+  "desc": "くじらのおなかに流れ着いた木の船。板を渡った先で人形作りの道具を見つける。",
+  "file": "原画/17-くじら.png"
+ },
+ {
+  "n": 18,
+  "id": "puppet",
+  "name": "ピノキオ",
+  "x": 2186,
+  "y": 975,
+  "c": 5,
+  "desc": "木の人形を作る工房。床下の歯車と時計の仕掛けが動きだす。",
+  "file": "原画/18-ピノキオ.png"
+ },
+ {
+  "n": 19,
+  "id": "urashima",
+  "name": "うらしまたろう",
+  "x": 1792,
+  "y": 975,
+  "c": 5,
+  "desc": "助けたウミガメの背中に乗って、浜辺から竜宮城へ。砂の下には小さな生き物の巣。",
+  "file": "原画/19-うらしまたろう.png"
+ },
+ {
+  "n": 20,
+  "id": "race",
+  "name": "うさぎとかめ",
+  "x": 1398,
+  "y": 975,
+  "c": 5,
+  "desc": "木陰で眠るうさぎとゴールを目指すかめ。競走路の下を巣穴が横切る。",
+  "file": "原画/20-うさぎとかめ.png"
+ },
+ {
+  "n": 21,
+  "id": "sunmoon",
+  "name": "太陽と月になったきょうだい",
+  "x": 1004,
+  "y": 975,
+  "c": 5,
+  "desc": "韓国の昔話。トラから逃げるきょうだいが、天から下りた縄を登って空へ。",
+  "file": "原画/21-太陽と月になったきょうだい.png"
+ }
+]
+const $ = s => document.querySelector(s);
+const ink = ['#a25118','#136daf','#b2376c','#5646ab','#08746c','#974536'];
+const colors = ['#ffca65','#88dbfb','#ffabc8','#c6b7ff','#7fdfce','#ffb396'];
+const svg = $('#lines');
+const el = (tag, attrs, parent=svg) => {
+  const shape = document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for (const [k,v] of Object.entries(attrs)) shape.setAttribute(k,v);
+  parent.appendChild(shape);
+  return shape;
+};
+const defs=el('defs',{});
+function tip(key,color){
+  const m=el('marker',{id:key,orient:'auto',markerUnits:'userSpaceOnUse',markerWidth:32,markerHeight:36,viewBox:'0 0 32 36',refX:26,refY:18},defs);
+  el('path',{d:'M 2 3 Q 1 1 5 2 L 29 16 Q 32 18 29 20 L 5 34 Q 1 35 2 32 L 7 18 Z',fill:color},m);
+}
+ink.forEach((color,i)=>tip('a'+i,color));
+tip('back','#b63159');tip('rope','#945521');
+function line(d,stroke,width,attrs={}){
+  return el('path',{d,stroke,'stroke-width':width,'stroke-linecap':'round','stroke-linejoin':'round',fill:'none',...attrs});
+}
+// 進行の向きは原案の矢印。ゲーム内の通行制限を示すものではない。
+const paths=[
+  [1,2,0,'M216 698 V821'],
+  [2,3,0,'M393 954 H429'],
+  [3,4,1,'M610 826 V529'],
+  [4,5,2,'M765 275 Q789 252 796 221 Q801 189 824 176'],
+  [4,8,3,'M766 460 Q792 480 799 515 Q803 539 824 548'],
+  [5,6,2],[6,7,2],[7,12,2],
+  [8,9,3],[9,10,3],[10,11,3],[11,12,3,'M2186 402 V348'],
+  [3,13,4,'M610 1122 V1169'],
+  [13,14,4,'M775 1381 Q797 1399 825 1445'],
+  [13,15,4,'M777 1253 Q976 1190 1216 1251'],
+  [14,15,4,'M1177 1435 Q1202 1419 1219 1382'],
+  [14,16,4,'M1177 1539 Q1398 1601 1611 1539'],
+  [15,19,5,'M1535 1172 Q1577 1145 1645 1151 Q1710 1156 1725 1130'],
+  [16,17,4,'M1965 1421 Q1987 1405 2008 1360'],
+  [17,18,5,'M2186 1176 V1132'],
+  [18,19,5],[19,20,5],[20,21,5]
+];
+for(const [i,j,c,path] of paths){
+  const a=worlds[i-1],b=worlds[j-1],dir=Math.sign(b.x-a.x);
+  const d=path||('M'+(a.x+dir*176)+' '+(a.y-19)+' H'+(b.x-dir*181));
+  line(d,'#fffcf5',21);
+  line(d,ink[c],11,{'stroke-linecap':'butt','marker-end':'url(#a'+c+')','data-route':i+'-'+j});
+}
+// 最後のお話から空へ伸びる縄。
+const rope='M837 896 Q803 885 803 853 L803 609 Q803 553 742 526';
+line(rope,'#fffaf4',26);
+line(rope,'#945521',15,{'stroke-linecap':'butt','marker-end':'url(#rope)','data-route':'21-4'});
+line(rope,'#ffcb59',9,{'stroke-dasharray':'5 5','stroke-linecap':'butt'});
+// 夢と四つの物語から机に帰る共通経路。交差点では白抜きの跨線にする。
+const home='M2355 132 Q2378 132 2378 171 V709 Q2378 757 2329 757 H836 C830 757 828 730 803 730 S777 757 766 757 H644 C638 757 635 730 610 730 S581 757 573 757 H477 Q419 757 419 698 V642 Q419 608 405 608 H396';
+line(home,'#fff9f4',21);
+line(home,'#b63159',7.5,{'stroke-dasharray':'9 12','marker-end':'url(#back)','data-route':'12-1'});
+for(const n of [18,19,20,21]){
+  const x=worlds[n-1].x;
+  const branch='M'+x+' 830 V763';
+  line(branch,'#b63159',7.5,{'stroke-dasharray':'8 11','data-route':n+'-1'});
+  el('circle',{cx:x,cy:757,r:9,fill:'#fff6f7',stroke:'#b63159','stroke-width':5});
+}
+for(const x of [904,1200,1595,1989,2290]){
+  el('path',{d:'M'+(x+10)+' 745 l-19 12 19 12',fill:'none',stroke:'#b63159','stroke-width':7,'stroke-linecap':'round','stroke-linejoin':'round'});
+}
+for (const [x,y,label,col] of [[1004,1266,'直接、竜宮城へ',ink[4]],[1398,1515,'深海へもぐる',ink[4]],[1510,740,'机にもどる','#9c2652']]){
+  const t=el('text',{x,y,fill:col,'text-anchor':'middle','font-size':24,'font-family':'UD Digi Kyokasho NK, Meiryo, sans-serif','font-weight':700,stroke:'#ffffff','stroke-width':7,'paint-order':'stroke'});
+  t.textContent=label;
+}
+const place=$('#places'), modal=$('dialog');
+function inspect(w){
+  $('#name').textContent=String(w.n).padStart(2,'0')+'　'+w.name;
+  $('#detail').textContent=w.desc;
+  $('#large').src=$('#source').href=w.file;
+  $('#large').alt=w.name;
+  modal.showModal();
+}
+for(const w of worlds){
+  const a=document.createElement('a');
+  a.dataset.id=w.n;
+  a.className='card';
+  a.href=w.file;
+  a.style.cssText='--tone:'+colors[w.c]+';left:'+w.x+'px;top:'+w.y+'px';
+  a.setAttribute('aria-label',w.name+'の原画を拡大');
+  a.innerHTML='<img alt="" src="'+w.file+'"><span class="caption"><b>'+String(w.n).padStart(2,'0')+'</b><em>'+w.name+'</em></span>';
+  a.addEventListener('click',e=>{if(e.ctrlKey||e.shiftKey||e.metaKey)return;e.preventDefault();inspect(w)});
+  place.appendChild(a);
+}
+$('dialog button').onclick=()=>modal.close();
+modal.addEventListener('click',e=>{if(e.target===modal)modal.close()});
+function fit(){
+  const scale=Math.min(window.innerWidth/2400,window.innerHeight/1650);
+  $('#view').style.width=2400*scale+'px';
+  $('#view').style.height=1650*scale+'px';
+  $('main').style.transform='scale('+scale+')';
+}
+window.addEventListener('resize',fit);fit();
+</script>
+</html>
