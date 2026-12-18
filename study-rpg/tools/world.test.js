@@ -29,18 +29,35 @@ test('机は方眼紙のみ、そらは水色の方眼に近景と遠景の雲�
   assert.equal(skyFiles.get('cloud'), 'cloud.png');
   assert.equal(skyFiles.get('cloud-far'), 'cloud-far.png');
   assert.equal(skyFiles.get('bg-sky-grid'), 'bg-sky-grid.webp?v=182');
-  for (const id of ['sea','plane','rocket']) {
+  for (const id of ['plane','rocket']) {
     assert.equal(byId[id].sky.near, 'cloud');
     assert.equal(byId[id].sky.far, 'cloud-far');
   }
-  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid']]) {
+  for (const [id, key] of [['north-bank', 'bg-school-grid'], ['village', 'bg-town-grid'], ['sea', 'bg-sea-grid']]) {
     const { sky } = byId[id];
     assert.equal(sky.background, key);
     assert.equal(sky.cover, true);
     assert.ok(!sky.near && !sky.far);
-    assert.equal(files.get(key), key + '.webp');
+    assert.equal(files.get(key), key + (id === 'sea' ? '.webp?v=184' : '.webp'));
   }
   assert.ok(![...files.keys()].some(key => key.startsWith('vista-')));
+});
+
+test('海の桟橋は描画区間と同じ縦横比で、まちへの帰路を残す', () => {
+  const { byId } = compile(data());
+  const sea = byId.sea;
+  const file = images([sea], types).get('band-sea');
+  assert.equal(file, 'band-sea.webp?v=184');
+  const bytes = readFileSync(new URL('assets/' + file.split('?')[0], root));
+  const format = bytes.toString('ascii',12,16);
+  assert.ok(['VP8X','VP8 ','VP8L'].includes(format));
+  const size = format === 'VP8X' ? [bytes.readUIntLE(24,3)+1, bytes.readUIntLE(27,3)+1] :
+    format === 'VP8L' ? [(bytes.readUInt32LE(21)&16383)+1, ((bytes.readUInt32LE(21)>>>14)&16383)+1] :
+    [bytes.readUInt16LE(26)&16383, bytes.readUInt16LE(28)&16383];
+  const {segPx,depth} = vm.runInContext('BAND',ctx);
+  assert.equal(size[0]*depth, size[1]*segPx);
+  const back = sea.tapes.find(t=>t.id==='tape-from-sea');
+  assert.deepEqual([sea.saveY,back.deg,back.toPlanet,back.s],[-40,95,'village',sea.entryS]);
 });
 
 test('既存の座標・タイル数・往復・門番を保持する', () => {
@@ -333,6 +350,7 @@ test('各惑星のシールショップとガチャは共通30品とレア度別
     ichichome: ['pin-mushroom', 'pencil-pot', 'button-rock', 'memo-tree', 'pencil-lamp'],
     'north-bank': ['school-broom', 'school-desk', 'school-globe', 'school-blackboard', 'school-piano'],
     village: ['town-flowerbed', 'town-avenue-tree', 'town-traffic-light', 'town-fountain', 'town-ferris-wheel'],
+    sea: ['sea-ring','sea-castle','sea-parasol','sea-treasure','sea-lighthouse'],
     clouds: ['sky-windsock', 'sky-bench', 'sky-cottage', 'sky-tower', 'sky-balloon'],
   };
   const ranks = [['N', 50, 0], ['R', 80, .60], ['SR', 150, .85], ['SSR', 350, .95], ['SSSR', 800, .99]];
@@ -368,5 +386,42 @@ test('各惑星のシールショップとガチャは共通30品とレア度別
   }
   for (const layout of Object.values(layouts)) {
     assert.ok(![...layout.back, ...layout.front].some(e => worlds.village.includes(e.type)));
+  }
+});
+
+test('うみの6区間に3属性の敵を各3体配置し、竜宮城と潜水艦を独立して開ける',()=>{
+  const {byId}=compile(data()), w=byId.sea;
+  assert.deepEqual([w.tiles,w.name,w.enemies.length,w.tapes.length,w.gacha],[6,'うみ',11,3,'sea']);
+  for(const [id,element] of [['bluecrab','fire'],['scallop','water'],['piergull','grass']]){
+    assert.equal(w.enemies.filter(e=>!e.boss && e.foeType===id && e.element===element).length,3);
+  }
+  const guards=new Map(w.enemies.filter(e=>e.boss).map(e=>[e.id,e]));
+  assert.equal(guards.size,2);
+  for (const [dest,deg,id] of [['palace',335,'seaturtle'],['submarine',215,'deepguard']]){
+    const gate=w.tapes.find(t=>t.toPlanet===dest);
+    const boss=guard(gate,guards);
+    assert.deepEqual([gate.deg,boss.foeType,boss.level,boss.hp],[deg,id,10,220]);
+    boss.hidden=true;
+    assert.equal(guard(gate,guards),null);
+    assert.equal(w.tapes.filter(t=>guard(t,guards)).length,1);
+    const [back]=byId[dest].tapes;
+    assert.deepEqual([back.s,back.toPlanet,back.toS,guard(back,guards)],[gate.toS,'sea',gate.s,null]);
+    boss.hidden=false;
+  }
+});
+
+test('うみの全動作が復帰し、固有音を攻撃につき一度だけ通知する',()=>{
+  for(const id of ['bluecrab','scallop','piergull','seaturtle','deepguard']){
+    const f=types[id],events=[];
+    const player=ctx.createFoePlayer(f.rig,e=>events.push(e));
+    for(const name of ['guard','damage','windup','attack','victory','defeat','reset']){
+      player.play(name);
+      for(let i=0;i<60;i++){
+        const pose=player.update(1/60,false);
+        for(const part of Object.values(pose))assert.ok(Object.values(part).every(Number.isFinite),id);
+        if(name==='reset')assert.equal(pose.base.angle,0);
+      }
+    }
+    assert.deepEqual(events,id==='piergull'?[]:['attackSound']);
   }
 });

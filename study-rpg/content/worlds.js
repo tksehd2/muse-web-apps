@@ -31,17 +31,27 @@ const WORLD_DEFS = [
     band: { tex: 'band-sky', fill: 0x4da815 },
     bgm: { field: 'bgm-sky-field', battle: 'bgm-sky-battle', boss: 'bgm-sky-boss' },
   },
-  // 接続確認用。帰りのテープだけを置き、専用曲はまだ作らない。
   {
-    id: 'sea', name: 'うみ（仮）', tiles: 4, left: 0, saveY: -40, entry: 'tape-from-sea',
-    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+    id: 'sea', name: 'うみ', tiles: 6, left: 0, saveY: -40, entry: 'tape-from-sea',
+    sky: { background: 'bg-sea-grid', cover: true, revision: 184 },
+    band: { tex: 'band-sea', fill: 0xfff0ab, revision: 184 }, gacha: 'sea',
+    bgm: { field:'bgm-sea-field', battle:'bgm-sea-battle', boss:'bgm-sea-boss' },
   },
+  // 接続確認用。帰りのテープだけを置き、専用曲はまだ作らない。
   {
     id: 'plane', name: 'ひこうき（仮）', tiles: 4, left: 0, saveY: -50, entry: 'tape-from-plane',
     sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
   {
     id: 'rocket', name: 'ロケット（仮）', tiles: 4, left: 0, saveY: -60, entry: 'tape-from-rocket',
+    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+  },
+  {
+    id:'palace', name:'りゅうぐうじょう（仮）', tiles:4, left:0, saveY:-70, entry:'tape-from-palace',
+    sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
+  },
+  {
+    id:'submarine', name:'せんすいかん（仮）', tiles:4, left:0, saveY:-80, entry:'tape-from-submarine',
     sky: TEMP_SKY, band: DRAWER_BAND, bgm: TOWN_BGM,
   },
 ];

@@ -95,7 +95,98 @@ const skyRigs = {
   },267),
 };
 
+// 桟橋の仲間たち。ヒレや水かきの位置は画像の左上から等倍で指定。
+function seaRig(id,canvas,pivot,parts,clips,hudHeight) {
+  return {canvas,pivot,hudHeight,
+    parts:parts.map(([role,x,y,front=false,parent='base'])=>({role,hinge:[x,y],tex:'foe-'+id+'-'+role,front,parent})),
+    clips:{
+      damage:{duration:.24,tracks:{base:{angle:[0,-.11,.06,0],scaleX:[1,.92,1]}}},
+      guard:{duration:.4,tracks:{base:{scaleY:[1,.83,1]}}},
+      victory:{duration:.84,loop:true,tracks:{base:{y:[0,-10,0,0,0]}}},
+      defeat:{duration:.38,hold:true,tracks:{base:{angle:[0,-.14,.24],scaleY:[1,1.12,.55]}}},
+      ...clips,
+    }};
+}
+const seaStrike = at => [{at,event:'attackSound'}];
+const turtleHide = {
+  head:{x:[0,-52],y:[0,5],scaleX:[1,.4],scaleY:[1,.48]},
+  fin:{y:[0,-21],scaleX:[1,.26],scaleY:[1,.34]},
+  rear:{x:[0,32],y:[0,-18],scaleX:[1,.35],scaleY:[1,.3]},
+  base:{y:[0,21]},
+};
 const FOE_TYPES = Object.freeze({
+  bluecrab:{
+    kind:'foe',name:'カニすけ',element:'fire',subject:'math',sizeClass:'中',skillGrade:3,
+    level:7,hp:100,power:10,gold:35,exp:35,interval:1100,
+    battlePlan:{cycle:['sea-pinch','charge','sea-pinch','sea-rest']},
+    texBase:'foe-bluecrab-base',attackSound:'sea-pinch',
+    rig:seaRig('bluecrab',[214,132],[101,95],[
+      ['feetL',74,91],['feetR',130,91],['small',61,68],['big',133,67],
+    ],{
+      idle:{duration:1.6,tracks:{small:{angle:[0,.32,0,0,0]},big:{angle:[0,0,0,-.21,0],scaleY:[1,1,1,.8,1]}}},
+      move:{duration:.45,tracks:{base:{x:[-3,3,-3]},feetL:{angle:[-.12,.17,-.12],y:[0,-6,0]},feetR:{angle:[.12,-.17,.12],y:[-6,0,-6]},big:{angle:[-.08,.08,-.08]},small:{angle:[0,.2,0]}}},
+      windup:{duration:.26,hold:true,tracks:{big:{angle:[0,-.45],scaleY:[1,1.12]}}},
+      attack:{duration:.4,events:seaStrike(.1),tracks:{big:{angle:[-.45,.59,.18,.48,0],scaleY:[1.12,.42,1,.5,1]},small:{angle:[0,.28,0]}}},
+    },166),
+  },
+  scallop:{
+    kind:'foe',name:'かいちゃん',element:'water',subject:'english',sizeClass:'小',skillGrade:3,
+    level:7,hp:90,power:10,gold:32,exp:32,interval:1150,
+    battlePlan:{cycle:['sea-jet','guard','sea-jet','sea-rest']},
+    texBase:'foe-scallop-base',attackSound:'sea-pearl',
+    rig:seaRig('scallop',[172,145],[86,145],[['lid',33,120,true]],{
+      idle:{duration:1.9,tracks:{lid:{angle:[-1.04,-.92,-1.04,-.95,-1.04],scaleY:.61}}},
+      move:{duration:.68,tracks:{base:{y:[0,-11,-16,-11,0]},lid:{angle:[-.09,-.94,-1.08,-.92,-.09],scaleY:.61}}},
+      guard:{duration:.85,tracks:{lid:{angle:[0,1.04,1.04,1.04,0],scaleY:[1,1.26,1.26,1.26,1]}}},
+      windup:{duration:.26,hold:true,tracks:{lid:{angle:[0,.91]}}},
+      attack:{duration:.42,events:seaStrike(.11),tracks:{lid:{angle:[.91,-.14,.05,0]},base:{x:[0,-9,0]}}},
+    },169),
+  },
+  piergull:{
+    kind:'foe',name:'カモメくん',element:'grass',subject:'japanese',sizeClass:'中',skillGrade:4,
+    level:8,hp:110,power:11,gold:38,exp:38,interval:1170,
+    battlePlan:{cycle:['sea-peck','guard','sea-peck','sea-rest']},texBase:'foe-piergull-base',
+    rig:seaRig('piergull',[182,156],[84,119],[
+      ['footL',67,117],['footR',100,117],['wing',89,84,true],['head',111,78,true],
+    ],{
+      idle:{duration:3.8,tracks:{head:{angle:[0,.05,0,-.56,-.37,-.57,0,.04,0],x:[0,0,-8,0,0]},wing:{angle:[0,0,.19,0,0]}}},
+      move:{duration:.6,tracks:{head:{x:[-4,4,-4,4,-4],angle:[-.06,.1,-.06,.1,-.06]},footL:{angle:[-.32,0,.32,0,-.32],y:[0,-6,1,0,0]},footR:{angle:[.32,0,-.32,0,.32],y:[1,0,0,-6,1]},wing:{angle:[0,.09,0]}}},
+      windup:{duration:.26,hold:true,tracks:{head:{angle:[0,-.25]},wing:{angle:[0,.65]}}},
+      attack:{duration:.41,tracks:{head:{angle:[-.25,.84,.45,0],x:[0,12,6,0]},wing:{angle:[.65,1.23,.36,0]},base:{angle:[0,.12,0]}}},
+    },173),
+  },
+  seaturtle:{
+    kind:'foe',name:'りゅうぐうのかめ',element:'grass',subject:'japanese',sizeClass:'大',boss:true,guardOffset:45,skillGrade:4,
+    level:10,hp:220,power:13,gold:160,exp:120,interval:1550,
+    battlePlan:{cycle:['sea-kelp','sea-wave','sea-heat','sea-heal']},texBase:'foe-seaturtle-base',attackSound:'sea-shell',
+    rig:seaRig('seaturtle',[304,224],[124,112],[['head',205,158],['rear',56,182],['fin',184,173,true]],{
+      idle:{duration:2.3,tracks:{head:{angle:[-.04,.07,-.04]},fin:{angle:[0,.14,0]},rear:{angle:[.14,0,.14]}}},
+      windup:{duration:.29,hold:true,tracks:turtleHide},
+      damage:{duration:.3,tracks:{head:{x:[0,-27,0]},base:{angle:[0,-.05,0]}}},
+      attack:{duration:.55,events:seaStrike(.09),tracks:{
+        base:{x:[0,8,40,30,0],angle:[0,0,Math.PI*2,Math.PI*2],y:[21,-26,-32,-27,0]},
+        head:{x:[-52,-52,-52,-40,0],scaleX:[.4,.32,.32,.33,1],scaleY:[.48,.48,.48,.48,1]},
+        fin:{y:[-21,-20,-18,-10,0],scaleX:[.26,.25,.25,.6,1],scaleY:[.34,.34,.34,.55,1]},
+        rear:{x:[32,32,32,25,0],y:[-18,-18,-18,-5,0],scaleX:[.35,.35,.35,.5,1],scaleY:[.3,.3,.3,.5,1]},
+      }},
+    },229),
+  },
+  deepguard:{
+    kind:'foe',name:'もぐりんたいちょう',element:'water',subject:'english',sizeClass:'大',boss:true,guardOffset:45,skillGrade:4,
+    level:10,hp:220,power:13,gold:160,exp:120,interval:1620,
+    battlePlan:{cycle:['sea-pressure','sea-whirl','sea-steam','sea-heal']},texBase:'foe-deepguard-base',attackSound:'sea-auger',
+    rig:seaRig('deepguard',[312,244],[128,244],[
+      ['bootL',99,182],['bootR',165,182],['glove',69,134,true],['drillArm',164,138,true],
+    ],{
+      // 接合部を含む一本の腕。構えで引き、突き出す瞬間だけ小刻みに振動させる。
+      idle:{duration:2,tracks:{base:{scaleY:[1,.978,1]},glove:{angle:[-.11,.09,-.11]},
+        drillArm:{angle:[.43,.36,.43]}}},
+      windup:{duration:.3,hold:true,tracks:{drillArm:{x:[0,-12],angle:[0,-.55]}}},
+      attack:{duration:.52,events:seaStrike(.045),tracks:{base:{angle:[0,.08,0]},
+        drillArm:{x:[-12,18,16,0],angle:[-.55,-.49,-.43,-.5,-.44,-.48,-.37,-.16,0]},
+        glove:{angle:[0,.5,0]}}},
+    },260),
+  },
   shizuku: {
     kind: 'foe', name: 'しずくちゃん', element: 'water', subject: 'english', sizeClass: '小',
     battlePlan: { cycle: ['rain-drop', 'guard', 'charge', 'sky-rest'] }, skillGrade: 3,
@@ -256,6 +347,17 @@ const FOE_TYPES = Object.freeze({
 
 // 行動順は各モンスターの battlePlan.cycle で設定する。
 const ENEMY_SKILLS = Object.freeze({
+  'sea-pinch':{name:'はさみチョッキン',style:'math',element:'fire',subject:'math'},
+  'sea-jet':{name:'しおふき',style:'english',element:'water',subject:'english'},
+  'sea-peck':{name:'くちばしつつき',style:'japanese',element:'grass',subject:'japanese'},
+  'sea-rest':{name:'ひなたぼっこ',heal:10},
+  'sea-kelp':{name:'こんぶのムチ',style:'japanese',element:'grass',subject:'japanese',extra:2},
+  'sea-wave':{name:'おおしお',style:'english',element:'water',subject:'english',extra:2},
+  'sea-heat':{name:'ねっすい',style:'math',element:'fire',subject:'math',extra:2},
+  'sea-pressure':{name:'すいあつほう',style:'english',element:'water',subject:'english',extra:2},
+  'sea-whirl':{name:'まきがいスピン',style:'japanese',element:'grass',subject:'japanese',extra:2},
+  'sea-steam':{name:'じょうきふんしゃ',style:'math',element:'fire',subject:'math',extra:2},
+  'sea-heal':{name:'しおさいのうた',heal:28},
   'sky-rest': { name: 'くものベッド', heal: 10 },
   'sunbeam': { name: 'ぽかぽかひざし', style: 'math', element: 'fire', subject: 'math' },
   'sky-gust': { name: 'とっぷう', style: 'japanese', element: 'grass', subject: 'japanese' },

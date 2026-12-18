@@ -49,6 +49,13 @@ function decorCatalog(name, byRank) {
 }
 
 const GACHA_SETS = {
+  sea: decorCatalog('うみのガチャ', {
+    N: {id:'sea-ring',name:'うきわ',sink:5,scale:.5},
+    R: {id:'sea-castle',name:'すなのしろ',sink:6,scale:.5},
+    SR: {id:'sea-parasol',name:'ビーチパラソル',sink:7,scale:.5},
+    SSR: {id:'sea-treasure',name:'たからばこ',sink:7,scale:.5},
+    SSSR: {id:'sea-lighthouse',name:'しましまとうだい',sink:8,scale:.5},
+  }),
   desk: decorCatalog('ほしの かざりガチャ', {
     N:    { id: 'pin-mushroom', name: 'がびょうキノコ', img: 'assets/pin-mushroom2.png', sink: 3, scale: 0.5 },
     R:    { id: 'pencil-pot', name: 'えんぴつばち', img: 'assets/pencil-pot3.png', sink: 4, scale: 0.5 },
