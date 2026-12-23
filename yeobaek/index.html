@@ -30,9 +30,7 @@
     html, body { background: #FAFAFA; margin: 0; padding: 0; }
     /* Flutter 웹은 safe-area 인셋을 SafeArea로 전달하지 않으므로
        CSS env()로 뷰포트 자체를 홈 인디케이터 위까지 줄인다. */
-    body { box-sizing: border-box; height: 100dvh;
-           padding-bottom: env(safe-area-inset-bottom); }
-    flutter-view { height: 100% !important; }
+    flutter-view { height: calc(100dvh - env(safe-area-inset-bottom)) !important; }
     @media (prefers-color-scheme: dark) { html, body { background: #000000; } }
   </style>
   <meta name="apple-mobile-web-app-title" content="yeobaek">
