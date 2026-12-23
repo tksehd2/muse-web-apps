@@ -73,9 +73,7 @@
 }
 
 html, body, #root {
-  /* 100%는 iOS PWA에서 짧게 잡힌 뷰포트 높이(812)라, 그보다 큰
-     .note-screen(100lvh)의 아래쪽이 overflow: hidden에 잘린다. */
-  height: 100lvh;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   background: var(--bg);
@@ -84,36 +82,50 @@ html, body, #root {
 .note-screen {
   position: fixed;
   inset: 0;
-  /* iOS standalone PWA에서는 레이아웃 뷰포트(innerHeight)가 실제 화면보다
-     상태바 높이만큼 짧게 잡힌다. lvh는 그 경우에도 화면 전체 높이다. */
-  height: 100lvh;
+  /* 브라우저에서는 툴바를 뺀 보이는 영역(dvh)에 맞춘다.
+     lvh를 쓰면 입력 바가 툴바 뒤로 들어간다. */
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  container-type: size;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
   padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
 }
 
-.note-screen[data-reduced] {
-  padding-bottom: 0;
+/* iOS 홈 화면 앱에서는 레이아웃 뷰포트(innerHeight/dvh)가 실제 화면보다
+   상태바 높이만큼 짧게 잡힌다(874 화면에서 812). lvh만 화면 전체 높이라
+   standalone에서는 lvh로 채워야 입력 바 밑 여백이 safe-area만큼만 남는다.
+   html/body/#root도 같이 늘려야 overflow: hidden에 아래쪽이 잘리지 않는다. */
+@media (display-mode: standalone) {
+  html, body, #root, .note-screen {
+    height: 100lvh;
+  }
 }
 
-.note-screen[data-reduced] .note-composer {
-  margin-inline: -1rem;
-  border-radius: 0;
-  padding-block: 4px 0;
-  border-bottom: 0;
+/* 키보드가 열려도 입력 박스 모양(둥근 박스)은 그대로 두고,
+   키보드 높이만큼 margin으로 밀어 올려 슬라이딩만 한다.
+   컨테이너 크기는 변하지 않아 헤더·타임라인이 달그락거리지 않는다. */
+.note-screen[data-reduced] {
+  padding-bottom: 8px;
+}
+
+.note-composer {
+  margin-bottom: var(--kb, 0px);
+  transition: margin-bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 타임라인 점선: 마지막 아이템 아래 빈 공간용. */
+.timeline-dotted {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--accent) 0 2px,
+    transparent 2px 6px
+  );
+  opacity: 0.35;
 }
 
 .note-composer textarea {
   display: block;
-  max-height: min(180px, 25cqh);
-}
-
-@container (height < 440px) {
-  .note-screen > div:first-child { padding-top: 0; }
-  .note-composer textarea { max-height: 2lh; }
-
+  max-height: 180px;
 }
