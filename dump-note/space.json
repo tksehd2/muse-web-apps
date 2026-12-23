@@ -1,0 +1,8 @@
+{
+  "description": "A memory dump note app where the user writes thoughts into a box that is focused on open, entries save one by one into a daily timeline, and a calendar view shows how many entries each day has.",
+  "entry": "client/dist/index.html",
+  "name": "덤프 노트",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "deompeu-noteu"
+}
