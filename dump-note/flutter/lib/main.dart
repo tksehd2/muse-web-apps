@@ -281,19 +281,9 @@ class _HomePageState extends State<HomePage> {
                     icon: const Icon(Icons.more_horiz),
                     onPressed: _showSettings,
                   ),
-                  ChoiceChip(
-                    label: const Text('캘린더'),
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 10),
-                    selected: calendarOpen,
-                    showCheckmark: false,
-                    selectedColor:
-                        Theme.of(context).colorScheme.onSurface,
-                    labelStyle: TextStyle(
-                      color: calendarOpen
-                          ? Theme.of(context).colorScheme.surface
-                          : null,
-                    ),
-                    onSelected: (open) {
+                  GestureDetector(
+                    onTap: () {
+                      final open = !calendarOpen;
                       setState(() => calendarOpen = open);
                       if (open) {
                         final d = parseDate(selectedDate);
@@ -306,6 +296,27 @@ class _HomePageState extends State<HomePage> {
                         });
                       }
                     },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 18, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: calendarOpen
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Colors.transparent,
+                        border: Border.all(
+                            color: Theme.of(context).colorScheme.outline),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '캘린더',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: calendarOpen
+                              ? Theme.of(context).colorScheme.surface
+                              : null,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
