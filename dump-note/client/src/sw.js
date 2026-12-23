@@ -1,0 +1,43 @@
+const namePrefix = "yeobaek-shell-";
+const current = namePrefix + "VERSION";
+const files = ASSETS;
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(current)
+      .then((cache) =>
+        cache.addAll(
+          files.map((file) => new Request(file, { cache: "reload" })),
+        ),
+      ),
+  );
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      for (const key of await caches.keys())
+        if (key.startsWith(namePrefix) && key !== current)
+          await caches.delete(key);
+      await self.clients.claim();
+    })(),
+  );
+});
+self.addEventListener("fetch", (event) => {
+  if (
+    event.request.method !== "GET" ||
+    !event.request.url.startsWith(self.registration.scope)
+  )
+    return;
+  const file =
+    event.request.mode === "navigate"
+      ? "index.html"
+      : event.request.url.slice(self.registration.scope.length);
+  if (files.includes(file))
+    event.respondWith(
+      caches
+        .open(current)
+        .then(
+          async (cache) => (await cache.match(file)) || fetch(event.request),
+        ),
+    );
+});

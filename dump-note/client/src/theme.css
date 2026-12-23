@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "tailwindcss-safe-area";
+
 
 @theme {
   --text-xs: 12px;
@@ -70,4 +70,45 @@
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
     min-height: 2rem;
   }
+}
+
+html, body, #root {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+}
+
+.note-screen {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container-type: size;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
+}
+
+.note-screen[data-reduced] {
+  padding-bottom: 0;
+}
+
+.note-screen[data-reduced] .note-composer {
+  margin-inline: -1rem;
+  border-radius: 0;
+  padding-block: 6px;
+}
+
+.note-composer textarea {
+  display: block;
+  max-height: min(180px, 25cqh);
+}
+
+@container (height < 440px) {
+  .note-screen > div:first-child { padding-top: 0; }
+  .note-composer textarea { max-height: 2lh; }
+  .note-composer p:not([role="alert"]) { display: none; }
 }
