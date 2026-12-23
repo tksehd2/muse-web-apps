@@ -90,7 +90,20 @@ class _HomePageState extends State<HomePage>
   List<NoteEntry> entries = [];
   Map<String, int> counts = {};
   String? countsLoadedFor;
-  late DateTime calMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  // 캘린더 페이지의 기준 달. 선택 날짜가 바뀌어도 흔들리지 않게 고정한다.
+  final DateTime baseMonth = DateTime(
+    DateTime.now().year,
+    DateTime.now().month,
+  );
+  late DateTime calMonth = baseMonth;
+
+  DateTime monthForPage(int page) =>
+      DateTime(baseMonth.year, baseMonth.month + page - monthBase);
+  int pageForMonth(DateTime month) =>
+      monthBase +
+      (month.year - baseMonth.year) * 12 +
+      month.month -
+      baseMonth.month;
 
   String get today => dateStr(DateTime.now());
 
@@ -354,18 +367,22 @@ class _HomePageState extends State<HomePage>
                   Expanded(
                     child: calendarOpen
                         ? GestureDetector(
-                            onTap: () {
+                            onTap: () async {
                               final now = DateTime.now();
-                              final target =
-                                  (monthPages.page?.round() ?? monthBase) +
-                                  (now.year - calMonth.year) * 12 +
-                                  now.month -
-                                  calMonth.month;
                               monthPages.animateToPage(
-                                target,
+                                pageForMonth(DateTime(now.year, now.month)),
                                 duration: const Duration(milliseconds: 300),
                                 curve: Curves.easeOut,
                               );
+                              if (selectedDate != today) {
+                                editController?.dispose();
+                                editController = null;
+                                setState(() {
+                                  selectedDate = today;
+                                  editingId = null;
+                                });
+                                await _loadDay(scrollBottom: true);
+                              }
                             },
                             child: Text(
                               '${calMonth.year}.${pad(calMonth.month)} · $monthCount건',
@@ -403,10 +420,11 @@ class _HomePageState extends State<HomePage>
                       if (open) {
                         final d = parseDate(selectedDate);
                         calMonth = DateTime(d.year, d.month);
+                        final targetPage = pageForMonth(calMonth);
                         _loadCounts();
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (monthPages.hasClients) {
-                            monthPages.jumpToPage(monthBase);
+                            monthPages.jumpToPage(targetPage);
                           }
                         });
                       }
@@ -486,17 +504,10 @@ class _HomePageState extends State<HomePage>
           child: PageView.builder(
             controller: monthPages,
             onPageChanged: (page) {
-              final base = parseDate(selectedDate);
-              setState(() {
-                calMonth = DateTime(base.year, base.month + page - monthBase);
-              });
+              setState(() => calMonth = monthForPage(page));
               _loadCounts();
             },
-            itemBuilder: (context, page) {
-              final base = parseDate(selectedDate);
-              final month = DateTime(base.year, base.month + page - monthBase);
-              return _monthGrid(month);
-            },
+            itemBuilder: (context, page) => _monthGrid(monthForPage(page)),
           ),
         ),
       ],
@@ -570,25 +581,22 @@ class _HomePageState extends State<HomePage>
                     : null,
               ),
             ),
-            const SizedBox(height: 2),
-            if (count > 0)
+            if (count > 0) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                decoration: BoxDecoration(
-                  color: isSelected ? scheme.surface : scheme.onSurface,
-                  borderRadius: BorderRadius.circular(999),
+                width: 18,
+                height: 1,
+                margin: const EdgeInsets.symmetric(vertical: 1),
+                color: isSelected ? scheme.surface : dim,
+              ),
+              Text(
+                '${count > 999 ? 999 : count}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isSelected ? scheme.surface : dim,
                 ),
-                child: Text(
-                  '$count',
-                  style: TextStyle(
-                    color: isSelected ? scheme.onSurface : scheme.surface,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              )
-            else
-              const SizedBox(height: 17),
+              ),
+            ] else
+              const SizedBox(height: 20),
           ],
         ),
       ),
@@ -767,7 +775,7 @@ class _HomePageState extends State<HomePage>
                         ),
                 ),
                 FadeTransition(
-                  opacity: dotted
+                  opacity: dotted && !calendarOpen
                       ? Tween<double>(begin: 0.2, end: 1).animate(
                           CurvedAnimation(
                             parent: dotPulse,
@@ -889,7 +897,14 @@ class _HomePageState extends State<HomePage>
     return SafeArea(
       top: false,
       child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        // 웹 standalone에서는 SafeArea 하단 인셋이 0으로 와서
+        // 홈 인디케이터 영역만큼 직접 띄운다. 키보드가 열리면 붙인다.
+        margin: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 28,
+        ),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
@@ -910,6 +925,17 @@ class _HomePageState extends State<HomePage>
             TextField(
               controller: input,
               focusNode: inputFocus,
+              autofillHints: const [],
+              // Safari에서 키보드만 닫히고 포커스가 남으면 다시 탭해도
+              // 키보드가 안 올라온다. 탭할 때마다 포커스를 새로 잡는다.
+              onTap: () {
+                if (inputFocus.hasFocus) {
+                  inputFocus.unfocus();
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => inputFocus.requestFocus(),
+                  );
+                }
+              },
               minLines: 2,
               maxLines: 2,
               textInputAction: TextInputAction.send,
@@ -922,7 +948,6 @@ class _HomePageState extends State<HomePage>
                 await _submit();
                 inputFocus.requestFocus();
               },
-              onTap: () {},
             ),
             Positioned(
               right: 0,
