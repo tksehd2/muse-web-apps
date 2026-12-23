@@ -291,7 +291,11 @@ export function App() {
             className="w-9 h-10"
             onClick={() => settings.current?.showModal()}
           >
-            •••
+            <svg aria-hidden="true" className="mx-auto" width="18" height="16" viewBox="0 0 18 16" fill="currentColor">
+              <circle cx="4" cy="8" r="1.7" />
+              <circle cx="9" cy="8" r="1.7" />
+              <circle cx="14" cy="8" r="1.7" />
+            </svg>
           </button>
           <dialog
             ref={settings}
