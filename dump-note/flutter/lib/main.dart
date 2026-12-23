@@ -906,14 +906,7 @@ class _HomePageState extends State<HomePage>
     return SafeArea(
       top: false,
       child: Container(
-        // 웹 standalone에서는 SafeArea 하단 인셋이 0으로 와서
-        // 홈 인디케이터 영역만큼 직접 띄운다. 키보드가 열리면 붙인다.
-        margin: EdgeInsets.fromLTRB(
-          16,
-          8,
-          16,
-          MediaQuery.viewInsetsOf(context).bottom > 0 ? 8 : 28,
-        ),
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
