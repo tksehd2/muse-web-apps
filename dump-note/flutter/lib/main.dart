@@ -577,7 +577,7 @@ class _HomePageState extends State<HomePage> {
               alignment: Alignment.topCenter,
               children: [
                 Positioned(
-                  top: 14,
+                  top: 0,
                   bottom: 0,
                   child: dotted
                       ? CustomPaint(
