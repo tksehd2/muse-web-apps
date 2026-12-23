@@ -297,8 +297,9 @@ class _HomePageState extends State<HomePage> {
                       }
                     },
                     child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 10),
+                      width: 96,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
                       decoration: BoxDecoration(
                         color: calendarOpen
                             ? Theme.of(context).colorScheme.onSurface
@@ -309,6 +310,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                       child: Text(
                         '캘린더',
+                        softWrap: false,
                         style: TextStyle(
                           fontSize: 14,
                           color: calendarOpen
