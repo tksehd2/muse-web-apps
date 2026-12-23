@@ -12,7 +12,7 @@ from dynamic_credentials import add_surrogate_to_request, read_json_response
 
 OWNER, REPO = "tksehd2", "muse-web-apps"
 ROOT = os.path.expanduser("~/workspace/dump-note")
-DELETIONS = ["yeobaek/app.js", "yeobaek/app.css"]
+DELETIONS = []
 BUILT = os.path.expanduser("~/workspace/yeobaek")
 
 

@@ -621,7 +621,9 @@ async function loadDay(scrollBottom){
     window.scrollTo({top:document.documentElement.scrollHeight,
       behavior:scrollBottom?"smooth":"auto"});
 }
-loadDay(false).then(()=>input.focus({preventScroll:true}));
+/* 열 때 프로그램으로 포커스하면 iOS가 키보드를 안 띄우고,
+   이미 포커스된 칸을 눌러도 키보드가 안 올라온다. 포커스는 탭에 맡긴다. */
+loadDay(false);
 
 if("serviceWorker" in navigator){
   navigator.serviceWorker.register("./sw.js").catch(()=>{});
