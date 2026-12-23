@@ -62,20 +62,6 @@ export function App() {
   const [editText, setEditText] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // Phones have no Shift+Enter: on a coarse (touch) pointer, Enter is a
-  // newline and saving is the 던지기 button. Desktop keeps Enter-to-save.
-  const [isTouch, setIsTouch] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(pointer: coarse)").matches,
-  );
-  useEffect(() => {
-    const query = window.matchMedia("(pointer: coarse)");
-    const onChange = (event: MediaQueryListEvent) => setIsTouch(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-
   const dayQuery = useQuery({
     queryKey: ["day", selectedDate],
     queryFn: () => api.getDay({ date: selectedDate }),
@@ -93,7 +79,7 @@ export function App() {
   } | null>(null);
 
   // Grow the box with the thought, up to a point.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
@@ -112,7 +98,7 @@ export function App() {
       textareaRef.current?.focus({ preventScroll: true });
     },
     onError: (err) =>
-      setError(err instanceof Error ? err.message : "저장에 실패했어."),
+      setError(err instanceof Error ? err.message : "저장에 실패했습니다."),
   });
 
   const update = useMutation({
@@ -124,7 +110,7 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["day", selectedDate] });
     },
     onError: (err) =>
-      setEditError(err instanceof Error ? err.message : "수정에 실패했어."),
+      setEditError(err instanceof Error ? err.message : "수정에 실패했습니다."),
   });
 
   const startEdit = (entry: Entry) => {
@@ -136,7 +122,7 @@ export function App() {
   const saveEdit = () => {
     if (editingId === null || update.isPending) return;
     if (!editText.trim()) {
-      setEditError("적은 게 없어. 지우려면 취소를 눌러.");
+      setEditError("내용을 입력해 주세요.");
       return;
     }
     update.mutate({ id: editingId, text: editText.trim() });
@@ -145,23 +131,26 @@ export function App() {
   const submit = () => {
     if (add.isPending) return;
     if (!text.trim()) {
-      setError("적은 게 없어. 뭐든 던져봐.");
+      setError("내용을 입력해 주세요.");
       textareaRef.current?.focus({ preventScroll: true });
       return;
     }
     add.mutate(text.trim());
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isTouch) return; // Enter inserts a newline; save with the button.
+  // 変換候補の確定では保存しない。
+  const saveOnEnter = (
+    event: KeyboardEvent<HTMLTextAreaElement>,
+    save: () => void,
+  ) => {
     if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
-      event.preventDefault();
-      submit();
-    }
+      event.key !== "Enter" ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    )
+      return;
+    event.preventDefault();
+    if (!event.repeat) save();
   };
 
   const selectDate = (date: string) => {
@@ -172,12 +161,11 @@ export function App() {
       setError(null);
     }
     setSelectedDate(date);
-    setCalendarOpen(false);
   };
 
   const selected = parseDateStr(selectedDate);
   const isToday = selectedDate === today;
-  const isPast = selectedDate < today;
+
   const entries = dayQuery.data?.entries ?? [];
 
   // Chat-style timeline: oldest at the top, newest at the bottom. Opening a
@@ -189,6 +177,7 @@ export function App() {
   const settings = useRef<HTMLDialogElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
+  const calendarRef = useRef<HTMLDivElement>(null);
   const listHeight = useRef(0);
 
   // 表示領域の位置と高さを一括反映し、ページ自体はスクロールさせない。
@@ -200,7 +189,16 @@ export function App() {
       const height = viewport?.height ?? window.innerHeight;
       screen.style.height = height + "px";
       screen.style.top = (viewport?.offsetTop ?? 0) + "px";
-      screen.toggleAttribute("data-reduced", height < window.innerHeight);
+      const reduced = height < window.innerHeight;
+      const opening = reduced && !screen.hasAttribute("data-reduced");
+      screen.toggleAttribute("data-reduced", reduced);
+      if (opening && document.activeElement === textareaRef.current) {
+        const list = scrollRef.current!;
+        list.scrollTop = Math.max(
+          list.scrollTop,
+          calendarRef.current?.offsetHeight ?? 0,
+        );
+      }
     };
     sync();
     viewport?.addEventListener("resize", sync);
@@ -212,6 +210,14 @@ export function App() {
       window.removeEventListener("resize", sync);
     };
   }, []);
+
+  // カレンダーを明示的に開いた時と日付を選んだ時は月表示を維持する。
+  useLayoutEffect(() => {
+    if (calendarOpen) {
+      followLatest.current = false;
+      scrollRef.current!.scrollTop = 0;
+    }
+  }, [calendarOpen, selectedDate]);
 
   // 最新行を読んでいる場合のみ、入力欄やカレンダーの高さ変更に追従する。
   useLayoutEffect(() => {
@@ -233,7 +239,7 @@ export function App() {
     const el = scrollRef.current;
     const last = lastSeenRef.current;
     const sameDay = last?.date === selectedDate;
-    if (el && (!sameDay || entries.length > (last?.count ?? 0))) {
+    if (el && (sameDay ? entries.length > (last?.count ?? 0) : !calendarOpen)) {
       followLatest.current = true;
       el.scrollTo({
         top: el.scrollHeight,
@@ -241,15 +247,12 @@ export function App() {
       });
     }
     lastSeenRef.current = { date: selectedDate, count: entries.length };
-  }, [selectedDate, entries.length, dayQuery.data]);
+  }, [selectedDate, entries.length, dayQuery.data, calendarOpen]);
 
   return (
     <div
       ref={screenRef}
       className="note-screen bg-[var(--bg)] px-4 text-[var(--text)]"
-      onFocusCapture={(event) => {
-        if (event.target instanceof HTMLTextAreaElement) setCalendarOpen(false);
-      }}
     >
       <div className="flex shrink-0 items-center justify-between pt-4">
         {!calendarOpen ? (
@@ -299,12 +302,14 @@ export function App() {
               <button onClick={() => settings.current?.close()}>닫기</button>
             </div>
             <p className="text-sm my-4">
-              이 기기에만 저장돼. 앱이나 사이트 데이터를 지우기 전에 백업해 줘.
-              JSON 파일은 암호화되지 않아.
+              기록은 이 기기에만 저장됩니다. 앱이나 사이트 데이터를 삭제하기
+              전에 백업해 주세요. JSON 파일은 암호화되지 않습니다.
             </p>
             <button
               className="block py-2"
-              onClick={() => backup().catch(() => alert("백업에 실패했어."))}
+              onClick={() =>
+                backup().catch(() => alert("백업에 실패했습니다."))
+              }
             >
               JSON 백업
             </button>
@@ -322,11 +327,11 @@ export function App() {
                     const count = await restore(file);
                     if (count !== undefined) {
                       await queryClient.invalidateQueries();
-                      alert(count + "건을 추가했어.");
+                      alert(count + "건을 추가했습니다.");
                     }
                   } catch {
                     alert(
-                      "복원하지 못했어. 여백 백업 파일과 저장 공간을 확인해 줘.",
+                      "복원하지 못했습니다. 여백 백업 파일과 저장 공간을 확인해 주세요.",
                     );
                   }
                 }}
@@ -354,35 +359,7 @@ export function App() {
           </button>
         </div>
       </div>
-      {calendarOpen && (
-        <div className="max-h-[48%] shrink-0 overflow-y-auto overscroll-contain">
-          <CalendarView
-            cal={cal}
-            setCal={setCal}
-            today={today}
-            selectedDate={selectedDate}
-            scrollRequest={scrollRequest}
-            onSelect={selectDate}
-          />
-        </div>
-      )}
-      {!isToday && (
-        <div className="order-1 mt-3 flex shrink-0 items-center gap-3">
-          <p className="text-sm text-[var(--accent)]">
-            {isPast ? "지난 날짜에 덧붙이는 중" : "앞 날짜에 미리 적어두는 중"}{" "}
-            — 추가한 날짜와 시각이 같이 찍혀.
-          </p>
-          <button
-            type="button"
-            onClick={() => selectDate(today)}
-            className="ml-auto shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-medium"
-          >
-            오늘로
-          </button>
-        </div>
-      )}
-
-      <div className="note-composer order-3 mt-2 shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[0_2px_16px_rgba(0,0,0,0.06)]">
+      <div className="note-composer flex items-center gap-2 order-3 mt-2 shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[0_2px_16px_rgba(0,0,0,0.06)]">
         <textarea
           ref={textareaRef}
           aria-label="여백 입력"
@@ -391,49 +368,55 @@ export function App() {
             setText(event.target.value);
             if (error) setError(null);
           }}
-          onKeyDown={onKeyDown}
-          enterKeyHint={isTouch ? "enter" : "send"}
-          rows={2}
-          autoFocus={!isTouch}
+          onKeyDown={(event) => saveOnEnter(event, submit)}
+          enterKeyHint="send"
+          rows={1}
+          autoFocus
           placeholder={
             isToday
-              ? "머릿속에 있는 거, 그냥 던져"
-              : `${selected.getMonth() + 1}월 ${selected.getDate()}일에 덧붙이기`
+              ? "지금 떠오르는 생각을 적어 주세요."
+              : `${selected.getMonth() + 1}월 ${selected.getDate()}일의 기록을 적어 주세요.`
           }
-          className="w-full resize-none bg-transparent text-lg leading-7 outline-none placeholder:text-[var(--dim)]"
+          className="w-full resize-none bg-transparent min-w-0 text-base leading-7 outline-none placeholder:text-[var(--dim)]"
         />
-        <div className="mt-1 flex items-center gap-3">
-          {error ? (
-            <p role="alert" className="text-sm text-[var(--accent)]">
-              {error}
-            </p>
-          ) : (
-            <p className="text-sm text-[var(--dim)]">
-              {isTouch
-                ? "Enter는 줄바꿈 · 저장은 던지기"
-                : "Enter 저장 · Shift+Enter 줄바꿈"}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={submit}
-            // Keep focus (and the keyboard) on the input box: tapping
-            // the button must not blur the textarea.
-            onPointerDown={(event) => event.preventDefault()}
-            onMouseDown={(event) => event.preventDefault()}
-            disabled={add.isPending}
-            className={`ml-auto shrink-0 rounded-full px-5 py-2 text-base font-semibold whitespace-nowrap transition-opacity ${
-              text.trim()
-                ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                : "bg-[var(--border)] text-[var(--dim)]"
-            } ${add.isPending ? "opacity-60" : ""}`}
+        <button
+          type="button"
+          aria-label={add.isPending ? "저장 중" : "저장"}
+          onClick={submit}
+          // Keep focus (and the keyboard) on the input box: tapping
+          // the button must not blur the textarea.
+          onPointerDown={(event) => event.preventDefault()}
+          onMouseDown={(event) => event.preventDefault()}
+          disabled={add.isPending}
+          className={`grid size-11 shrink-0 place-items-center rounded-full transition-opacity ${
+            text.trim()
+              ? "bg-[var(--accent)] text-[var(--on-accent)]"
+              : "bg-[var(--border)] text-[var(--dim)]"
+          } ${add.isPending ? "opacity-60" : ""}`}
+        >
+          <svg
+            aria-hidden="true"
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
           >
-            {add.isPending ? "던지는 중…" : "던지기"}
-          </button>
-        </div>
+            <path d="M20 5v7a2 2 0 0 1-2 2H4m5-5-5 5 5 5" />
+          </svg>
+        </button>
       </div>
-
-      {/* Timeline: scrolls between the heading and the composer */}
+      {error && (
+        <p
+          role="alert"
+          className="order-3 text-left text-sm text-[var(--accent)]"
+        >
+          {error}
+        </p>
+      )}
 
       <div
         ref={scrollRef}
@@ -446,16 +429,30 @@ export function App() {
         aria-label="그날의 기록"
         className="order-2 min-h-0 flex-1 overflow-y-auto overscroll-contain mt-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        <div className="relative pb-4">
-          <div
-            aria-hidden
-            className="absolute top-1 bottom-1 left-14 w-px bg-[var(--accent)] opacity-25"
-          />
+        {calendarOpen && (
+          <div className="flow-root" ref={calendarRef}>
+            <CalendarView
+              cal={cal}
+              setCal={setCal}
+              today={today}
+              selectedDate={selectedDate}
+              scrollRequest={scrollRequest}
+              onSelect={selectDate}
+            />
+          </div>
+        )}
+        <div className="relative min-h-full pb-4 pt-2 text-left">
+          {entries.length > 0 && (
+            <div
+              aria-hidden
+              className="absolute top-1 bottom-1 left-14 w-px bg-[var(--accent)] opacity-25"
+            />
+          )}
           {dayQuery.isPending ? (
-            <p className="py-10 text-center text-[var(--dim)]">불러오는 중…</p>
+            <p className="py-10 text-left text-[var(--dim)]">불러오는 중…</p>
           ) : dayQuery.isError ? (
-            <div className="py-10 text-center">
-              <p className="text-[var(--dim)]">기록을 불러오지 못했어.</p>
+            <div className="py-10 text-left">
+              <p className="text-[var(--dim)]">기록을 불러오지 못했습니다.</p>
               <button
                 type="button"
                 onClick={() => void dayQuery.refetch()}
@@ -465,12 +462,9 @@ export function App() {
               </button>
             </div>
           ) : entries.length === 0 ? (
-            <div className="py-12 text-center">
-              <p className="text-lg font-medium">아직 아무것도 없어.</p>
-              <p className="mt-1 text-sm text-[var(--dim)]">
-                정리하지 말고, 아래에 그냥 던져봐.
-              </p>
-            </div>
+            <p className="pt-3 text-left text-[var(--dim)]">
+              아직 기록이 없습니다.
+            </p>
           ) : (
             <ol>
               {entries.map((entry) => {
@@ -505,16 +499,8 @@ export function App() {
                               setEditText(event.target.value);
                               if (editError) setEditError(null);
                             }}
-                            onKeyDown={(event) => {
-                              if (
-                                event.key === "Enter" &&
-                                (event.metaKey || event.ctrlKey) &&
-                                !event.nativeEvent.isComposing
-                              ) {
-                                event.preventDefault();
-                                saveEdit();
-                              }
-                            }}
+                            onKeyDown={(event) => saveOnEnter(event, saveEdit)}
+                            enterKeyHint="send"
                             rows={3}
                             autoFocus
                             className="w-full resize-none bg-transparent text-base leading-7 outline-none"
@@ -734,8 +720,8 @@ function CalendarView({
       </div>
 
       {rangeQuery.isError ? (
-        <div className="py-6 text-center">
-          <p className="text-[var(--dim)]">건수를 불러오지 못했어.</p>
+        <div className="py-6 text-left">
+          <p className="text-[var(--dim)]">건수를 불러오지 못했습니다.</p>
           <button
             type="button"
             onClick={() => void rangeQuery.refetch()}

@@ -53,7 +53,7 @@ export const api = {
     const tx = (await db).transaction(store, "readwrite");
     const entry = await tx.store.get(id);
     if (!entry || tokyoDay(new Date(entry.createdAt)) !== tokyoDay(new Date()))
-      throw Error("오늘 작성한 기록만 수정할 수 있어.");
+      throw Error("오늘 작성한 기록만 수정할 수 있습니다.");
     await tx.store.put({ ...entry, text });
     await tx.done;
   },
@@ -95,7 +95,7 @@ export async function restore(file: File) {
   if (
     !confirm(
       rows.length +
-        "건을 확인했어. 기존 기록은 유지하고 중복을 제외해 추가할까?",
+        "건을 확인했습니다. 기존 기록은 유지하고 중복을 제외한 기록을 추가하시겠습니까?",
     )
   )
     return;

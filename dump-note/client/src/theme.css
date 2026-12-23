@@ -99,7 +99,8 @@ html, body, #root {
 .note-screen[data-reduced] .note-composer {
   margin-inline: -1rem;
   border-radius: 0;
-  padding-block: 6px;
+  padding-block: 4px 0;
+  border-bottom: 0;
 }
 
 .note-composer textarea {
@@ -110,5 +111,5 @@ html, body, #root {
 @container (height < 440px) {
   .note-screen > div:first-child { padding-top: 0; }
   .note-composer textarea { max-height: 2lh; }
-  .note-composer p:not([role="alert"]) { display: none; }
+
 }
