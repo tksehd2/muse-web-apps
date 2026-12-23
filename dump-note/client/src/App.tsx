@@ -180,16 +180,24 @@ export function App() {
   const calendarRef = useRef<HTMLDivElement>(null);
   const listHeight = useRef(0);
 
-  // 表示領域の位置と高さを一括反映し、ページ自体はスクロールさせない。
+  // 키보드가 열렸을 때만 visualViewport 높이에 맞춰 화면을 줄인다.
+  // 닫혔을 때는 CSS의 inset: 0이 화면 전체를 채우게 둔다.
+  // visualViewport.height를 항상 쓰면 iOS에서 실제 화면보다
+  // safe-area-top만큼 짧게 잡혀 입력 바 밑에 빈 여백이 생긴다.
   useLayoutEffect(() => {
     const screen = screenRef.current!;
     const viewport = window.visualViewport;
     const sync = () => {
       if (viewport && viewport.scale !== 1) return;
       const height = viewport?.height ?? window.innerHeight;
-      screen.style.height = height + "px";
-      screen.style.top = (viewport?.offsetTop ?? 0) + "px";
       const reduced = height < window.innerHeight;
+      if (reduced) {
+        screen.style.height = height + "px";
+        screen.style.top = (viewport?.offsetTop ?? 0) + "px";
+      } else {
+        screen.style.height = "";
+        screen.style.top = "";
+      }
       const opening = reduced && !screen.hasAttribute("data-reduced");
       screen.toggleAttribute("data-reduced", reduced);
       if (opening && document.activeElement === textareaRef.current) {
