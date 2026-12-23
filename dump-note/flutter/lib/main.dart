@@ -927,17 +927,6 @@ class _HomePageState extends State<HomePage>
             TextField(
               controller: input,
               focusNode: inputFocus,
-              autofillHints: const [],
-              // Safari에서 키보드만 닫히고 포커스가 남으면 다시 탭해도
-              // 키보드가 안 올라온다. 탭할 때마다 포커스를 새로 잡는다.
-              onTap: () {
-                if (inputFocus.hasFocus) {
-                  inputFocus.unfocus();
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => inputFocus.requestFocus(),
-                  );
-                }
-              },
               minLines: 2,
               maxLines: 2,
               textInputAction: TextInputAction.send,
