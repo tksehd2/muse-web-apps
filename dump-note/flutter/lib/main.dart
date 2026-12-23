@@ -172,9 +172,6 @@ class _HomePageState extends State<HomePage>
   }
 
   void _startEdit(NoteEntry entry) {
-    // iOS 27 웹: 키보드가 이미 떠 있으면 포커스 이동만으로 유지된다.
-    // 편집 박스가 뜨기 전에 입력 박스로 먼저 키보드를 올린다.
-    inputFocus.requestFocus();
     editController?.dispose();
     editController = TextEditingController(text: entry.body);
     editWasVisible = false;
@@ -478,7 +475,13 @@ class _HomePageState extends State<HomePage>
                   }
                   return false;
                 },
-                child: KeyedSubtree(key: timelineKey, child: _timeline()),
+                child: KeyedSubtree(
+                  key: timelineKey,
+                  child: ExcludeSemantics(
+                    excluding: editingId == null,
+                    child: _timeline(),
+                  ),
+                ),
               ),
             ),
             if (editingId == null && !calendarOpen) _composer(),
@@ -648,74 +651,73 @@ class _HomePageState extends State<HomePage>
         }
         return false;
       },
-      child: ListView.builder(
+      // builder는 화면 밖 행 높이를 추정해서 스크롤 위치가 튄다.
+      // 하루 기록 수에선 전부 빌드해도 가볍고 높이가 정확하다.
+      child: ListView(
         controller: scroll,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        itemCount: entries.length + 1,
-        itemBuilder: (context, index) {
-          if (index == entries.length) return _filler();
-          final entry = entries[index];
-          final isLast = index == entries.length - 1;
-          if (editingId == entry.id) {
-            return KeyedSubtree(
-              key: editKey,
-              child: _row(
-                time: timeStr(entry.createdAt),
-                dotted: isLast,
-                first: index == 0,
-                child: _editBox(entry),
-              ),
-            );
-          }
-          final canEdit =
-              dateStr(DateTime.parse(entry.createdAt).toLocal()) == today;
-          final addedAnotherDay =
-              dateStr(DateTime.parse(entry.createdAt).toLocal()) !=
-              entry.forDate;
-          final row = _row(
-            time: timeStr(entry.createdAt),
-            dotted: isLast,
-            first: index == 0,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GestureDetector(
-                  onTap: canEdit && !calendarOpen
-                      ? () => _startEdit(entry)
-                      : null,
-                  child: _entryText(entry.body),
-                ),
-                if (addedAnotherDay)
-                  Container(
-                    margin: const EdgeInsets.only(top: 4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: .5),
-                      ),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      _addedLabel(entry),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          );
-          return row;
-        },
+        children: [
+          for (var index = 0; index <= entries.length; index++)
+            _entryRow(index),
+        ],
       ),
     );
+  }
+
+  Widget _entryRow(int index) {
+    if (index == entries.length) return _filler();
+    final entry = entries[index];
+    final isLast = index == entries.length - 1;
+    if (editingId == entry.id) {
+      return KeyedSubtree(
+        key: editKey,
+        child: _row(
+          time: timeStr(entry.createdAt),
+          dotted: isLast,
+          first: index == 0,
+          child: _editBox(entry),
+        ),
+      );
+    }
+    final canEdit = dateStr(DateTime.parse(entry.createdAt).toLocal()) == today;
+    final addedAnotherDay =
+        dateStr(DateTime.parse(entry.createdAt).toLocal()) != entry.forDate;
+    final row = _row(
+      time: timeStr(entry.createdAt),
+      dotted: isLast,
+      first: index == 0,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GestureDetector(
+            onTap: canEdit && !calendarOpen ? () => _startEdit(entry) : null,
+            child: _entryText(entry.body),
+          ),
+          if (addedAnotherDay)
+            Container(
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: .5),
+                ),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                _addedLabel(entry),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    return row;
   }
 
   String _addedLabel(NoteEntry entry) {
