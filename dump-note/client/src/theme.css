@@ -119,12 +119,21 @@ html, body, #root {
 }
 
 .note-composer {
-  /* 레이아웃(margin)을 건드리면 헤더·타임라인까지 매 프레임 다시
-     배치돼 전체가 덜그럭거린다. 입력 박스만 transform으로 띄운다.
-     키보드 높이는 열릴 때 한 번만 받아 전환으로 따라간다. */
-  transform: translateY(calc(-1 * var(--kb, 0px)));
-  transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: transform;
+  /* 브라우저에서는 visualViewport 스크롤이 고정 화면을 이미 밀어
+     올리므로 margin으로만 맞춘다. transform까지 걸면 두 번 올라간다. */
+  margin-bottom: var(--kb, 0px);
+}
+
+@media (display-mode: standalone) {
+  .note-composer {
+    /* 홈 화면 앱에서는 레이아웃(margin)을 건드리면 헤더·타임라인까지
+       다시 배치돼 전체가 덜그럭거린다. 입력 박스만 transform으로
+       띄우고, 키보드 높이는 열릴 때 한 번만 받아 전환으로 따라간다. */
+    margin-bottom: 0;
+    transform: translateY(calc(-1 * var(--kb, 0px)));
+    transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+    will-change: transform;
+  }
 }
 
 /* 타임라인 점선: 마지막 아이템 아래 빈 공간용. */
