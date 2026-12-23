@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -12,7 +11,6 @@ import { CalendarView } from "./components/CalendarView";
 import { Composer } from "./components/Composer";
 import { Header } from "./components/Header";
 import { Timeline } from "./components/Timeline";
-import { useViewportSync } from "./hooks/useViewportSync";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -37,15 +35,9 @@ export function App() {
   } | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const calendarRef = useRef<HTMLDivElement>(null);
-  const screenRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDialogElement>(null);
-  const followLatest = useRef(true);
-  const listHeight = useRef(0);
   const lastSeenRef = useRef<{ date: string; count: number } | null>(null);
-  const calendarOpenRef = useRef(calendarOpen);
-  calendarOpenRef.current = calendarOpen;
+  const [composerFocused, setComposerFocused] = useState(false);
 
   const dayQuery = useQuery({
     queryKey: ["day", selectedDate],
@@ -142,61 +134,16 @@ export function App() {
     setCalendarOpen(!calendarOpen);
   };
 
-  useViewportSync({
-    screenRef,
-    scrollRef,
-    calendarRef,
-    textareaRef,
-    calendarOpenRef,
-  });
-
-  // 캘린더를 켜거나 날짜를 고르면 캘린더가 보이게 맞춘다.
-  // 키보드가 열려 있으면 캘린더는 화면 밖에 두고,
-  // 키보드를 닫을 때 useViewportSync가 다시 끌어내린다.
-  useLayoutEffect(() => {
-    if (calendarOpen) {
-      followLatest.current = false;
-      if (screenRef.current!.hasAttribute("data-reduced")) {
-        screenRef.current!.style.setProperty(
-          "--shift",
-          `${calendarRef.current?.offsetHeight ?? 0}px`,
-        );
-      } else {
-        screenRef.current!.style.setProperty("--shift", "0px");
-        scrollRef.current!.scrollTop = 0;
-      }
-    } else {
-      screenRef.current!.style.setProperty("--shift", "0px");
-    }
-  }, [calendarOpen, selectedDate]);
-
-  // 최신 기록을 보고 있을 때만 높이 변화에 따라간다.
-  useLayoutEffect(() => {
-    const list = scrollRef.current!;
-    const observer = new ResizeObserver(() => {
-      listHeight.current = list.clientHeight;
-      const active = document.activeElement;
-      if (active instanceof HTMLTextAreaElement && list.contains(active)) {
-        active.scrollIntoView({ block: "nearest" });
-      } else if (followLatest.current) {
-        list.scrollTop = list.scrollHeight;
-      }
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, []);
 
   // 채팅식 타임라인: 오래된 게 위, 최신이 아래.
-  // 날짜를 열면 최신 기록에, 저장하면 새 기록이 보이게 스크롤한다.
+  // 날짜를 열면 최신 기록에, 저장하면 새 기록이 보이게 페이지 스크롤만 한다.
   useEffect(() => {
     if (!dayQuery.data) return;
-    const el = scrollRef.current;
     const last = lastSeenRef.current;
     const sameDay = last?.date === selectedDate;
-    if (el && (sameDay ? entries.length > (last?.count ?? 0) : !calendarOpen)) {
-      followLatest.current = true;
-      el.scrollTo({
-        top: el.scrollHeight,
+    if (sameDay ? entries.length > (last?.count ?? 0) : !calendarOpen) {
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
         behavior: sameDay ? "smooth" : "auto",
       });
     }
@@ -204,10 +151,7 @@ export function App() {
   }, [selectedDate, entries.length, dayQuery.data, calendarOpen]);
 
   return (
-    <div
-      ref={screenRef}
-      className="note-screen bg-[var(--bg)] px-4 text-[var(--text)]"
-    >
+    <div className="mx-auto flex min-h-dvh max-w-xl flex-col bg-[var(--bg)] px-4 text-[var(--text)]">
       <Header
         calendarOpen={calendarOpen}
         selectedDate={selectedDate}
@@ -244,56 +188,18 @@ export function App() {
         }}
       />
 
-      {/* 수정 중에는 새 기록 입력 박스를 숨긴다. */}
-      {editingId === null && (
-        <Composer
-          textareaRef={textareaRef}
-          text={text}
-          setText={(value) => {
-            setText(value);
-            if (error) setError(null);
-          }}
-          placeholder={
-            isToday
-              ? "지금 떠오르는 생각을 적어 주세요."
-              : `${selected.getMonth() + 1}월 ${selected.getDate()}일의 기록을 적어 주세요.`
-          }
-          pending={add.isPending}
-          onSubmit={submit}
-          onSaveOnEnter={saveOnEnter}
-        />
-      )}
-      {error && (
-        <p role="alert" className="order-3 text-left text-sm text-[var(--accent)]">
-          {error}
-        </p>
-      )}
-
-      <div
-        ref={scrollRef}
-        onScroll={({ currentTarget: list }) => {
-          // 높이 변경으로 생긴 자동 스크롤은 읽는 위치 변경으로 보지 않는다.
-          if (list.clientHeight !== listHeight.current) return;
-          followLatest.current =
-            list.scrollHeight - list.clientHeight - list.scrollTop <= 2;
-        }}
-        aria-label="그날의 기록"
-        className="order-2 min-h-0 flex-1 overflow-y-auto overscroll-contain mt-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <div className="note-scroll-inner">
-        {calendarOpen && (
-          <div className="flow-root" ref={calendarRef}>
-            <CalendarView
-              cal={cal}
-              setCal={setCal}
-              today={today}
-              selectedDate={selectedDate}
-              scrollRequest={scrollRequest}
-              onSelect={selectDate}
-            />
-          </div>
+      <main aria-label="그날의 기록" className="flex flex-1 flex-col">
+        {calendarOpen && !composerFocused && (
+          <CalendarView
+            cal={cal}
+            setCal={setCal}
+            today={today}
+            selectedDate={selectedDate}
+            scrollRequest={scrollRequest}
+            onSelect={selectDate}
+          />
         )}
-        <div className="flex min-h-full flex-col pb-4 pt-2 text-left">
+        <div className="flex flex-1 flex-col pb-4 pt-2 text-left">
           <Timeline
             entries={entries}
             pending={dayQuery.isPending}
@@ -320,8 +226,33 @@ export function App() {
             onSaveOnEnter={saveOnEnter}
           />
         </div>
-        </div>
-      </div>
+      </main>
+
+      {error && (
+        <p role="alert" className="text-left text-sm text-[var(--accent)]">
+          {error}
+        </p>
+      )}
+      {/* 수정 중에는 새 기록 입력 박스를 숨긴다. */}
+      {editingId === null && (
+        <Composer
+          textareaRef={textareaRef}
+          text={text}
+          setText={(value) => {
+            setText(value);
+            if (error) setError(null);
+          }}
+          placeholder={
+            isToday
+              ? "지금 떠오르는 생각을 적어 주세요."
+              : `${selected.getMonth() + 1}월 ${selected.getDate()}일의 기록을 적어 주세요.`
+          }
+          pending={add.isPending}
+          onSubmit={submit}
+          onSaveOnEnter={saveOnEnter}
+          onFocusChange={setComposerFocused}
+        />
+      )}
     </div>
   );
 }

@@ -26,7 +26,7 @@ export function Header({
 }) {
   const selected = parseDateStr(selectedDate);
   return (
-    <div className="flex shrink-0 items-center justify-between pt-4">
+    <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between bg-[var(--bg)] pt-[max(1rem,env(safe-area-inset-top))] pb-2">
       {!calendarOpen ? (
         <span className="text-sm text-[var(--dim)]">
           <span className="font-mono tracking-wide">

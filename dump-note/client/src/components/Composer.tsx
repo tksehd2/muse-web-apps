@@ -17,6 +17,7 @@ export function Composer({
   pending,
   onSubmit,
   onSaveOnEnter,
+  onFocusChange,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   text: string;
@@ -28,6 +29,7 @@ export function Composer({
     event: KeyboardEvent<HTMLTextAreaElement>,
     save: () => void,
   ) => void;
+  onFocusChange: (focused: boolean) => void;
 }) {
   // 열면 바로 입력할 수 있게 포커스한다. autoFocus 속성을 쓰면
   // 사파리가 페이지를 스크롤해 헤더가 화면 밖으로 밀려난다.
@@ -44,12 +46,14 @@ export function Composer({
   }, [text, textareaRef]);
 
   return (
-    <div className="note-composer relative order-3 mt-2 shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[0_2px_16px_rgba(0,0,0,0.06)]">
+    <div className="note-composer sticky bottom-[max(8px,env(safe-area-inset-bottom))] relative mt-2 shrink-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[0_2px_16px_rgba(0,0,0,0.06)]">
       <textarea
         ref={textareaRef}
         aria-label="여백 입력"
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => onFocusChange(false)}
         onKeyDown={(event) => onSaveOnEnter(event, onSubmit)}
         enterKeyHint="send"
         rows={2}

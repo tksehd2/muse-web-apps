@@ -72,68 +72,12 @@
   }
 }
 
-html, body, #root {
-  height: 100dvh;
-  overflow: hidden;
-  overscroll-behavior: none;
+/* 평범한 웹페이지다. 고정 화면도, 내부 스크롤 영역도 없다.
+   키보드는 interactive-widget=resizes-content로 레이아웃 뷰포트
+   자체가 줄어들고, sticky 입력 박스가 그 아래에 붙는다.
+   JS로 키보드 위치를 추적하지 않는다. */
+html, body {
   background: var(--bg);
-}
-
-.note-screen {
-  position: fixed;
-  inset: 0;
-  /* 브라우저에서는 툴바를 뺀 보이는 영역(dvh)에 맞춘다.
-     lvh를 쓰면 입력 바가 툴바 뒤로 들어간다. */
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
-  padding-inline: max(1rem, env(safe-area-inset-left, 0px)) max(1rem, env(safe-area-inset-right, 0px));
-}
-
-/* iOS 홈 화면 앱에서는 레이아웃 뷰포트(innerHeight/dvh)가 실제 화면보다
-   상태바 높이만큼 짧게 잡힌다(874 화면에서 812). lvh만 화면 전체 높이라
-   standalone에서는 lvh로 채워야 입력 바 밑 여백이 safe-area만큼만 남는다.
-   html/body/#root도 같이 늘려야 overflow: hidden에 아래쪽이 잘리지 않는다. */
-@media (display-mode: standalone) {
-  html, body, #root, .note-screen {
-    height: 100lvh;
-  }
-}
-
-/* 키보드가 열려도 입력 박스 모양(둥근 박스)은 그대로 두고,
-   키보드 높이만큼 margin으로 밀어 올려 슬라이딩만 한다.
-   컨테이너 크기는 변하지 않아 헤더·타임라인이 달그락거리지 않는다. */
-.note-screen[data-reduced] {
-  padding-bottom: 8px;
-}
-
-/* 캘린더가 켜진 채 키보드가 열리면 스크롤 위치를 건드리지 않고
-   내용만 transform으로 밀어 캘린더를 화면 밖에 둔다. */
-.note-scroll-inner {
-  transform: translateY(calc(-1 * var(--shift, 0px)));
-  transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
-  will-change: transform;
-}
-
-.note-composer {
-  /* 브라우저에서는 visualViewport 스크롤이 고정 화면을 이미 밀어
-     올리므로 margin으로만 맞춘다. transform까지 걸면 두 번 올라간다. */
-  margin-bottom: var(--kb, 0px);
-}
-
-@media (display-mode: standalone) {
-  .note-composer {
-    /* 홈 화면 앱에서는 레이아웃(margin)을 건드리면 헤더·타임라인까지
-       다시 배치돼 전체가 덜그럭거린다. 입력 박스만 transform으로
-       띄우고, 키보드 높이는 열릴 때 한 번만 받아 전환으로 따라간다. */
-    margin-bottom: 0;
-    transform: translateY(calc(-1 * var(--kb, 0px)));
-    transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
-    will-change: transform;
-  }
 }
 
 /* 타임라인 점선: 마지막 아이템 아래 빈 공간용. */
