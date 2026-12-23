@@ -128,6 +128,15 @@ class _HomePageState extends State<HomePage>
     }
     if (inset == 0) _pinToBottomOnKeyboard = false;
     _prevKeyboardInset = inset;
+    // 편집 중 키보드가 올라오면 편집 행이 키보드 위에 보이게 맞춘다.
+    if (editingId != null && inset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = editKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx, alignment: 0.9);
+        }
+      });
+    }
     if (_pinToBottomOnKeyboard && inset > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (scroll.hasClients) {
