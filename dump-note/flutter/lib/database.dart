@@ -12,7 +12,14 @@ class NoteEntries extends Table {
 
 @DriftDatabase(tables: [NoteEntries])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase() : super(driftDatabase(name: 'yeobaek'));
+  AppDatabase()
+      : super(driftDatabase(
+          name: 'yeobaek',
+          web: DriftWebOptions(
+            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+            driftWorker: Uri.parse('drift_worker.js'),
+          ),
+        ));
 
   @override
   int get schemaVersion => 1;

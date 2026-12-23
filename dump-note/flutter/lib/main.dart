@@ -1,14 +1,23 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'database.dart';
 
-void main() => runApp(const YeobaekApp());
+void main() {
+  ErrorWidget.builder = (details) => MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('오류: ${details.exception}'),
+          ),
+        ),
+      );
+  runApp(const YeobaekApp());
+}
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -150,10 +159,10 @@ class _HomePageState extends State<HomePage> {
           },
       ],
     });
-    final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/yeobaek-$today.json');
-    await file.writeAsString(json);
-    await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+    await SharePlus.instance.share(ShareParams(files: [
+      XFile.fromData(Uint8List.fromList(utf8.encode(json)),
+          name: 'yeobaek-$today.json', mimeType: 'application/json'),
+    ]));
   }
 
   Future<void> _restore() async {
