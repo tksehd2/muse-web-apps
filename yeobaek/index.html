@@ -32,11 +32,14 @@ body{
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:2rem}
 textarea{font:inherit;color:inherit}
 textarea:focus{outline:none}
-.wrap{max-width:36rem;margin:0 auto;padding:0 1rem;display:flex;flex-direction:column;min-height:100dvh}
+.wrap{position:fixed;left:0;right:0;top:0;max-width:36rem;margin:0 auto;padding:0 1rem;
+  display:flex;flex-direction:column;height:var(--app-h,100dvh);
+  transform:translateY(var(--app-top,0px))}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 
 /* 헤더 */
 header{
-  position:sticky;top:0;z-index:20;background:var(--bg);
+  flex-shrink:0;background:var(--bg);
   display:flex;align-items:center;justify-content:space-between;
   padding-top:max(1rem,env(safe-area-inset-top));padding-bottom:.5rem;
 }
@@ -86,7 +89,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .badge.empty{background:none}
 
 /* 타임라인 */
-main{flex:1;display:flex;flex-direction:column}
+main{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;scrollbar-width:none}
+main::-webkit-scrollbar{display:none}
 .timeline{flex:1;display:flex;flex-direction:column;padding:.5rem 0 1rem}
 ol{list-style:none;margin:0;padding:0}
 .row{position:relative;display:grid;grid-template-columns:3rem 1rem 1fr}
@@ -101,7 +105,7 @@ ol{list-style:none;margin:0;padding:0}
   font-family:ui-monospace,monospace;font-size:.75rem;color:var(--dim);
 }
 .row .dot{
-  position:relative;z-index:1;margin:11px auto 0;
+  margin:11px auto 0;
   width:7px;height:7px;border-radius:50%;background:var(--accent);
 }
 .row .body{min-width:0;padding:0 0 .75rem .5rem}
@@ -140,8 +144,8 @@ p.entry-text{margin:0;cursor:default}
 
 /* 입력 박스 */
 .composer{
-  position:sticky;bottom:max(8px,env(safe-area-inset-bottom));
-  margin-top:.5rem;border:1px solid var(--border);background:var(--surface);
+  flex-shrink:0;position:relative;
+  margin:.5rem 0 max(8px,env(safe-area-inset-bottom));border:1px solid var(--border);background:var(--surface);
   border-radius:1rem;padding:.75rem;box-shadow:0 2px 16px rgba(0,0,0,.06);
 }
 .composer textarea{
@@ -464,8 +468,9 @@ $("calScroller").addEventListener("scroll",()=>{
 });
 $("calRetry").onclick = async ()=>{ await loadCounts(); renderCalendar(); };
 
+let keyboardOpen = false;
 function updateCalendarVisibility(){
-  $("calendar").hidden = !(calendarOpen && !composerFocused);
+  $("calendar").hidden = !(calendarOpen && !(composerFocused && keyboardOpen));
 }
 $("calToggle").onclick = async ()=>{
   calendarOpen = !calendarOpen;
@@ -476,7 +481,7 @@ $("calToggle").onclick = async ()=>{
     updateCalendarVisibility();
     await loadCounts();
     renderCalendar();
-    window.scrollTo({top:0});
+    mainEl.scrollTop = 0;
   }else{
     updateCalendarVisibility();
   }
@@ -512,6 +517,7 @@ input.addEventListener("input",()=>{
 input.addEventListener("focus",()=>{
   composerFocused = true;
   updateCalendarVisibility();
+  scrollTimelineBottom(false);
 });
 input.addEventListener("blur",()=>{
   composerFocused = false;
@@ -602,6 +608,12 @@ $("restoreInput").addEventListener("change",async (event)=>{
 });
 
 /* ---------- 시작 ---------- */
+const mainEl = document.querySelector("main");
+function scrollTimelineBottom(smooth){
+  requestAnimationFrame(()=>{
+    mainEl.scrollTo({top:mainEl.scrollHeight,behavior:smooth?"smooth":"auto"});
+  });
+}
 function render(){
   renderHeader();
   renderTimeline();
@@ -617,9 +629,25 @@ async function loadDay(scrollBottom){
     return;
   }
   render();
-  if(scrollBottom||!calendarOpen)
-    window.scrollTo({top:document.documentElement.scrollHeight,
-      behavior:scrollBottom?"smooth":"auto"});
+  if(scrollBottom||!calendarOpen) scrollTimelineBottom(scrollBottom);
+}
+/* 키보드가 열리면 레이아웃 뷰포트는 그대로고 보이는 영역만 줄어든다.
+   셸 높이를 보이는 영역에 맞춰 입력 박스가 키보드 위에 붙게 한다.
+   폴링이 아니라 resize 이벤트에서만 갱신한다. */
+if(window.visualViewport){
+  const syncHeight = () => {
+    document.documentElement.style.setProperty("--app-h",visualViewport.height+"px");
+    document.documentElement.style.setProperty("--app-top",visualViewport.offsetTop+"px");
+  };
+  visualViewport.addEventListener("resize",()=>{
+    syncHeight();
+    keyboardOpen = visualViewport.height < window.innerHeight - 120;
+    updateCalendarVisibility();
+    if(composerFocused && keyboardOpen) scrollTimelineBottom(false);
+    if(calendarOpen && !keyboardOpen){ renderCalendar(); mainEl.scrollTop = 0; }
+  });
+  visualViewport.addEventListener("scroll",syncHeight);
+  syncHeight();
 }
 /* 열 때 프로그램으로 포커스하면 iOS가 키보드를 안 띄우고,
    이미 포커스된 칸을 눌러도 키보드가 안 올라온다. 포커스는 탭에 맡긴다. */
