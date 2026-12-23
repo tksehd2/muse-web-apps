@@ -205,11 +205,20 @@ export function App() {
         const rect = screen.getBoundingClientRect();
         const composer = screen.querySelector(".note-composer");
         const composerBottom = composer?.getBoundingClientRect().bottom ?? 0;
+        const probe = (unit: string) => {
+          const el = document.createElement("div");
+          el.style.cssText = `position:fixed;height:100${unit};visibility:hidden`;
+          document.body.append(el);
+          const h = el.offsetHeight;
+          el.remove();
+          return h;
+        };
         debug.textContent =
           `in${window.innerHeight} vv${Math.round(height)}/${Math.round(viewport?.offsetTop ?? 0)} ` +
           `doc${document.documentElement.clientHeight} scr${Math.round(rect.height)}/${Math.round(rect.bottom)} ` +
           `cmp${Math.round(composerBottom)} pb${getComputedStyle(screen).paddingBottom} ` +
-          `sh${window.screen.height}`;
+          `sh${window.screen.height} lvh${probe("lvh")} dvh${probe("dvh")} ` +
+          `sa${matchMedia("(display-mode: standalone)").matches ? 1 : 0}`;
       }
       if (opening && document.activeElement === textareaRef.current) {
         const list = scrollRef.current!;

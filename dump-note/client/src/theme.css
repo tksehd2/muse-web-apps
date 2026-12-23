@@ -82,6 +82,9 @@ html, body, #root {
 .note-screen {
   position: fixed;
   inset: 0;
+  /* iOS standalone PWA에서는 레이아웃 뷰포트(innerHeight)가 실제 화면보다
+     상태바 높이만큼 짧게 잡힌다. lvh는 그 경우에도 화면 전체 높이다. */
+  height: 100lvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
