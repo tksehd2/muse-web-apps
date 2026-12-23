@@ -200,26 +200,6 @@ export function App() {
       }
       const opening = reduced && !screen.hasAttribute("data-reduced");
       screen.toggleAttribute("data-reduced", reduced);
-      const debug = document.getElementById("vp-debug");
-      if (debug) {
-        const rect = screen.getBoundingClientRect();
-        const composer = screen.querySelector(".note-composer");
-        const composerBottom = composer?.getBoundingClientRect().bottom ?? 0;
-        const probe = (unit: string) => {
-          const el = document.createElement("div");
-          el.style.cssText = `position:fixed;height:100${unit};visibility:hidden`;
-          document.body.append(el);
-          const h = el.offsetHeight;
-          el.remove();
-          return h;
-        };
-        debug.textContent =
-          `in${window.innerHeight} vv${Math.round(height)}/${Math.round(viewport?.offsetTop ?? 0)} ` +
-          `doc${document.documentElement.clientHeight} scr${Math.round(rect.height)}/${Math.round(rect.bottom)} ` +
-          `cmp${Math.round(composerBottom)} pb${getComputedStyle(screen).paddingBottom} ` +
-          `sh${window.screen.height} lvh${probe("lvh")} dvh${probe("dvh")} ` +
-          `sa${matchMedia("(display-mode: standalone)").matches ? 1 : 0}`;
-      }
       if (opening && document.activeElement === textareaRef.current) {
         const list = scrollRef.current!;
         list.scrollTop = Math.max(
@@ -282,7 +262,6 @@ export function App() {
       ref={screenRef}
       className="note-screen bg-[var(--bg)] px-4 text-[var(--text)]"
     >
-      <div id="vp-debug" className="shrink-0 font-mono text-[10px] text-[var(--accent)]" />
       <div className="flex shrink-0 items-center justify-between pt-4">
         {!calendarOpen ? (
           <span className="text-sm text-[var(--dim)]">
