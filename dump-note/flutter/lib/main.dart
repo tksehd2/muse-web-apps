@@ -8,14 +8,6 @@ import 'package:share_plus/share_plus.dart';
 import 'database.dart';
 
 void main() {
-  ErrorWidget.builder = (details) => MaterialApp(
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text('오류: ${details.exception}'),
-          ),
-        ),
-      );
   runApp(const YeobaekApp());
 }
 
@@ -60,15 +52,12 @@ class YeobaekApp extends StatelessWidget {
       title: '여백',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
+        fontFamily: 'MaruBuri',
         colorScheme: scheme,
-        scaffoldBackgroundColor:
-            dark ? const Color(0xFF000000) : const Color(0xFFFAFAFA),
+        scaffoldBackgroundColor: dark
+            ? const Color(0xFF000000)
+            : const Color(0xFFFAFAFA),
         useMaterial3: true,
-        chipTheme: const ChipThemeData(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(Radius.circular(999)),
-          ),
-        ),
       ),
       home: const HomePage(),
     );
@@ -82,35 +71,90 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final db = AppDatabase();
   final input = TextEditingController();
   final inputFocus = FocusNode();
   final scroll = ScrollController();
   static const monthBase = 1200;
-  late final PageController monthPages =
-      PageController(initialPage: monthBase);
+  late final PageController monthPages = PageController(initialPage: monthBase);
 
   late String selectedDate = dateStr(DateTime.now());
   bool calendarOpen = false;
   int? editingId;
+  TextEditingController? editController;
+  final editKey = GlobalKey();
+  final timelineKey = GlobalKey();
+  bool editWasVisible = false;
   List<NoteEntry> entries = [];
   Map<String, int> counts = {};
-  late DateTime calMonth =
-      DateTime(DateTime.now().year, DateTime.now().month);
+  String? countsLoadedFor;
+  late DateTime calMonth = DateTime(DateTime.now().year, DateTime.now().month);
 
   String get today => dateStr(DateTime.now());
+
+  late final AnimationController dotPulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  )..repeat(reverse: true);
+
+  // 키보드가 올라오기 직전 맨 아래에 있었으면, 뷰포트가 줄어드는
+  // 동안 최신 기록이 입력 박스 위에 붙어 있도록 따라간다.
+  // 위로 스크롤해 읽는 중이면 건드리지 않는다.
+  double _prevKeyboardInset = 0;
+  bool _pinToBottomOnKeyboard = false;
+
+  @override
+  void didChangeMetrics() {
+    final view = View.of(context);
+    final inset = view.viewInsets.bottom / view.devicePixelRatio;
+    if (_prevKeyboardInset == 0 && inset > 0 && scroll.hasClients) {
+      _pinToBottomOnKeyboard =
+          scroll.position.pixels >= scroll.position.maxScrollExtent - 80;
+    }
+    if (inset == 0) _pinToBottomOnKeyboard = false;
+    _prevKeyboardInset = inset;
+    if (_pinToBottomOnKeyboard && inset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (scroll.hasClients) {
+          scroll.jumpTo(scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadDay(scrollBottom: true);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    dotPulse.dispose();
+    input.dispose();
+    inputFocus.dispose();
+    editController?.dispose();
+    scroll.dispose();
+    monthPages.dispose();
     db.close();
     super.dispose();
+  }
+
+  void _startEdit(NoteEntry entry) {
+    editController?.dispose();
+    editController = TextEditingController(text: entry.body);
+    editWasVisible = false;
+    setState(() => editingId = entry.id);
+  }
+
+  void _endEdit() {
+    editController?.dispose();
+    editController = null;
+    setState(() => editingId = null);
   }
 
   Future<void> _loadDay({bool scrollBottom = false}) async {
@@ -122,15 +166,20 @@ class _HomePageState extends State<HomePage> {
 
   void _scrollBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) {
-        scroll.jumpTo(scroll.position.maxScrollExtent);
+      if (!scroll.hasClients) return;
+      if (scroll.position.pixels >= scroll.position.maxScrollExtent - 1) {
+        return;
       }
+      scroll.jumpTo(scroll.position.maxScrollExtent);
     });
   }
 
   Future<void> _loadCounts() async {
-    final from = DateTime(calMonth.year, calMonth.month - 12, 1);
-    final to = DateTime(calMonth.year, calMonth.month + 13, 0);
+    final key = '${calMonth.year}-${calMonth.month}';
+    if (countsLoadedFor == key) return;
+    countsLoadedFor = key;
+    final from = DateTime(calMonth.year, calMonth.month, 1);
+    final to = DateTime(calMonth.year, calMonth.month + 1, 0);
     final map = await db.countsBetween(dateStr(from), dateStr(to));
     if (mounted) setState(() => counts = map);
   }
@@ -138,11 +187,35 @@ class _HomePageState extends State<HomePage> {
   Future<void> _submit() async {
     final text = input.text.trim();
     if (text.isEmpty) return;
-    await db.addEntry(text, selectedDate);
+    final createdAt = DateTime.now().toUtc().toIso8601String();
+    final int id;
+    try {
+      id = await db.addEntry(text, selectedDate, createdAt);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('저장 오류: $e')));
+      }
+      return;
+    }
+    // 전체를 다시 읽지 않고 새 항목만 끝에 붙인다. 포커스도 건드리지 않는다.
+    // 다시 읽고 포커스를 재요청하면 Safari 주소창이 매번 점프한다.
     input.clear();
-    await _loadDay(scrollBottom: true);
-    if (calendarOpen) _loadCounts();
-    inputFocus.requestFocus();
+    setState(() {
+      entries = [
+        ...entries,
+        NoteEntry(
+          id: id,
+          body: text,
+          forDate: selectedDate,
+          createdAt: createdAt,
+        ),
+      ];
+      counts = {...counts, selectedDate: (counts[selectedDate] ?? 0) + 1};
+      countsLoadedFor = null;
+    });
+    _scrollBottom();
   }
 
   Future<void> _backup() async {
@@ -159,10 +232,17 @@ class _HomePageState extends State<HomePage> {
           },
       ],
     });
-    await SharePlus.instance.share(ShareParams(files: [
-      XFile.fromData(Uint8List.fromList(utf8.encode(json)),
-          name: 'yeobaek-$today.json', mimeType: 'application/json'),
-    ]));
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            Uint8List.fromList(utf8.encode(json)),
+            name: 'yeobaek-$today.json',
+            mimeType: 'application/json',
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _restore() async {
@@ -178,11 +258,13 @@ class _HomePageState extends State<HomePage> {
       final rows = <NoteEntriesCompanion>[];
       for (final raw in data['entries'] as List) {
         final e = raw as Map<String, dynamic>;
-        rows.add(NoteEntriesCompanion.insert(
-          body: e['text'] as String,
-          forDate: e['forDate'] as String,
-          createdAt: e['createdAt'] as String,
-        ));
+        rows.add(
+          NoteEntriesCompanion.insert(
+            body: e['text'] as String,
+            forDate: e['forDate'] as String,
+            createdAt: e['createdAt'] as String,
+          ),
+        );
       }
       final count = await db.importEntries(rows);
       await _loadDay(scrollBottom: true);
@@ -195,39 +277,56 @@ class _HomePageState extends State<HomePage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _showSettings() {
     showModalBottomSheet<void>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                '기록은 이 기기에만 저장됩니다. 앱을 삭제하기 전에 백업해 주세요. '
-                'JSON 파일은 암호화되지 않습니다.',
-              ),
-            ),
-            ListTile(
-              title: const Text('JSON 백업'),
-              onTap: () {
-                Navigator.pop(context);
-                _backup();
-              },
-            ),
-            ListTile(
-              title: const Text('JSON 복원'),
-              onTap: () {
-                Navigator.pop(context);
-                _restore();
-              },
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.transparent,
+      elevation: 0,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x1F000000),
+              offset: Offset(0, -4),
+              blurRadius: 16,
             ),
           ],
+        ),
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  '기록은 이 기기에만 저장됩니다. 앱을 삭제하기 전에 백업해 주세요. '
+                  'JSON 파일은 암호화되지 않습니다.',
+                ),
+              ),
+              ListTile(
+                title: const Text('JSON 백업'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _backup();
+                },
+              ),
+              ListTile(
+                title: const Text('JSON 복원'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _restore();
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -235,12 +334,12 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final dim = Theme.of(context).colorScheme.onSurfaceVariant;
     final selected = parseDate(selectedDate);
     final monthCount = counts.entries
-        .where((e) => e.key.startsWith(
-            '${calMonth.year}-${pad(calMonth.month)}-'))
+        .where(
+          (e) => e.key.startsWith('${calMonth.year}-${pad(calMonth.month)}-'),
+        )
         .fold(0, (sum, e) => sum + e.value);
 
     return Scaffold(
@@ -257,33 +356,49 @@ class _HomePageState extends State<HomePage> {
                         ? GestureDetector(
                             onTap: () {
                               final now = DateTime.now();
-                              final target = monthBase +
+                              final target =
+                                  (monthPages.page?.round() ?? monthBase) +
                                   (now.year - calMonth.year) * 12 +
                                   now.month -
                                   calMonth.month;
-                              monthPages.animateToPage(target,
-                                  duration:
-                                      const Duration(milliseconds: 300),
-                                  curve: Curves.easeOut);
+                              monthPages.animateToPage(
+                                target,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOut,
+                              );
                             },
                             child: Text(
                               '${calMonth.year}.${pad(calMonth.month)} · $monthCount건',
-                              style: TextStyle(color: dim, fontSize: 14),
+                              style: TextStyle(
+                                color: dim,
+                                fontSize: 14,
+                                letterSpacing: 0.28,
+                              ),
                             ),
                           )
                         : Text(
                             '${selectedDate.replaceAll('-', '.')} '
                             '${weekdays[selected.weekday % 7]}요일 · ${entries.length}건',
-                            style: TextStyle(color: dim, fontSize: 14),
+                            style: TextStyle(
+                              color: dim,
+                              fontSize: 14,
+                              letterSpacing: 0.28,
+                            ),
                           ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.more_horiz),
                     onPressed: _showSettings,
                   ),
-                  GestureDetector(
-                    onTap: () {
+                  IconButton(
+                    icon: Icon(
+                      calendarOpen
+                          ? Icons.calendar_month
+                          : Icons.calendar_month_outlined,
+                    ),
+                    onPressed: () {
                       final open = !calendarOpen;
+                      if (open && editingId != null) _endEdit();
                       setState(() => calendarOpen = open);
                       if (open) {
                         final d = parseDate(selectedDate);
@@ -296,43 +411,42 @@ class _HomePageState extends State<HomePage> {
                         });
                       }
                     },
-                    child: Container(
-                      width: 96,
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: calendarOpen
-                            ? Theme.of(context).colorScheme.onSurface
-                            : Colors.transparent,
-                        border: Border.all(
-                            color: Theme.of(context).colorScheme.outline),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '캘린더',
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: calendarOpen
-                              ? Theme.of(context).colorScheme.surface
-                              : null,
-                        ),
-                      ),
-                    ),
                   ),
                 ],
               ),
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeOut,
-              alignment: Alignment.topCenter,
-              child: calendarOpen && !keyboardOpen
-                  ? _calendar()
-                  : const SizedBox(width: double.infinity),
+            if (calendarOpen) _calendar(),
+            Expanded(
+              child: NotificationListener<ScrollUpdateNotification>(
+                onNotification: (n) {
+                  if (editingId != null && n.dragDetails != null) {
+                    final editBox =
+                        editKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+                    final timelineBox =
+                        timelineKey.currentContext?.findRenderObject()
+                            as RenderBox?;
+                    if (editBox != null &&
+                        timelineBox != null &&
+                        editBox.hasSize) {
+                      final editRect =
+                          editBox.localToGlobal(Offset.zero) & editBox.size;
+                      final timelineRect =
+                          timelineBox.localToGlobal(Offset.zero) &
+                          timelineBox.size;
+                      if (editRect.overlaps(timelineRect)) {
+                        editWasVisible = true;
+                      } else if (editWasVisible) {
+                        _endEdit();
+                      }
+                    }
+                  }
+                  return false;
+                },
+                child: KeyedSubtree(key: timelineKey, child: _timeline()),
+              ),
             ),
-            Expanded(child: _timeline()),
-            if (editingId == null) _composer(),
+            if (editingId == null && !calendarOpen) _composer(),
           ],
         ),
       ),
@@ -360,22 +474,27 @@ class _HomePageState extends State<HomePage> {
               ),
           ],
         ),
-        SizedBox(
-          height: 6 * 48,
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          height:
+              ((DateTime(calMonth.year, calMonth.month, 1).weekday % 7 +
+                      DateTime(calMonth.year, calMonth.month + 1, 0).day +
+                      6) ~/
+                  7) *
+              48.0,
           child: PageView.builder(
             controller: monthPages,
             onPageChanged: (page) {
               final base = parseDate(selectedDate);
               setState(() {
-                calMonth = DateTime(
-                    base.year, base.month + page - monthBase);
+                calMonth = DateTime(base.year, base.month + page - monthBase);
               });
               _loadCounts();
             },
             itemBuilder: (context, page) {
               final base = parseDate(selectedDate);
-              final month =
-                  DateTime(base.year, base.month + page - monthBase);
+              final month = DateTime(base.year, base.month + page - monthBase);
               return _monthGrid(month);
             },
           ),
@@ -395,8 +514,7 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       children: [
         for (var i = 0; i < 42; i++)
-          if (i - firstWeekday + 1 < 1 ||
-              i - firstWeekday + 1 > daysInMonth)
+          if (i - firstWeekday + 1 < 1 || i - firstWeekday + 1 > daysInMonth)
             const SizedBox()
           else
             _dayCell(month, i - firstWeekday + 1, dim),
@@ -414,12 +532,15 @@ class _HomePageState extends State<HomePage> {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () async {
+        if (date == selectedDate) return;
+        editController?.dispose();
+        editController = null;
         setState(() {
           selectedDate = date;
           editingId = null;
-          input.clear();
         });
-        await _loadDay(scrollBottom: true);
+        await _loadDay();
+        if (scroll.hasClients) scroll.jumpTo(0);
       },
       child: Container(
         margin: const EdgeInsets.all(2),
@@ -437,30 +558,30 @@ class _HomePageState extends State<HomePage> {
               '$day',
               style: TextStyle(
                 fontSize: 16,
-                fontWeight:
-                    isToday && !isSelected ? FontWeight.bold : FontWeight.w500,
+                fontWeight: isToday && !isSelected
+                    ? FontWeight.bold
+                    : FontWeight.w500,
                 color: isSelected
                     ? scheme.surface
                     : isToday
-                        ? scheme.onSurface
-                        : isFuture
-                            ? dim
-                            : null,
+                    ? scheme.onSurface
+                    : isFuture
+                    ? dim
+                    : null,
               ),
             ),
             const SizedBox(height: 2),
             if (count > 0)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
-                  color: scheme.onSurface,
+                  color: isSelected ? scheme.surface : scheme.onSurface,
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
                   '$count',
                   style: TextStyle(
-                    color: scheme.surface,
+                    color: isSelected ? scheme.onSurface : scheme.surface,
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
@@ -483,6 +604,7 @@ class _HomePageState extends State<HomePage> {
           _row(
             time: timeStr(DateTime.now().toUtc().toIso8601String()),
             dotted: true,
+            first: true,
             child: _entryText(
               '오늘의 기록을 남겨주세요',
               color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -494,6 +616,7 @@ class _HomePageState extends State<HomePage> {
     }
     return ListView.builder(
       controller: scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       itemCount: entries.length + 1,
       itemBuilder: (context, index) {
@@ -501,54 +624,69 @@ class _HomePageState extends State<HomePage> {
         final entry = entries[index];
         final isLast = index == entries.length - 1;
         if (editingId == entry.id) {
-          return _row(
-            time: timeStr(entry.createdAt),
-            dotted: isLast,
-            child: _editBox(entry),
+          return KeyedSubtree(
+            key: editKey,
+            child: _row(
+              time: timeStr(entry.createdAt),
+              dotted: isLast,
+              first: index == 0,
+              child: _editBox(entry),
+            ),
           );
         }
         final canEdit =
             dateStr(DateTime.parse(entry.createdAt).toLocal()) == today;
         final addedAnotherDay =
-            dateStr(DateTime.parse(entry.createdAt).toLocal()) !=
-                entry.forDate;
-        return _row(
+            dateStr(DateTime.parse(entry.createdAt).toLocal()) != entry.forDate;
+        final row = _row(
           time: timeStr(entry.createdAt),
           dotted: isLast,
+          first: index == 0,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               GestureDetector(
-                onTap: canEdit
-                    ? () => setState(() => editingId = entry.id)
+                onTap: canEdit && !calendarOpen
+                    ? () => _startEdit(entry)
                     : null,
                 child: _entryText(entry.body),
               ),
               if (addedAnotherDay)
                 Container(
                   margin: const EdgeInsets.only(top: 4),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                    border: Border.all(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .5)),
+                    border: Border.all(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: .5),
+                    ),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     _addedLabel(entry),
-                    style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
                 ),
             ],
           ),
         );
+        return row;
       },
     );
   }
 
   String _addedLabel(NoteEntry entry) {
     final added = DateTime.parse(entry.createdAt).toLocal();
-    final yearPart =
-        added.year != parseDate(entry.forDate).year ? '${added.year}년 ' : '';
+    final yearPart = added.year != parseDate(entry.forDate).year
+        ? '${added.year}년 '
+        : '';
     return '$yearPart${added.month}월 ${added.day}일 ${timeStr(entry.createdAt)}에 추가';
   }
 
@@ -572,6 +710,7 @@ class _HomePageState extends State<HomePage> {
   Widget _row({
     required String time,
     required bool dotted,
+    required bool first,
     required Widget child,
   }) {
     final dim = Theme.of(context).colorScheme.onSurfaceVariant;
@@ -599,26 +738,51 @@ class _HomePageState extends State<HomePage> {
             child: Stack(
               alignment: Alignment.topCenter,
               children: [
+                if (!first)
+                  Positioned(
+                    top: 0,
+                    height: 14,
+                    child: Container(
+                      width: 1,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: .25),
+                    ),
+                  ),
                 Positioned(
-                  top: 0,
+                  top: 14,
                   bottom: 0,
                   child: dotted
                       ? CustomPaint(
                           size: const Size(1, double.infinity),
-                          painter: _DottedPainter(Theme.of(context).colorScheme.onSurface),
+                          painter: _DottedPainter(
+                            Theme.of(context).colorScheme.onSurface,
+                          ),
                         )
                       : Container(
                           width: 1,
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .25),
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onSurface.withValues(alpha: .25),
                         ),
                 ),
-                Container(
-                  margin: const EdgeInsets.only(top: 11),
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.onSurface,
-                    shape: BoxShape.circle,
+                FadeTransition(
+                  opacity: dotted
+                      ? Tween<double>(begin: 0.2, end: 1).animate(
+                          CurvedAnimation(
+                            parent: dotPulse,
+                            curve: Curves.easeInOut,
+                          ),
+                        )
+                      : const AlwaysStoppedAnimation(1),
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 11),
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.onSurface,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
               ],
@@ -646,7 +810,9 @@ class _HomePageState extends State<HomePage> {
             child: Center(
               child: CustomPaint(
                 size: const Size(1, 44),
-                painter: _DottedPainter(Theme.of(context).colorScheme.onSurface),
+                painter: _DottedPainter(
+                  Theme.of(context).colorScheme.onSurface,
+                ),
               ),
             ),
           ),
@@ -656,13 +822,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _editBox(NoteEntry entry) {
-    final controller = TextEditingController(text: entry.body);
+    final controller = editController!;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border:
-            Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -671,7 +836,7 @@ class _HomePageState extends State<HomePage> {
             controller: controller,
             autofocus: true,
             minLines: 3,
-            maxLines: null,
+            maxLines: 6,
             textInputAction: TextInputAction.send,
             decoration: const InputDecoration(border: InputBorder.none),
             onSubmitted: (_) => _saveEdit(entry.id, controller.text),
@@ -679,13 +844,13 @@ class _HomePageState extends State<HomePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              OutlinedButton(
-                onPressed: () => setState(() => editingId = null),
-                child: const Text('취소'),
-              ),
+              OutlinedButton(onPressed: _endEdit, child: const Text('취소')),
               const SizedBox(width: 8),
               FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.onSurface, foregroundColor: Theme.of(context).colorScheme.surface),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.onSurface,
+                  foregroundColor: Theme.of(context).colorScheme.surface,
+                ),
                 onPressed: () => _saveEdit(entry.id, controller.text),
                 child: const Text('저장'),
               ),
@@ -699,8 +864,21 @@ class _HomePageState extends State<HomePage> {
   Future<void> _saveEdit(int id, String text) async {
     if (text.trim().isEmpty) return;
     await db.updateEntryText(id, text.trim());
-    setState(() => editingId = null);
-    await _loadDay();
+    _endEdit();
+    setState(() {
+      entries = [
+        for (final e in entries)
+          if (e.id == id)
+            NoteEntry(
+              id: e.id,
+              body: text.trim(),
+              forDate: e.forDate,
+              createdAt: e.createdAt,
+            )
+          else
+            e,
+      ];
+    });
   }
 
   Widget _composer() {
@@ -715,11 +893,16 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: Theme.of(context).colorScheme.surface,
-          border:
-              Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
           borderRadius: BorderRadius.circular(16),
           boxShadow: const [
-            BoxShadow(color: Color(0x0F000000), blurRadius: 16),
+            BoxShadow(
+              color: Color(0x0F000000),
+              offset: Offset(0, 2),
+              blurRadius: 12,
+            ),
           ],
         ),
         child: Stack(
@@ -728,15 +911,18 @@ class _HomePageState extends State<HomePage> {
               controller: input,
               focusNode: inputFocus,
               minLines: 2,
-              maxLines: 6,
+              maxLines: 2,
               textInputAction: TextInputAction.send,
               decoration: InputDecoration(
                 hintText: hint,
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.only(right: 44),
               ),
-              onSubmitted: (_) => _submit(),
-              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) async {
+                await _submit();
+                inputFocus.requestFocus();
+              },
+              onTap: () {},
             ),
             Positioned(
               right: 0,
@@ -745,12 +931,15 @@ class _HomePageState extends State<HomePage> {
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (_) => _submit(),
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Icon(
-                    Icons.subdirectory_arrow_left,
-                    color: input.text.trim().isEmpty
-                        ? Theme.of(context).colorScheme.onSurfaceVariant
-                        : Theme.of(context).colorScheme.onSurface,
+                  padding: const EdgeInsets.only(left: 12, top: 12),
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: input,
+                    builder: (context, value, _) => Icon(
+                      Icons.subdirectory_arrow_left,
+                      color: value.text.trim().isEmpty
+                          ? Theme.of(context).colorScheme.onSurfaceVariant
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
                   ),
                 ),
               ),
@@ -776,5 +965,6 @@ class _DottedPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _DottedPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(covariant _DottedPainter oldDelegate) =>
+      oldDelegate.color != color;
 }

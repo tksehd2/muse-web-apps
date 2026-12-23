@@ -16,10 +16,12 @@ class AppDatabase extends _$AppDatabase {
       : super(driftDatabase(
           name: 'yeobaek',
           web: DriftWebOptions(
-            sqlite3Wasm: Uri.parse('sqlite3.wasm'),
-            driftWorker: Uri.parse('drift_worker.js'),
+            sqlite3Wasm: Uri.parse('sqlite3-v2.wasm'),
+            driftWorker: Uri.parse('drift_worker-v2.js'),
           ),
         ));
+
+  AppDatabase.forTesting(super.executor);
 
   @override
   int get schemaVersion => 1;
@@ -42,11 +44,11 @@ class AppDatabase extends _$AppDatabase {
     };
   }
 
-  Future<void> addEntry(String text, String forDate) =>
+  Future<int> addEntry(String text, String forDate, String createdAt) =>
       into(noteEntries).insert(NoteEntriesCompanion.insert(
         body: text,
         forDate: forDate,
-        createdAt: DateTime.now().toUtc().toIso8601String(),
+        createdAt: createdAt,
       ));
 
   Future<void> updateEntryText(int id, String text) =>
