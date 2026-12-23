@@ -30,10 +30,11 @@ export function useViewportSync({
       // 고정 화면 전체가 밀려나므로 항상 원점으로 되돌린다.
       if (window.scrollY !== 0) window.scrollTo(0, 0);
       const height = viewport?.height ?? window.innerHeight;
-      const keyboard = Math.max(
-        0,
-        window.innerHeight - height - (viewport?.offsetTop ?? 0),
-      );
+      // offsetTop을 빼면 안 된다. 홈 화면 앱에서는 키보드가 열릴 때
+      // visualViewport가 그만큼 아래로 밀려 offsetTop이 키보드 높이가
+      // 되는데, 빼버리면 키보드 높이가 0으로 계산돼 입력 박스가
+      // 키보드 뒤에 숨는다.
+      const keyboard = Math.max(0, window.innerHeight - height);
       const reduced = keyboard > 40;
       const opening = reduced && !screen.hasAttribute("data-reduced");
       const closing = !reduced && screen.hasAttribute("data-reduced");
@@ -42,16 +43,13 @@ export function useViewportSync({
       showDebug(screen, height, viewport, reduced);
       if (opening && document.activeElement === textareaRef.current) {
         const list = scrollRef.current!;
-        list.scrollTo({
-          top: Math.max(
-            list.scrollTop,
-            calendarRef.current?.offsetHeight ?? 0,
-          ),
-          behavior: "smooth",
-        });
+        list.scrollTop = Math.max(
+          list.scrollTop,
+          calendarRef.current?.offsetHeight ?? 0,
+        );
       }
       if (closing && calendarOpenRef.current) {
-        scrollRef.current!.scrollTo({ top: 0, behavior: "smooth" });
+        scrollRef.current!.scrollTop = 0;
       }
     };
     sync();

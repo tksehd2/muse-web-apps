@@ -111,8 +111,9 @@ html, body, #root {
 }
 
 .note-composer {
+  /* 전환 애니메이션을 따로 걸면 키보드 애니메이션과 박자가 어긋난다.
+     visualViewport가 키보드와 함께 움직이는 값을 그대로 따라간다. */
   margin-bottom: var(--kb, 0px);
-  transition: margin-bottom 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* 타임라인 점선: 마지막 아이템 아래 빈 공간용. */
