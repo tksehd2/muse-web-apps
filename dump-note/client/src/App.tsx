@@ -238,22 +238,25 @@ export function App() {
         }}
       />
 
-      <Composer
-        textareaRef={textareaRef}
-        text={text}
-        setText={(value) => {
-          setText(value);
-          if (error) setError(null);
-        }}
-        placeholder={
-          isToday
-            ? "지금 떠오르는 생각을 적어 주세요."
-            : `${selected.getMonth() + 1}월 ${selected.getDate()}일의 기록을 적어 주세요.`
-        }
-        pending={add.isPending}
-        onSubmit={submit}
-        onSaveOnEnter={saveOnEnter}
-      />
+      {/* 수정 중에는 새 기록 입력 박스를 숨긴다. */}
+      {editingId === null && (
+        <Composer
+          textareaRef={textareaRef}
+          text={text}
+          setText={(value) => {
+            setText(value);
+            if (error) setError(null);
+          }}
+          placeholder={
+            isToday
+              ? "지금 떠오르는 생각을 적어 주세요."
+              : `${selected.getMonth() + 1}월 ${selected.getDate()}일의 기록을 적어 주세요.`
+          }
+          pending={add.isPending}
+          onSubmit={submit}
+          onSaveOnEnter={saveOnEnter}
+        />
+      )}
       {error && (
         <p role="alert" className="order-3 text-left text-sm text-[var(--accent)]">
           {error}
