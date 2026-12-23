@@ -283,6 +283,7 @@ class _HomePageState extends State<HomePage> {
                   ),
                   ChoiceChip(
                     label: const Text('캘린더'),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 10),
                     selected: calendarOpen,
                     showCheckmark: false,
                     selectedColor:
