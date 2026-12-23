@@ -1,5 +1,5 @@
 const namePrefix = "yeobaek-shell-";
-const current = namePrefix + "3d4a74fc6e1b3864";
+const current = namePrefix + "6593f07b7b2d974e";
 const files = ["index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","app.js","app.css"];
 self.addEventListener("install", (event) => {
   self.skipWaiting();

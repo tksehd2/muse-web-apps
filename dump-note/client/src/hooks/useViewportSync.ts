@@ -24,11 +24,9 @@ export function useViewportSync({
   useLayoutEffect(() => {
     const screen = screenRef.current!;
     const viewport = window.visualViewport;
+    let lastKeyboard = 0;
     const sync = () => {
       if (viewport && viewport.scale !== 1) return;
-      // 사파리가 입력 박스를 보여주려고 페이지를 스크롤하면
-      // 고정 화면 전체가 밀려나므로 항상 원점으로 되돌린다.
-      if (window.scrollY !== 0) window.scrollTo(0, 0);
       const height = viewport?.height ?? window.innerHeight;
       // offsetTop을 빼면 안 된다. 홈 화면 앱에서는 키보드가 열릴 때
       // visualViewport가 그만큼 아래로 밀려 offsetTop이 키보드 높이가
@@ -38,28 +36,30 @@ export function useViewportSync({
       const reduced = keyboard > 40;
       const opening = reduced && !screen.hasAttribute("data-reduced");
       const closing = !reduced && screen.hasAttribute("data-reduced");
-      screen.style.setProperty("--kb", `${reduced ? keyboard : 0}px`);
+      // 키보드 애니메이션 중간의 값들로 계속 다시 맞추지 않는다.
+      // 열리고 닫힐 때 한 번씩만 높이를 받아 전환이 따라가게 한다.
+      if (opening || closing || Math.abs(keyboard - lastKeyboard) > 80) {
+        lastKeyboard = reduced ? keyboard : 0;
+        screen.style.setProperty("--kb", `${lastKeyboard}px`);
+      }
       screen.toggleAttribute("data-reduced", reduced);
       showDebug(screen, height, viewport, reduced);
       if (opening && document.activeElement === textareaRef.current) {
         const list = scrollRef.current!;
-        list.scrollTop = Math.max(
-          list.scrollTop,
-          calendarRef.current?.offsetHeight ?? 0,
+        const shift = Math.max(
+          0,
+          (calendarRef.current?.offsetHeight ?? 0) - list.scrollTop,
         );
+        screen.style.setProperty("--shift", `${shift}px`);
       }
-      if (closing && calendarOpenRef.current) {
-        scrollRef.current!.scrollTop = 0;
+      if (closing) {
+        screen.style.setProperty("--shift", "0px");
       }
     };
     sync();
     viewport?.addEventListener("resize", sync);
-    viewport?.addEventListener("scroll", sync);
-    window.addEventListener("resize", sync);
     return () => {
       viewport?.removeEventListener("resize", sync);
-      viewport?.removeEventListener("scroll", sync);
-      window.removeEventListener("resize", sync);
     };
   }, [screenRef, scrollRef, calendarRef, textareaRef, calendarOpenRef]);
 }

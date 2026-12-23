@@ -110,10 +110,21 @@ html, body, #root {
   padding-bottom: 8px;
 }
 
+/* 캘린더가 켜진 채 키보드가 열리면 스크롤 위치를 건드리지 않고
+   내용만 transform으로 밀어 캘린더를 화면 밖에 둔다. */
+.note-scroll-inner {
+  transform: translateY(calc(-1 * var(--shift, 0px)));
+  transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
+}
+
 .note-composer {
-  /* 전환 애니메이션을 따로 걸면 키보드 애니메이션과 박자가 어긋난다.
-     visualViewport가 키보드와 함께 움직이는 값을 그대로 따라간다. */
-  margin-bottom: var(--kb, 0px);
+  /* 레이아웃(margin)을 건드리면 헤더·타임라인까지 매 프레임 다시
+     배치돼 전체가 덜그럭거린다. 입력 박스만 transform으로 띄운다.
+     키보드 높이는 열릴 때 한 번만 받아 전환으로 따라간다. */
+  transform: translateY(calc(-1 * var(--kb, 0px)));
+  transition: transform 0.25s cubic-bezier(0.32, 0.72, 0, 1);
+  will-change: transform;
 }
 
 /* 타임라인 점선: 마지막 아이템 아래 빈 공간용. */

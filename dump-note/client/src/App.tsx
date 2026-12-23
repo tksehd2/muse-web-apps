@@ -156,11 +156,17 @@ export function App() {
   useLayoutEffect(() => {
     if (calendarOpen) {
       followLatest.current = false;
-      scrollRef.current!.scrollTop = screenRef.current!.hasAttribute(
-        "data-reduced",
-      )
-        ? (calendarRef.current?.offsetHeight ?? 0)
-        : 0;
+      if (screenRef.current!.hasAttribute("data-reduced")) {
+        screenRef.current!.style.setProperty(
+          "--shift",
+          `${calendarRef.current?.offsetHeight ?? 0}px`,
+        );
+      } else {
+        screenRef.current!.style.setProperty("--shift", "0px");
+        scrollRef.current!.scrollTop = 0;
+      }
+    } else {
+      screenRef.current!.style.setProperty("--shift", "0px");
     }
   }, [calendarOpen, selectedDate]);
 
@@ -274,6 +280,7 @@ export function App() {
         aria-label="그날의 기록"
         className="order-2 min-h-0 flex-1 overflow-y-auto overscroll-contain mt-4 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
+        <div className="note-scroll-inner">
         {calendarOpen && (
           <div className="flow-root" ref={calendarRef}>
             <CalendarView
@@ -312,6 +319,7 @@ export function App() {
             onSaveEdit={saveEdit}
             onSaveOnEnter={saveOnEnter}
           />
+        </div>
         </div>
       </div>
     </div>
