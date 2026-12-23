@@ -2,6 +2,7 @@ const namePrefix = "yeobaek-shell-";
 const current = namePrefix + "VERSION";
 const files = ASSETS;
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches
       .open(current)
