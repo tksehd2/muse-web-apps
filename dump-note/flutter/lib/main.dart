@@ -640,6 +640,7 @@ class _HomePageState extends State<HomePage>
       controller: scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      cacheExtent: 1200,
       itemCount: entries.length + 1,
       itemBuilder: (context, index) {
         if (index == entries.length) return _filler();
@@ -735,89 +736,68 @@ class _HomePageState extends State<HomePage>
     required bool first,
     required Widget child,
   }) {
-    final dim = Theme.of(context).colorScheme.onSurfaceVariant;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: 48,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 7, right: 8),
-              child: Text(
-                time,
-                textAlign: TextAlign.right,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: dim,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
+    final scheme = Theme.of(context).colorScheme;
+    final lineColor = scheme.onSurface.withValues(alpha: .25);
+    // IntrinsicHeight는 스크롤 중 행마다 비싼 레이아웃을 강제해서
+    // Stack + Positioned로 같은 모양을 만든다.
+    return Stack(
+      children: [
+        if (!first)
+          Positioned(
+            left: 55.5,
+            top: 0,
+            height: 14,
+            child: Container(width: 1, color: lineColor),
+          ),
+        Positioned(
+          left: 55.5,
+          top: 14,
+          bottom: 0,
+          child: dotted
+              ? CustomPaint(
+                  size: const Size(1, double.infinity),
+                  painter: _DottedPainter(scheme.onSurface),
+                )
+              : Container(width: 1, color: lineColor),
+        ),
+        Positioned(
+          left: 0,
+          top: 7,
+          width: 40,
+          child: Text(
+            time,
+            textAlign: TextAlign.right,
+            style: TextStyle(
+              fontSize: 12,
+              color: scheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        Positioned(
+          left: 52.5,
+          top: 11,
+          child: FadeTransition(
+            opacity: dotted && !calendarOpen
+                ? Tween<double>(begin: 0.2, end: 1).animate(
+                    CurvedAnimation(parent: dotPulse, curve: Curves.easeInOut),
+                  )
+                : const AlwaysStoppedAnimation(1),
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: scheme.onSurface,
+                shape: BoxShape.circle,
               ),
             ),
           ),
-          SizedBox(
-            width: 16,
-            child: Stack(
-              alignment: Alignment.topCenter,
-              children: [
-                if (!first)
-                  Positioned(
-                    top: 0,
-                    height: 14,
-                    child: Container(
-                      width: 1,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: .25),
-                    ),
-                  ),
-                Positioned(
-                  top: 14,
-                  bottom: 0,
-                  child: dotted
-                      ? CustomPaint(
-                          size: const Size(1, double.infinity),
-                          painter: _DottedPainter(
-                            Theme.of(context).colorScheme.onSurface,
-                          ),
-                        )
-                      : Container(
-                          width: 1,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: .25),
-                        ),
-                ),
-                FadeTransition(
-                  opacity: dotted && !calendarOpen
-                      ? Tween<double>(begin: 0.2, end: 1).animate(
-                          CurvedAnimation(
-                            parent: dotPulse,
-                            curve: Curves.easeInOut,
-                          ),
-                        )
-                      : const AlwaysStoppedAnimation(1),
-                  child: Container(
-                    margin: const EdgeInsets.only(top: 11),
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(left: 8, bottom: 12),
-              child: child,
-            ),
-          ),
-        ],
-      ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 72, bottom: 12),
+          child: child,
+        ),
+      ],
     );
   }
 
