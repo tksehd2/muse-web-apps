@@ -930,6 +930,16 @@ class _HomePageState extends State<HomePage>
               minLines: 2,
               maxLines: 2,
               textInputAction: TextInputAction.send,
+              // iOS 웹: 이미 포커스만 잡히고 키보드가 안 올라온 상태에서
+              // 탭하면 포커스 이벤트가 없어 키보드가 영영 안 뜬다.
+              // 같은 탭 이벤트 안에서 blur→refocus 해야 Safari가
+              // 사용자 제스처로 인정해 키보드를 올린다.
+              onTap: () {
+                if (inputFocus.hasFocus) {
+                  inputFocus.unfocus();
+                  inputFocus.requestFocus();
+                }
+              },
               decoration: InputDecoration(
                 hintText: hint,
                 border: InputBorder.none,
