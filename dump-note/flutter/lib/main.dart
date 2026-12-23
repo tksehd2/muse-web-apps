@@ -172,6 +172,9 @@ class _HomePageState extends State<HomePage>
   }
 
   void _startEdit(NoteEntry entry) {
+    // iOS 27 웹: 키보드가 이미 떠 있으면 포커스 이동만으로 유지된다.
+    // 편집 박스가 뜨기 전에 입력 박스로 먼저 키보드를 올린다.
+    inputFocus.requestFocus();
     editController?.dispose();
     editController = TextEditingController(text: entry.body);
     editWasVisible = false;
