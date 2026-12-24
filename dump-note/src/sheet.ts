@@ -28,7 +28,7 @@ export class SettingsSheet {
     const notice = document.createElement('p');
     notice.className = 'sheet-notice';
     notice.textContent =
-      '기록은 이 기기에만 저장됩니다. 앱을 삭제하기 전에 백업해 주세요. JSON 파일은 암호화되지 않습니다.';
+      '기억은 이 기기에만 저장됩니다.\n앱을 삭제하기 전에 기억을 보관해 주세요.';
 
     const backupBtn = document.createElement('button');
     backupBtn.type = 'button';
