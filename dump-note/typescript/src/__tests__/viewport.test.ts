@@ -10,7 +10,7 @@ class FakeVisualViewport extends EventTarget {
   }
 }
 
-describe('setupViewport (CSS column-reverse + event-only visualViewport)', () => {
+describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', () => {
   const origVV = Object.getOwnPropertyDescriptor(window, 'visualViewport');
 
   afterEach(() => {
@@ -22,7 +22,7 @@ describe('setupViewport (CSS column-reverse + event-only visualViewport)', () =>
     delete document.documentElement.dataset['keyboard'];
   });
 
-  it('updates viewport height and keyboard flag without touching scrollTop on resize', () => {
+  it('keeps timeline pinned to bottom when shrinking viewport, and keeps position when scrolled up', async () => {
     const vv = new FakeVisualViewport(844);
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
@@ -31,31 +31,69 @@ describe('setupViewport (CSS column-reverse + event-only visualViewport)', () =>
     document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
-    Object.defineProperty(timelineScrollEl, 'scrollHeight', { value: 1200, configurable: true });
-    Object.defineProperty(timelineScrollEl, 'clientHeight', { value: 700, configurable: true });
 
-    const ensureEditVisible = vi.fn();
+    let timelineHeight = 700;
+    Object.defineProperty(timelineScrollEl, 'scrollHeight', { value: 1200, configurable: true });
+    Object.defineProperty(timelineScrollEl, 'clientHeight', {
+      get: () => timelineHeight,
+      configurable: true,
+    });
+    timelineScrollEl.scrollTop = 500; // 最下部 (1200 - 700)
+
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
       isEditing: () => false,
-      ensureEditVisible,
+      ensureEditVisible: vi.fn(),
     });
 
-    // column-reverse の原点(0)が最下部、-maxScroll が最上部
-    ctrl.scrollTimelineToBottom();
-    expect(timelineScrollEl.scrollTop).toBe(0);
+    // キーボードが開き高さが縮小 → --kb-h を更新し最下部閲覧中なので新しい maxScroll へ追従
+    vv.height = 510;
+    timelineHeight = 366;
+    vv.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('334px');
+    expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
+    expect(document.documentElement.dataset['keyboard']).toBe('open');
+    expect(appShellEl.style.transform).toBe('');
 
-    ctrl.scrollTimelineToTop();
-    expect(timelineScrollEl.scrollTop).toBe(-500);
+    // キーボードを閉じ、上にスクロールして古い記録を閲覧中に再度開く → 位置が動かない
+    vv.height = 844;
+    timelineHeight = 700;
+    vv.dispatchEvent(new Event('resize'));
+    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('0px');
+    timelineScrollEl.scrollTop = 120;
+    timelineScrollEl.dispatchEvent(new Event('scroll'));
+    await new Promise((r) => setTimeout(r, 130));
 
-    // キーボード表示で高さが縮んでも JS で scrollTop を無理に書き換えない（CSS に委譲）
+    vv.height = 510;
+    timelineHeight = 366;
+    vv.dispatchEvent(new Event('resize'));
+    expect(timelineScrollEl.scrollTop).toBe(120);
+
+    ctrl.destroy();
+  });
+
+  it('never shifts appShell downward via transform even when visualViewport.offsetTop spikes', () => {
+    const vv = new FakeVisualViewport(844);
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+
+    document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
+    const appShellEl = document.getElementById('shell')!;
+    const timelineScrollEl = document.getElementById('scroll')!;
+
+    const ctrl = setupViewport({
+      appShellEl,
+      timelineScrollEl,
+      isEditing: () => false,
+      ensureEditVisible: vi.fn(),
+    });
+
+    vv.offsetTop = 330;
     vv.height = 510;
     vv.dispatchEvent(new Event('resize'));
-    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
-    expect(document.documentElement.dataset['keyboard']).toBe('open');
-    expect(timelineScrollEl.scrollTop).toBe(-500);
-    expect(ensureEditVisible).not.toHaveBeenCalled();
+
+    expect(appShellEl.style.transform).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('334px');
 
     ctrl.destroy();
   });
@@ -82,41 +120,5 @@ describe('setupViewport (CSS column-reverse + event-only visualViewport)', () =>
     expect(ensureEditVisible).toHaveBeenCalledTimes(1);
 
     ctrl.destroy();
-  });
-
-  it('resets window scroll before reading offsetTop to avoid bottom-up jump', () => {
-    const vv = new FakeVisualViewport(844);
-    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-
-    let simScrollY = 0;
-    Object.defineProperty(window, 'scrollY', { get: () => simScrollY, configurable: true });
-    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {
-      simScrollY = 0;
-      vv.offsetTop = 0;
-    });
-
-    document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
-    const appShellEl = document.getElementById('shell')!;
-    const timelineScrollEl = document.getElementById('scroll')!;
-
-    const ctrl = setupViewport({
-      appShellEl,
-      timelineScrollEl,
-      isEditing: () => false,
-      ensureEditVisible: vi.fn(),
-    });
-
-    // iOS がフォーカス時にページを 300px 押し上げた直後を模擬
-    simScrollY = 300;
-    vv.offsetTop = 300;
-    vv.height = 510;
-    vv.dispatchEvent(new Event('resize'));
-
-    expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
-    // リセット後の offsetTop (0) を使うため transform で下に飛ばない
-    expect(appShellEl.style.transform).toBe('');
-
-    ctrl.destroy();
-    scrollToSpy.mockRestore();
   });
 });

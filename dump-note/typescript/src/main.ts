@@ -192,7 +192,6 @@ async function bootstrap(): Promise<void> {
   const elastic = attachElasticScroll({
     scrollEl: timelineScrollEl,
     contentEl: timelineListEl,
-    reversed: true,
     onBounceStateChange: (bouncing) => {
       if (!calendarOpen) {
         timeline.setCalendarPaused(bouncing);

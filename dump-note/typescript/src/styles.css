@@ -23,8 +23,7 @@
   --ripple-inv: rgba(255, 255, 255, 0.32);
   --composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
   --sheet-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12);
-  --vp-h: 100dvh;
-  --vp-top: 0px;
+  --kb-h: 0px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -107,13 +106,11 @@ textarea {
   display: none !important;
 }
 
-/* アプリ全体シェル（iOS visualViewport に追従・静止時は transform なしで文字鮮明度を保つ） */
+/* アプリ全体シェル（top:0・高さ100%固定でキーボード高のみ padding-bottom に反映し跳ねを防ぐ） */
 .app-shell {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--vp-h);
+  inset: 0;
+  padding-bottom: var(--kb-h);
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -339,12 +336,10 @@ button.header-title:active {
   height: 16px;
 }
 
-/* タイムライン（column-reverse でブラウザネイティブに最下部を基準点に固定する） */
+/* タイムライン（ネイティブスクロール＋短文日でも iOS 弾性を効かせる 1px 余裕） */
 .timeline-scroll {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column-reverse;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -358,11 +353,10 @@ button.header-title:active {
 }
 
 .timeline-list {
-  flex-shrink: 0;
   list-style: none;
-  /* 記録が少ない日は余白を下側に逃がし上から積み上げる */
-  margin: 0 0 auto;
+  margin: 0;
   padding: 8px 16px;
+  min-height: calc(100% + 1px);
 }
 
 .tl-row {

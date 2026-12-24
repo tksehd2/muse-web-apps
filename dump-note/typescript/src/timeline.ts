@@ -27,6 +27,7 @@ export class TimelineController {
   private editWasVisible = false;
   private userScrolling = false;
   private scrollIdleTimer = 0;
+  private pulsePaused = false;
   private savingEdit = false;
 
   constructor(options: TimelineControllerOptions) {
@@ -73,6 +74,8 @@ export class TimelineController {
   }
 
   private pauseDotPulse(paused: boolean): void {
+    if (this.pulsePaused === paused) return;
+    this.pulsePaused = paused;
     this.listEl.classList.toggle('is-pulse-paused', paused);
   }
 
@@ -253,7 +256,7 @@ export class TimelineController {
 
     // プログラム的な位置補正で編集中キャンセルが誤発動しないようフラグを下ろす
     this.userScrolling = false;
-    const targetTop = this.scrollEl.scrollTop + delta;
+    const targetTop = Math.max(0, this.scrollEl.scrollTop + delta);
     if (smooth && typeof this.scrollEl.scrollTo === 'function') {
       this.scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
     } else {
