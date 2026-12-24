@@ -182,6 +182,65 @@ describe('CalendarController smooth jump and unfold animation', () => {
     expect(scrollerEl.classList.contains('is-animating')).toBe(false);
     vi.useRealTimers();
   });
+
+  it('continuously syncs calendar bottom height 1:1 with horizontal drag across 5-week (2026.12) and 6-week (2027.01) months without resizing scroller', async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<section id="cal" hidden></section>`;
+    const containerEl = document.getElementById('cal')!;
+    const onMonthChange = vi.fn();
+
+    const cal = new CalendarController({
+      containerEl,
+      getSelectedDate: () => '2026-12-24',
+      getToday: () => '2026-12-24',
+      loadCountsRange: async () => new Map(),
+      onSelectDate: vi.fn(),
+      onMonthChange,
+    });
+
+    const frameEl = containerEl.querySelector<HTMLElement>('.cal-frame')!;
+    const innerEl = containerEl.querySelector<HTMLElement>('.cal-inner')!;
+    const scrollerEl = containerEl.querySelector<HTMLElement>('.cal-scroller')!;
+    Object.defineProperty(scrollerEl, 'clientWidth', { value: 400, configurable: true });
+
+    await cal.showForMonth({ year: 2026, month: 12 });
+    // 2026.12 (5週): crop = 48px、scroller 自体のインライン高さは一切変更しない
+    expect(scrollerEl.style.height).toBe('');
+    expect(frameEl.style.transform).toBe('translate3d(0px, -48px, 0px)');
+    expect(innerEl.style.transform).toBe('translate3d(0px, 48px, 0px)');
+
+    // 25% ドラッグ (2026.12 -> 2027.01): crop = 36px (+12px 伸長)
+    scrollerEl.dispatchEvent(new Event('touchstart'));
+    scrollerEl.scrollLeft = 12 * 400 + 100;
+    scrollerEl.dispatchEvent(new Event('scroll'));
+    expect(frameEl.style.transform).toBe('translate3d(0px, -36px, 0px)');
+    expect(innerEl.style.transform).toBe('translate3d(0px, 36px, 0px)');
+
+    // 50% ドラッグ: crop = 24px (+24px 伸長)
+    scrollerEl.scrollLeft = 12 * 400 + 200;
+    scrollerEl.dispatchEvent(new Event('scroll'));
+    expect(frameEl.style.transform).toBe('translate3d(0px, -24px, 0px)');
+    expect(innerEl.style.transform).toBe('translate3d(0px, 24px, 0px)');
+
+    // 100% 到達 (2027.01, 6週): crop = 0px
+    scrollerEl.scrollLeft = 13 * 400;
+    scrollerEl.dispatchEvent(new Event('scroll'));
+    scrollerEl.dispatchEvent(new Event('touchend'));
+    scrollerEl.dispatchEvent(new Event('scrollend'));
+    await Promise.resolve();
+    expect(frameEl.style.transform).toBe('translate3d(0px, 0px, 0px)');
+    expect(innerEl.style.transform).toBe('translate3d(0px, 0px, 0px)');
+    expect(scrollerEl.style.height).toBe('');
+    expect(onMonthChange).toHaveBeenLastCalledWith({ year: 2027, month: 1 }, 0);
+
+    // 逆方向 50% ドラッグ (2027.01 -> 2026.12): crop = 24px (-24px 縮小)
+    scrollerEl.dispatchEvent(new Event('touchstart'));
+    scrollerEl.scrollLeft = 12 * 400 + 200;
+    scrollerEl.dispatchEvent(new Event('scroll'));
+    expect(frameEl.style.transform).toBe('translate3d(0px, -24px, 0px)');
+    expect(innerEl.style.transform).toBe('translate3d(0px, 24px, 0px)');
+    vi.useRealTimers();
+  });
 });
 
 describe('setupButtonFeedback', () => {

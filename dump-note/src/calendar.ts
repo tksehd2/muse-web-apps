@@ -21,21 +21,28 @@ export interface CalendarControllerOptions {
 
 const WINDOW_RADIUS = 12;
 const WEEK_ROW_HEIGHT_PX = 48;
+const MAX_WEEKS = 6;
 
 export class CalendarController {
   private readonly containerEl: HTMLElement;
+  private readonly frameEl: HTMLElement;
+  private readonly innerEl: HTMLElement;
   private readonly scrollerEl: HTMLElement;
   private readonly options: CalendarControllerOptions;
 
   private currentMonth: MonthRef;
+  private headerMonth: MonthRef;
   private windowCenter: MonthRef;
+  private currentCropPx = -1;
   private counts: Map<string, number> = new Map();
   private loadedRangeKey: string | null = null;
   private downScrollLeft = 0;
   private scrollRaf = 0;
+  private scrollSettleTimer = 0;
   private animIdleTimer = 0;
   private animSafetyTimer = 0;
   private closeTimer = 0;
+  private isTouchingScroller = false;
   private isAnimatingScroll = false;
   private open = false;
 
@@ -45,10 +52,14 @@ export class CalendarController {
 
     const now = new Date();
     this.currentMonth = { year: now.getFullYear(), month: now.getMonth() + 1 };
+    this.headerMonth = { ...this.currentMonth };
     this.windowCenter = { ...this.currentMonth };
 
-    const innerEl = document.createElement('div');
-    innerEl.className = 'cal-inner';
+    this.frameEl = document.createElement('div');
+    this.frameEl.className = 'cal-frame';
+
+    this.innerEl = document.createElement('div');
+    this.innerEl.className = 'cal-inner';
 
     const weekdaysEl = document.createElement('div');
     weekdaysEl.className = 'cal-weekdays';
@@ -62,8 +73,9 @@ export class CalendarController {
     this.scrollerEl.className = 'cal-scroller';
     this.scrollerEl.setAttribute('aria-label', '캘린더');
 
-    innerEl.append(weekdaysEl, this.scrollerEl);
-    this.containerEl.replaceChildren(innerEl);
+    this.innerEl.append(weekdaysEl, this.scrollerEl);
+    this.frameEl.append(this.innerEl);
+    this.containerEl.replaceChildren(this.frameEl);
 
     this.scrollerEl.addEventListener(
       'pointerdown',
@@ -88,13 +100,48 @@ export class CalendarController {
     );
 
     this.scrollerEl.addEventListener(
+      'touchstart',
+      () => {
+        this.isTouchingScroller = true;
+        window.clearTimeout(this.scrollSettleTimer);
+        this.scrollSettleTimer = 0;
+      },
+      { passive: true },
+    );
+
+    const onScrollerTouchEnd = (): void => {
+      if (!this.isTouchingScroller) return;
+      this.isTouchingScroller = false;
+      if (this.open && !this.isAnimatingScroll) {
+        this.scheduleScrollSettle();
+      }
+    };
+    this.scrollerEl.addEventListener('touchend', onScrollerTouchEnd, { passive: true });
+    this.scrollerEl.addEventListener('touchcancel', onScrollerTouchEnd, { passive: true });
+
+    // スクロール進行率に 1:1 同期して transform のみで下端高さを伸縮し、UIScrollView の横スナップを一切乱さない
+    this.scrollerEl.addEventListener(
       'scroll',
       () => {
-        if (!this.open || this.isAnimatingScroll) return;
+        if (!this.open) return;
+        this.syncCropFromScroll();
+        if (this.isAnimatingScroll) return;
         window.cancelAnimationFrame(this.scrollRaf);
         this.scrollRaf = window.requestAnimationFrame(() => {
-          void this.handleScrollEndFrame();
+          this.updateHeaderMonthFromScroll();
         });
+        this.scheduleScrollSettle();
+      },
+      { passive: true },
+    );
+
+    this.scrollerEl.addEventListener(
+      'scrollend',
+      () => {
+        if (!this.open || this.isAnimatingScroll || this.isTouchingScroller) return;
+        window.clearTimeout(this.scrollSettleTimer);
+        this.scrollSettleTimer = 0;
+        void this.handleScrollSettled();
       },
       { passive: true },
     );
@@ -205,9 +252,13 @@ export class CalendarController {
 
   async showForMonth(month: MonthRef): Promise<void> {
     window.clearTimeout(this.closeTimer);
+    window.clearTimeout(this.scrollSettleTimer);
+    this.scrollSettleTimer = 0;
+    this.isTouchingScroller = false;
     const wasHidden = this.containerEl.hidden || !this.containerEl.classList.contains('is-open');
     this.open = true;
     this.currentMonth = { ...month };
+    this.headerMonth = { ...month };
     this.windowCenter = { ...month };
     this.containerEl.hidden = false;
     this.syncHeight();
@@ -222,12 +273,16 @@ export class CalendarController {
 
     await this.ensureCountsLoaded();
     if (!this.open) return;
-    this.renderWindow(this.currentMonth);
-    this.options.onMonthChange(this.currentMonth, this.getMonthCount());
+    // スワイプ中に DOM 全体を作り直さないよう件数バッジのみ既存セルへ差し込む
+    this.refreshCountBadges();
+    this.options.onMonthChange(this.headerMonth, this.getMonthCount(this.headerMonth));
   }
 
   hide(): void {
     this.open = false;
+    this.isTouchingScroller = false;
+    window.clearTimeout(this.scrollSettleTimer);
+    this.scrollSettleTimer = 0;
     this.cancelScrollAnimation();
     this.containerEl.classList.remove('is-open');
 
@@ -332,15 +387,18 @@ export class CalendarController {
   }
 
   async jumpToMonth(month: MonthRef, smooth: boolean): Promise<void> {
+    window.clearTimeout(this.scrollSettleTimer);
+    this.scrollSettleTimer = 0;
     const prevMonth = this.currentMonth;
     const monthDiff = diffMonths(month, prevMonth);
     this.currentMonth = { ...month };
-    this.syncHeight();
+    this.headerMonth = { ...month };
     this.updateSelectionClasses();
     this.options.onMonthChange(this.currentMonth, this.getMonthCount());
 
     const width = this.scrollerEl.clientWidth;
     if (width <= 0 || monthDiff === 0) {
+      this.syncHeight();
       return;
     }
 
@@ -356,6 +414,7 @@ export class CalendarController {
       }
 
       if (!this.open) return;
+      this.syncHeight();
       if (Math.abs(offsetFromCenter) >= WINDOW_RADIUS - 2) {
         this.windowCenter = { ...month };
         this.loadedRangeKey = null;
@@ -382,15 +441,67 @@ export class CalendarController {
     } else {
       this.scrollerEl.scrollLeft = WINDOW_RADIUS * width;
     }
+    if (!this.open) return;
+    this.syncHeight();
     this.options.onMonthChange(this.currentMonth, this.getMonthCount());
   }
 
+  private applyCropPx(cropPx: number): void {
+    const clamped = Math.max(0, Math.min(2 * WEEK_ROW_HEIGHT_PX, Math.round(cropPx * 2) / 2));
+    if (Math.abs(clamped - this.currentCropPx) < 0.01) return;
+    this.currentCropPx = clamped;
+    this.containerEl.style.setProperty('--cal-crop', `${clamped}px`);
+    this.frameEl.style.transform = `translate3d(0px, ${-clamped}px, 0px)`;
+    this.innerEl.style.transform = `translate3d(0px, ${clamped}px, 0px)`;
+  }
+
+  private syncCropFromScroll(): void {
+    const width = this.scrollerEl.clientWidth;
+    if (width <= 0) return;
+    const maxIdx = WINDOW_RADIUS * 2;
+    const rawPos = Math.max(0, Math.min(maxIdx, this.scrollerEl.scrollLeft / width));
+    const leftIdx = Math.floor(rawPos);
+    const rightIdx = Math.min(maxIdx, leftIdx + 1);
+    const frac = rawPos - leftIdx;
+
+    const leftWeeks = weeksInMonth(addMonths(this.windowCenter, leftIdx - WINDOW_RADIUS));
+    const rightWeeks = weeksInMonth(addMonths(this.windowCenter, rightIdx - WINDOW_RADIUS));
+    const interpWeeks = leftWeeks + (rightWeeks - leftWeeks) * frac;
+    this.applyCropPx((MAX_WEEKS - interpWeeks) * WEEK_ROW_HEIGHT_PX);
+  }
+
   private syncHeight(): void {
-    const scrollerHeight = weeksInMonth(this.currentMonth) * WEEK_ROW_HEIGHT_PX;
-    this.scrollerEl.style.height = `${scrollerHeight}px`;
+    const cropPx = (MAX_WEEKS - weeksInMonth(this.currentMonth)) * WEEK_ROW_HEIGHT_PX;
+    this.applyCropPx(cropPx);
+    if (this.scrollerEl.scrollTop !== 0) {
+      this.scrollerEl.scrollTop = 0;
+    }
     if (this.open) {
-      const totalHeight = Math.round(this.containerEl.getBoundingClientRect().height) || scrollerHeight + 28;
-      this.options.onHeightChange?.(totalHeight);
+      const fullHeight = this.frameEl.offsetHeight || MAX_WEEKS * WEEK_ROW_HEIGHT_PX + 28;
+      const visibleHeight = Math.max(0, Math.round(fullHeight - this.currentCropPx));
+      this.options.onHeightChange?.(visibleHeight);
+    }
+  }
+
+  private scheduleScrollSettle(): void {
+    window.clearTimeout(this.scrollSettleTimer);
+    if (this.isTouchingScroller) return;
+    this.scrollSettleTimer = window.setTimeout(() => {
+      this.scrollSettleTimer = 0;
+      void this.handleScrollSettled();
+    }, 140);
+  }
+
+  private updateHeaderMonthFromScroll(): void {
+    if (!this.open || this.isAnimatingScroll) return;
+    const width = this.scrollerEl.clientWidth;
+    if (width <= 0) return;
+    const idx = Math.round(this.scrollerEl.scrollLeft / width);
+    const clampedIdx = Math.max(0, Math.min(WINDOW_RADIUS * 2, idx));
+    const month = addMonths(this.windowCenter, clampedIdx - WINDOW_RADIUS);
+    if (diffMonths(month, this.headerMonth) !== 0) {
+      this.headerMonth = month;
+      this.options.onMonthChange(month, this.getMonthCount(month));
     }
   }
 
@@ -407,18 +518,67 @@ export class CalendarController {
     this.loadedRangeKey = rangeKey;
   }
 
-  private async handleScrollEndFrame(): Promise<void> {
+  private refreshCountBadges(): void {
+    const cells = this.scrollerEl.querySelectorAll<HTMLButtonElement>('button.cal-day[data-date]');
+    for (const cell of cells) {
+      const dateStr = cell.dataset['date'];
+      if (!dateStr) continue;
+      const count = this.counts.get(dateStr) ?? 0;
+      const parts = dateStr.split('-');
+      const monthNum = Number(parts[1]);
+      const dayNum = Number(parts[2]);
+      cell.setAttribute(
+        'aria-label',
+        `${monthNum}월 ${dayNum}일${count > 0 ? `, ${count}건` : ''}`,
+      );
+
+      const numEl = cell.querySelector('.cal-day-num');
+      if (!numEl) continue;
+      const existingDivider = cell.querySelector('.cal-day-divider');
+      const existingCount = cell.querySelector('.cal-day-count');
+      const existingSpacer = cell.querySelector('.cal-day-spacer');
+
+      if (count > 0) {
+        existingSpacer?.remove();
+        if (existingDivider && existingCount) {
+          existingCount.textContent = String(Math.min(count, 999));
+        } else {
+          existingDivider?.remove();
+          existingCount?.remove();
+          const divider = document.createElement('span');
+          divider.className = 'cal-day-divider';
+          const countEl = document.createElement('span');
+          countEl.className = 'cal-day-count';
+          countEl.textContent = String(Math.min(count, 999));
+          cell.append(divider, countEl);
+        }
+      } else {
+        existingDivider?.remove();
+        existingCount?.remove();
+        if (!existingSpacer) {
+          const spacer = document.createElement('span');
+          spacer.className = 'cal-day-spacer';
+          cell.append(spacer);
+        }
+      }
+    }
+  }
+
+  private async handleScrollSettled(): Promise<void> {
+    if (!this.open || this.isAnimatingScroll || this.isTouchingScroller) return;
     const width = this.scrollerEl.clientWidth;
     if (width <= 0) return;
     const idx = Math.round(this.scrollerEl.scrollLeft / width);
     const clampedIdx = Math.max(0, Math.min(WINDOW_RADIUS * 2, idx));
     const month = addMonths(this.windowCenter, clampedIdx - WINDOW_RADIUS);
 
-    if (diffMonths(month, this.currentMonth) !== 0) {
+    const monthChanged = diffMonths(month, this.currentMonth) !== 0;
+    if (monthChanged) {
       this.currentMonth = month;
-      this.syncHeight();
+      this.headerMonth = month;
       this.options.onMonthChange(this.currentMonth, this.getMonthCount());
     }
+    this.syncHeight();
 
     if (clampedIdx <= 2 || clampedIdx >= WINDOW_RADIUS * 2 - 2) {
       this.windowCenter = { ...month };
