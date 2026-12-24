@@ -5,9 +5,8 @@
   "display": "standalone",
   "background_color": "#FAFAFA",
   "theme_color": "#FAFAFA",
-  "description": "A new Flutter project.",
+  "description": "머릿속 기억과 생각을 그대로 덤프하는 노트 앱",
   "orientation": "portrait-primary",
-  "prefer_related_applications": false,
   "icons": [
     {
       "src": "icons/Icon-192.png",

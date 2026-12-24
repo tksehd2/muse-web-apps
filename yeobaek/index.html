@@ -1,56 +1,65 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="ko">
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
-  <base href="/muse-web-apps/yeobaek/">
-
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
-
-  <!-- iOS meta tags & icons -->
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
-  <style>
-    html, body { background: #FAFAFA; margin: 0; padding: 0; }
-    /* Flutter 웹은 safe-area 인셋을 SafeArea로 전달하지 않으므로
-       CSS env()로 뷰포트 자체를 홈 인디케이터 위까지 줄인다. */
-    flutter-view { height: calc(100dvh - env(safe-area-inset-bottom)) !important; }
-    @media (prefers-color-scheme: dark) { html, body { background: #000000; } }
-  </style>
-  <meta name="apple-mobile-web-app-title" content="yeobaek">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png"/>
-
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="여백">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="./favicon.png">
   <title>여백</title>
-  <link rel="manifest" href="manifest.json">
+  <script type="module" crossorigin src="./assets/index-DwUSi0iN.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-D_glERc_.css">
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div class="app-shell" id="appShell">
+    <header class="app-header">
+      <div id="headerTitleSlot" style="flex:1;min-width:0;display:flex;"></div>
+      <button type="button" class="icon-btn" id="menuBtn" aria-label="메뉴">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="6" cy="12" r="1.8"/>
+          <circle cx="12" cy="12" r="1.8"/>
+          <circle cx="18" cy="12" r="1.8"/>
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="calToggleBtn" aria-label="캘린더" aria-pressed="false"></button>
+    </header>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
-  <script src="flutter_bootstrap.js" async></script>
+    <section class="calendar-section" id="calendarSection" hidden></section>
+
+    <main class="timeline-scroll" id="timelineScroll" aria-label="타임라인">
+      <ol class="timeline-list" id="timelineList"></ol>
+    </main>
+
+    <div class="composer-wrap" id="composerWrap">
+      <div class="composer">
+        <textarea
+          id="composerInput"
+          class="composer-input"
+          rows="2"
+          enterkeyhint="send"
+          aria-label="기록 입력"
+        ></textarea>
+        <button type="button" class="send-btn" id="sendBtn" aria-label="저장">
+          <span class="send-dot" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 10 4 15 9 20"/>
+              <path d="M20 4v7a4 4 0 0 1-4 4H4"/>
+            </svg>
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-overlay" id="sheetOverlay" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
 </body>
 </html>

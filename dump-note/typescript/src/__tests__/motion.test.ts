@@ -1,0 +1,180 @@
+import { describe, expect, it, vi } from 'vitest';
+import { CalendarController } from '../calendar';
+import { attachElasticScroll, rubberBand } from '../elastic';
+import { setupButtonFeedback } from '../feedback';
+import { SettingsSheet } from '../sheet';
+
+describe('elastic scroll physics', () => {
+  it('applies symmetric monotonic iOS rubber-band damping', () => {
+    expect(rubberBand(0, 600)).toBe(0);
+    const small = rubberBand(50, 600);
+    const large = rubberBand(300, 600);
+    expect(small).toBeGreaterThan(0);
+    expect(small).toBeLessThan(50);
+    expect(large).toBeGreaterThan(small);
+    expect(large).toBeLessThan(200);
+    expect(rubberBand(-100, 600)).toBeCloseTo(-rubberBand(100, 600), 5);
+  });
+
+  it('applies rubber-band transform on wheel overscroll at top and springs back after idle', () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<div id="scroll"><div id="content"></div></div>`;
+    const scrollEl = document.getElementById('scroll')!;
+    const contentEl = document.getElementById('content')!;
+    Object.defineProperty(scrollEl, 'clientHeight', { value: 600, configurable: true });
+    Object.defineProperty(scrollEl, 'scrollHeight', { value: 600, configurable: true });
+
+    const onBounce = vi.fn();
+    const ctrl = attachElasticScroll({ scrollEl, contentEl, onBounceStateChange: onBounce });
+
+    scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -80, cancelable: true }));
+    expect(contentEl.style.transform).toMatch(/^translate3d\(0(?:px)?, [0-9.]+px, 0(?:px)?\)$/);
+    expect(onBounce).toHaveBeenCalledWith(true);
+
+    // アイドル経過でバネ復帰し、完了後にスタイルがクリーンアップされる
+    vi.advanceTimersByTime(100);
+    expect(contentEl.style.transform).toMatch(/^translate3d\(0(?:px)?, 0(?:px)?, 0(?:px)?\)$/);
+    expect(contentEl.style.transition).toContain('cubic-bezier');
+
+    vi.advanceTimersByTime(450);
+    expect(contentEl.style.transform).toBe('');
+    expect(onBounce).toHaveBeenCalledWith(false);
+
+    ctrl.destroy();
+    vi.useRealTimers();
+  });
+});
+
+describe('SettingsSheet slide animation', () => {
+  it('adds is-open class on open, renders build version, and hides overlay after close transition', () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<div id="overlay" hidden></div>`;
+    const overlayEl = document.getElementById('overlay')!;
+    const sheet = new SettingsSheet({
+      overlayEl,
+      onBackup: vi.fn(),
+      onRestoreFile: vi.fn(),
+    });
+
+    const versionEl = overlayEl.querySelector('.sheet-version');
+    expect(versionEl?.textContent).toMatch(/^v\d+\.\d+\.\d+/);
+
+    sheet.open();
+    expect(overlayEl.hidden).toBe(false);
+    expect(overlayEl.classList.contains('is-open')).toBe(true);
+
+    sheet.close();
+    expect(overlayEl.classList.contains('is-open')).toBe(false);
+    // 閉じるアニメーション中はまだ hidden にならない
+    expect(overlayEl.hidden).toBe(false);
+
+    vi.advanceTimersByTime(250);
+    expect(overlayEl.hidden).toBe(true);
+    vi.useRealTimers();
+  });
+});
+
+describe('CalendarController smooth jump and unfold animation', () => {
+  it('unfolds with is-open class on show and hides after fold transition', async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<section id="cal" hidden></section>`;
+    const containerEl = document.getElementById('cal')!;
+
+    const cal = new CalendarController({
+      containerEl,
+      getSelectedDate: () => '2026-12-24',
+      getToday: () => '2026-12-24',
+      loadCountsRange: async () => new Map(),
+      onSelectDate: vi.fn(),
+      onMonthChange: vi.fn(),
+    });
+
+    await cal.showForMonth({ year: 2026, month: 12 });
+    expect(containerEl.hidden).toBe(false);
+    expect(containerEl.classList.contains('is-open')).toBe(true);
+
+    cal.hide();
+    expect(containerEl.classList.contains('is-open')).toBe(false);
+    expect(containerEl.hidden).toBe(false);
+
+    vi.advanceTimersByTime(250);
+    expect(containerEl.hidden).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('animates scrollLeft smoothly via requestAnimationFrame instead of jumping immediately', async () => {
+    document.body.innerHTML = `<section id="cal" hidden></section>`;
+    const containerEl = document.getElementById('cal')!;
+
+    const cal = new CalendarController({
+      containerEl,
+      getSelectedDate: () => '2026-12-24',
+      getToday: () => '2026-12-24',
+      loadCountsRange: async () => new Map(),
+      onSelectDate: vi.fn(),
+      onMonthChange: vi.fn(),
+    });
+
+    const scrollerEl = containerEl.querySelector<HTMLElement>('.cal-scroller')!;
+    Object.defineProperty(scrollerEl, 'clientWidth', { value: 390, configurable: true });
+
+    await cal.showForMonth({ year: 2026, month: 10 });
+    const startLeft = scrollerEl.scrollLeft; // 10月 = index 12 * 390 = 4680
+    expect(startLeft).toBe(12 * 390);
+
+    const frames: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(1000);
+
+    const jumpPromise = cal.jumpToMonth({ year: 2026, month: 12 }, true);
+    // 開始直後はまだ目的地へ瞬間移動していない
+    expect(scrollerEl.scrollLeft).toBe(startLeft);
+    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
+    expect(frames).toHaveLength(1);
+
+    // 150ms 時点（中間フレーム）では開始位置と目的地の中間にある
+    frames.shift()!(1150);
+    const targetLeft = 14 * 390;
+    expect(scrollerEl.scrollLeft).toBeGreaterThan(startLeft);
+    expect(scrollerEl.scrollLeft).toBeLessThan(targetLeft);
+
+    // 300ms 時点で目的地に到達し is-animating が外れる
+    frames.shift()!(1300);
+    await jumpPromise;
+    expect(scrollerEl.scrollLeft).toBe(targetLeft);
+    expect(scrollerEl.classList.contains('is-animating')).toBe(false);
+
+    rafSpy.mockRestore();
+    nowSpy.mockRestore();
+  });
+});
+
+describe('setupButtonFeedback', () => {
+  it('applies pressed state with minimum hold duration and spawns an ink ripple', () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = `<button type="button" class="icon-btn" id="btn">X</button>`;
+    const btn = document.getElementById('btn')!;
+    vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 44, 44));
+
+    const cleanup = setupButtonFeedback();
+    btn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 22, clientY: 22 }));
+    expect(btn.classList.contains('is-pressed')).toBe(true);
+    expect(btn.querySelector('.ink-ripple')).not.toBeNull();
+
+    // すぐ離しても最小保持時間の間はプレス表示が残る
+    window.dispatchEvent(new Event('pointerup'));
+    expect(btn.classList.contains('is-pressed')).toBe(true);
+
+    vi.advanceTimersByTime(150);
+    expect(btn.classList.contains('is-pressed')).toBe(false);
+
+    vi.advanceTimersByTime(400);
+    expect(btn.querySelector('.ink-ripple')).toBeNull();
+
+    cleanup();
+    vi.useRealTimers();
+  });
+});

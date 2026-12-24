@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="여백">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <title>여백</title>
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <header class="app-header">
+      <div id="headerTitleSlot" style="flex:1;min-width:0;display:flex;"></div>
+      <button type="button" class="icon-btn" id="menuBtn" aria-label="메뉴">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="6" cy="12" r="1.8"/>
+          <circle cx="12" cy="12" r="1.8"/>
+          <circle cx="18" cy="12" r="1.8"/>
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="calToggleBtn" aria-label="캘린더" aria-pressed="false"></button>
+    </header>
+
+    <section class="calendar-section" id="calendarSection" hidden></section>
+
+    <main class="timeline-scroll" id="timelineScroll" aria-label="타임라인">
+      <ol class="timeline-list" id="timelineList"></ol>
+    </main>
+
+    <div class="composer-wrap" id="composerWrap">
+      <div class="composer">
+        <textarea
+          id="composerInput"
+          class="composer-input"
+          rows="2"
+          enterkeyhint="send"
+          aria-label="기록 입력"
+        ></textarea>
+        <button type="button" class="send-btn" id="sendBtn" aria-label="저장">
+          <span class="send-dot" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 10 4 15 9 20"/>
+              <path d="M20 4v7a4 4 0 0 1-4 4H4"/>
+            </svg>
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-overlay" id="sheetOverlay" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
