@@ -30,32 +30,43 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   let scrollIdleTimer = 0;
   let touchStartY = 0;
   let trackingDragDismiss = false;
-  let activeListAnim: Animation | null = null;
+  let listAnimRaf = 0;
+  let listAnimTimer = 0;
 
   const cancelListAnim = (): void => {
-    if (activeListAnim) {
-      activeListAnim.cancel();
-      activeListAnim = null;
+    if (listAnimRaf) {
+      window.cancelAnimationFrame(listAnimRaf);
+      listAnimRaf = 0;
+    }
+    window.clearTimeout(listAnimTimer);
+    listAnimTimer = 0;
+    if (timelineListEl) {
+      timelineListEl.style.transition = '';
+      timelineListEl.style.transform = '';
     }
   };
 
-  // scrollTop の差分だけ Web Animations API (CoreAnimation 120Hz) で 220ms 補間する
+  // scrollTop の更新と同一同期ターンで style.transform を即座に当て、
+  // 1 フレームの跳ね・ちらつきを完全に防いだ上で 220ms で 0 へ戻す
   const animateListDelta = (dy: number): void => {
-    if (!timelineListEl || Math.abs(dy) < 2 || typeof timelineListEl.animate !== 'function') {
+    if (!timelineListEl || Math.abs(dy) < 2) {
       return;
     }
     cancelListAnim();
-    const anim = timelineListEl.animate(
-      [{ transform: `translate3d(0, ${Math.round(dy)}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
-      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-    );
-    activeListAnim = anim;
-    anim.onfinish = () => {
-      if (activeListAnim === anim) activeListAnim = null;
-    };
-    anim.oncancel = () => {
-      if (activeListAnim === anim) activeListAnim = null;
-    };
+    timelineListEl.style.transition = 'none';
+    timelineListEl.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`;
+
+    listAnimRaf = window.requestAnimationFrame(() => {
+      listAnimRaf = 0;
+      void timelineListEl.offsetHeight;
+      timelineListEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      timelineListEl.style.transform = 'translate3d(0, 0, 0)';
+      listAnimTimer = window.setTimeout(() => {
+        listAnimTimer = 0;
+        timelineListEl.style.transition = '';
+        timelineListEl.style.transform = '';
+      }, 240);
+    });
   };
 
   const isAtBottom = (): boolean => {
