@@ -1,8 +1,6 @@
 export interface ViewportControllerOptions {
   appShellEl: HTMLElement;
   timelineScrollEl: HTMLElement;
-  timelineListEl?: HTMLElement;
-  composerWrapEl?: HTMLElement;
   isEditing: () => boolean;
   ensureEditVisible: () => void;
   onKeyboardClose?: () => void;
@@ -19,26 +17,16 @@ const KEYBOARD_OPEN_THRESHOLD_PX = 80;
 const DRAG_DISMISS_THRESHOLD_PX = 12;
 
 export function setupViewport(options: ViewportControllerOptions): ViewportController {
-  const {
-    appShellEl,
-    timelineScrollEl,
-    timelineListEl,
-    composerWrapEl,
-    isEditing,
-    ensureEditVisible,
-    onKeyboardClose,
-  } = options;
+  const { appShellEl, timelineScrollEl, isEditing, ensureEditVisible, onKeyboardClose } = options;
   const root = document.documentElement;
   const vv = window.visualViewport;
 
   let lastScreenWidth = window.innerWidth;
   let maxObservedHeight = vv ? vv.height : window.innerHeight;
-  let prevVisualHeight = maxObservedHeight;
   let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
   let scrollIdleTimer = 0;
-  let flipTimer = 0;
   let touchStartY = 0;
   let trackingDragDismiss = false;
 
@@ -149,29 +137,14 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     }
   };
 
-  const clearKeyboardFlip = (): void => {
-    window.clearTimeout(flipTimer);
-    flipTimer = 0;
-    if (timelineListEl) {
-      timelineListEl.style.transition = '';
-      timelineListEl.style.transform = '';
-    }
-    if (composerWrapEl) {
-      composerWrapEl.style.transition = '';
-      composerWrapEl.style.transform = '';
-    }
-  };
-
-  // app-shell の height は 1 回だけ即座に反映し、視覚移動は GPU translate3d (FLIP) のみで 200ms 補間する
+  // app-shell は top:0 に固定し、実測の visualViewport.height を --vp-h へ直接反映する
   const syncViewport = (): void => {
-    const orientationChanged = window.innerWidth !== lastScreenWidth;
-    if (orientationChanged) {
+    if (window.innerWidth !== lastScreenWidth) {
       lastScreenWidth = window.innerWidth;
       maxObservedHeight = Math.max(
         document.documentElement.clientHeight || 0,
         vv ? vv.height : window.innerHeight,
       );
-      prevVisualHeight = maxObservedHeight;
     }
 
     const visualHeight = vv ? vv.height : window.innerHeight;
@@ -181,18 +154,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
     const keyboardOpen = maxObservedHeight - visualHeight > KEYBOARD_OPEN_THRESHOLD_PX;
     const wasKeyboardOpen = prevKeyboardOpen;
-    const heightDelta = Math.round(prevVisualHeight - visualHeight);
     prevKeyboardOpen = keyboardOpen;
-    prevVisualHeight = visualHeight;
-
-    const shouldFlip = !orientationChanged && Math.abs(heightDelta) >= 40;
-    const prevComposerTop =
-      shouldFlip && composerWrapEl && !composerWrapEl.hidden
-        ? composerWrapEl.getBoundingClientRect().top
-        : null;
-    const prevScrollTop = timelineScrollEl.scrollTop;
-
-    clearKeyboardFlip();
 
     root.style.setProperty('--vp-h', `${Math.round(visualHeight)}px`);
     appShellEl.style.transform = '';
@@ -215,42 +177,6 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       ensureEditVisible();
     } else if (pinnedToBottom) {
       snapTimelineToBottomSync();
-    }
-
-    if (shouldFlip) {
-      const listDy = timelineScrollEl.scrollTop - prevScrollTop;
-      const composerDy =
-        prevComposerTop !== null && composerWrapEl && !composerWrapEl.hidden
-          ? prevComposerTop - composerWrapEl.getBoundingClientRect().top
-          : 0;
-
-      const animateList = timelineListEl && Math.abs(listDy) >= 2;
-      const animateComposer = composerWrapEl && Math.abs(composerDy) >= 2;
-
-      if (animateList || animateComposer) {
-        if (animateList) {
-          timelineListEl.style.transition = 'none';
-          timelineListEl.style.transform = `translate3d(0, ${listDy}px, 0)`;
-        }
-        if (animateComposer) {
-          composerWrapEl.style.transition = 'none';
-          composerWrapEl.style.transform = `translate3d(0, ${composerDy}px, 0)`;
-        }
-
-        void appShellEl.offsetHeight;
-
-        const ease = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
-        if (animateList) {
-          timelineListEl.style.transition = ease;
-          timelineListEl.style.transform = 'translate3d(0, 0, 0)';
-        }
-        if (animateComposer) {
-          composerWrapEl.style.transition = ease;
-          composerWrapEl.style.transform = 'translate3d(0, 0, 0)';
-        }
-
-        flipTimer = window.setTimeout(clearKeyboardFlip, 220);
-      }
     }
   };
 
@@ -290,12 +216,16 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   vv?.addEventListener('resize', syncViewport);
 
   syncViewport();
+  // 初回レイアウト確定後にのみ高さトランジションを有効にし、起動時の不要なアニメーションを防ぐ
+  const readyRaf = window.requestAnimationFrame(() => {
+    appShellEl.classList.add('is-ready');
+  });
 
   return {
     scrollTimelineToBottom,
     scrollTimelineToTop,
     destroy: () => {
-      clearKeyboardFlip();
+      window.cancelAnimationFrame(readyRaf);
       window.clearTimeout(scrollIdleTimer);
       resizeObserver?.disconnect();
       document.removeEventListener('gesturestart', preventGesture);

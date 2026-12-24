@@ -28,21 +28,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --surface: #1C1C1E;
-    --text: #F2F2F7;
-    --dim: #98989F;
-    --border: #2C2C2E;
-    --danger: #FF453A;
-    --line: rgba(242, 242, 247, 0.25);
-    --dotted: rgba(242, 242, 247, 0.35);
-    --badge-border: rgba(242, 242, 247, 0.5);
-    --hover: rgba(242, 242, 247, 0.09);
-    --press: rgba(242, 242, 247, 0.18);
-    --ripple: rgba(242, 242, 247, 0.22);
-    --ripple-inv: rgba(0, 0, 0, 0.24);
-    --composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-    --sheet-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
+    /* 暖かみのあるチャコール×アイボリー基調で丸明朝に馴染むモダンなダークテーマ */
+    --bg: #161615;
+    --surface: #21211F;
+    --text: #E8E6E1;
+    --dim: #8F8D88;
+    --border: #2F2F2C;
+    --danger: #E5534B;
+    --line: rgba(232, 230, 225, 0.2);
+    --dotted: rgba(232, 230, 225, 0.3);
+    --badge-border: rgba(232, 230, 225, 0.38);
+    --hover: rgba(232, 230, 225, 0.08);
+    --press: rgba(232, 230, 225, 0.16);
+    --ripple: rgba(232, 230, 225, 0.2);
+    --ripple-inv: rgba(22, 22, 21, 0.22);
+    --composer-shadow: 0 2px 14px rgba(0, 0, 0, 0.38);
+    --sheet-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -120,10 +121,12 @@ textarea {
   margin: 0 auto;
 }
 
-/* ヘッダー（カレンダーの FLIP 展開が下から潜り込むよう前面に配置） */
+.app-shell.is-ready {
+  transition: height 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ヘッダー */
 .app-header {
-  position: relative;
-  z-index: 5;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -190,15 +193,28 @@ button.header-title:active {
   transform: scale(0.92);
 }
 
-/* インラインカレンダー（開閉・月別高さ変化は JS の FLIP translate3d のみで GPU 合成） */
+/* インラインカレンダー（grid-template-rows で高さ展開・折りたたみアニメーション） */
 .calendar-section {
-  position: relative;
-  z-index: 2;
   flex-shrink: 0;
   background: var(--bg);
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 200ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 160ms ease-in;
+}
+
+.calendar-section.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease-out;
 }
 
 .cal-inner {
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -224,6 +240,7 @@ button.header-title:active {
   overscroll-behavior-x: contain;
   scrollbar-width: none;
   touch-action: pan-x;
+  transition: height 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .cal-scroller.is-animating {
@@ -328,8 +345,6 @@ button.header-title:active {
 
 /* タイムライン（ネイティブスクロール＋短文日でも iOS 弾性を効かせる 1px 余裕） */
 .timeline-scroll {
-  position: relative;
-  z-index: 1;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -656,8 +671,6 @@ button.header-title:active {
 
 /* 下部固定入力ボックス */
 .composer-wrap {
-  position: relative;
-  z-index: 3;
   flex-shrink: 0;
   padding: 8px 16px max(8px, env(safe-area-inset-bottom));
   background: var(--bg);

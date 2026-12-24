@@ -10,7 +10,6 @@ import type { MonthRef } from './types';
 
 export interface CalendarControllerOptions {
   containerEl: HTMLElement;
-  timelineEl?: HTMLElement;
   getSelectedDate: () => string;
   getToday: () => string;
   loadCountsRange: (from: string, toInclusive: string) => Promise<Map<string, number>>;
@@ -33,8 +32,8 @@ export class CalendarController {
   private loadedRangeKey: string | null = null;
   private downScrollLeft = 0;
   private scrollRaf = 0;
-  private animTimer = 0;
-  private flipTimer = 0;
+  private animRaf = 0;
+  private closeTimer = 0;
   private isAnimatingScroll = false;
   private open = false;
 
@@ -202,56 +201,21 @@ export class CalendarController {
     this.loadedRangeKey = null;
   }
 
-  private clearFlipStyles(): void {
-    window.clearTimeout(this.flipTimer);
-    this.flipTimer = 0;
-    this.containerEl.style.transition = '';
-    this.containerEl.style.transform = '';
-    this.containerEl.style.opacity = '';
-    const tl = this.options.timelineEl;
-    if (tl) {
-      tl.style.transition = '';
-      tl.style.transform = '';
-    }
-  }
-
   async showForMonth(month: MonthRef): Promise<void> {
-    const wasHidden = this.containerEl.hidden || !this.open;
-    this.clearFlipStyles();
+    window.clearTimeout(this.closeTimer);
+    const wasHidden = this.containerEl.hidden || !this.containerEl.classList.contains('is-open');
     this.open = true;
     this.currentMonth = { ...month };
     this.windowCenter = { ...month };
     this.containerEl.hidden = false;
-    this.syncHeight(false);
+    this.syncHeight();
     this.renderWindow(month);
 
     if (wasHidden) {
-      // FLIP: 最終サイズを 1 回だけ確定させ、GPU の translate3d + opacity のみで展開する
-      const calH = this.containerEl.getBoundingClientRect().height || weeksInMonth(month) * WEEK_ROW_HEIGHT_PX + 24;
-      const tl = this.options.timelineEl;
-      this.containerEl.style.transition = 'none';
-      this.containerEl.style.transform = `translate3d(0, ${-calH}px, 0)`;
-      this.containerEl.style.opacity = '0';
-      if (tl) {
-        tl.style.transition = 'none';
-        tl.style.transform = `translate3d(0, ${-calH}px, 0)`;
-      }
+      this.containerEl.classList.remove('is-open');
+      // 閉じた状態（0fr）を確定させてから展開アニメーションを開始する
       void this.containerEl.offsetHeight;
-
-      const ease = '260ms cubic-bezier(0.22, 1, 0.36, 1)';
-      this.containerEl.style.transition = `transform ${ease}, opacity 180ms ease-out`;
-      this.containerEl.style.transform = 'translate3d(0, 0, 0)';
-      this.containerEl.style.opacity = '1';
-      if (tl) {
-        tl.style.transition = `transform ${ease}`;
-        tl.style.transform = 'translate3d(0, 0, 0)';
-      }
-
-      this.flipTimer = window.setTimeout(() => {
-        if (this.open) {
-          this.clearFlipStyles();
-        }
-      }, 280);
+      this.containerEl.classList.add('is-open');
     }
 
     await this.ensureCountsLoaded();
@@ -261,41 +225,25 @@ export class CalendarController {
   }
 
   hide(): void {
-    if (!this.open && this.containerEl.hidden) return;
     this.open = false;
     this.cancelScrollAnimation();
-    this.clearFlipStyles();
+    this.containerEl.classList.remove('is-open');
 
-    const calH = this.containerEl.getBoundingClientRect().height;
-    const tl = this.options.timelineEl;
-    if (calH <= 0) {
-      this.containerEl.hidden = true;
-      return;
-    }
-
-    const ease = '200ms cubic-bezier(0.4, 0, 1, 1)';
-    this.containerEl.style.transition = `transform ${ease}, opacity 160ms ease-in`;
-    this.containerEl.style.transform = `translate3d(0, ${-calH}px, 0)`;
-    this.containerEl.style.opacity = '0';
-    if (tl) {
-      tl.style.transition = `transform ${ease}`;
-      tl.style.transform = `translate3d(0, ${-calH}px, 0)`;
-    }
-
+    window.clearTimeout(this.closeTimer);
     const finish = (): void => {
+      window.clearTimeout(this.closeTimer);
       this.containerEl.removeEventListener('transitionend', onEnd);
-      this.clearFlipStyles();
       if (!this.open) {
         this.containerEl.hidden = true;
       }
     };
     const onEnd = (e: TransitionEvent): void => {
-      if (e.target === this.containerEl && e.propertyName === 'transform') {
+      if (e.target === this.containerEl && e.propertyName === 'grid-template-rows') {
         finish();
       }
     };
     this.containerEl.addEventListener('transitionend', onEnd);
-    this.flipTimer = window.setTimeout(finish, 230);
+    this.closeTimer = window.setTimeout(finish, 240);
   }
 
   refreshSelection(): void {
@@ -321,9 +269,9 @@ export class CalendarController {
   }
 
   private cancelScrollAnimation(): void {
-    if (this.animTimer) {
-      window.clearTimeout(this.animTimer);
-      this.animTimer = 0;
+    if (this.animRaf) {
+      window.cancelAnimationFrame(this.animRaf);
+      this.animRaf = 0;
     }
     if (this.isAnimatingScroll) {
       this.isAnimatingScroll = false;
@@ -331,10 +279,12 @@ export class CalendarController {
     }
   }
 
-  // ブラウザネイティブの smooth scroll（iOS では 120Hz UIScrollView）で滑らかに月移動する
-  private animateScrollLeft(targetLeft: number): Promise<void> {
+  // scroll-snap を一時解除して Flutter と同じ 300ms easeOut で滑らかに月移動する
+  private animateScrollLeft(targetLeft: number, durationMs = 300): Promise<void> {
     this.cancelScrollAnimation();
-    if (Math.abs(targetLeft - this.scrollerEl.scrollLeft) < 1) {
+    const startLeft = this.scrollerEl.scrollLeft;
+    const distance = targetLeft - startLeft;
+    if (Math.abs(distance) < 1) {
       this.scrollerEl.scrollLeft = targetLeft;
       return Promise.resolve();
     }
@@ -343,27 +293,28 @@ export class CalendarController {
     this.scrollerEl.classList.add('is-animating');
 
     return new Promise<void>((resolve) => {
-      const finish = (): void => {
-        window.clearTimeout(this.animTimer);
-        this.animTimer = 0;
-        this.scrollerEl.removeEventListener('scrollend', finish);
-        if (this.open) {
-          this.scrollerEl.scrollLeft = targetLeft;
+      const startTime = performance.now();
+      const step = (now: number): void => {
+        if (!this.open || !this.isAnimatingScroll) {
+          resolve();
+          return;
         }
-        this.isAnimatingScroll = false;
-        this.scrollerEl.classList.remove('is-animating');
-        resolve();
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+        const eased = 1 - (1 - t) * (1 - t) * (1 - t); // easeOutCubic
+        this.scrollerEl.scrollLeft = startLeft + distance * eased;
+
+        if (t < 1) {
+          this.animRaf = window.requestAnimationFrame(step);
+        } else {
+          this.animRaf = 0;
+          this.scrollerEl.scrollLeft = targetLeft;
+          this.isAnimatingScroll = false;
+          this.scrollerEl.classList.remove('is-animating');
+          resolve();
+        }
       };
-
-      this.scrollerEl.addEventListener('scrollend', finish, { once: true });
-      this.animTimer = window.setTimeout(finish, 420);
-
-      if (typeof this.scrollerEl.scrollTo === 'function') {
-        this.scrollerEl.scrollTo({ left: targetLeft, behavior: 'smooth' });
-      } else {
-        this.scrollerEl.scrollLeft = targetLeft;
-        finish();
-      }
+      this.animRaf = window.requestAnimationFrame(step);
     });
   }
 
@@ -371,7 +322,7 @@ export class CalendarController {
     const prevMonth = this.currentMonth;
     const monthDiff = diffMonths(month, prevMonth);
     this.currentMonth = { ...month };
-    this.syncHeight(true);
+    this.syncHeight();
     this.updateSelectionClasses();
     this.options.onMonthChange(this.currentMonth, this.getMonthCount());
 
@@ -386,7 +337,7 @@ export class CalendarController {
     if (inCurrentWindow) {
       const targetLeft = (offsetFromCenter + WINDOW_RADIUS) * width;
       if (smooth) {
-        await this.animateScrollLeft(targetLeft);
+        await this.animateScrollLeft(targetLeft, 300);
       } else {
         this.scrollerEl.scrollLeft = targetLeft;
       }
@@ -403,7 +354,7 @@ export class CalendarController {
       return;
     }
 
-    // 大きく離れた月へ戻る場合も、隣接月へネイティブ smooth scroll で移動する
+    // 大きく離れた月へ戻る場合も、隣接月へ滑らかにアニメーションしてから窓を再構築する
     this.windowCenter = { ...month };
     this.loadedRangeKey = null;
     await this.ensureCountsLoaded();
@@ -414,33 +365,16 @@ export class CalendarController {
     this.renderWindow(addMonths(month, -direction));
     this.scrollerEl.scrollLeft = startOffset * width;
     if (smooth) {
-      await this.animateScrollLeft(WINDOW_RADIUS * width);
+      await this.animateScrollLeft(WINDOW_RADIUS * width, 300);
     } else {
       this.scrollerEl.scrollLeft = WINDOW_RADIUS * width;
     }
     this.options.onMonthChange(this.currentMonth, this.getMonthCount());
   }
 
-  private syncHeight(animateTimelineFlip = false): void {
-    const prevHeight = Number.parseFloat(this.scrollerEl.style.height) || 0;
-    const nextHeight = weeksInMonth(this.currentMonth) * WEEK_ROW_HEIGHT_PX;
-    this.scrollerEl.style.height = `${nextHeight}px`;
-
-    // 月別行数の変化(4/5/6週)も height トランジションではなくタイムライン側の translate3d FLIP で滑らかに吸収する
-    const tl = this.options.timelineEl;
-    const delta = nextHeight - prevHeight;
-    if (animateTimelineFlip && tl && prevHeight > 0 && delta !== 0 && this.flipTimer === 0) {
-      tl.style.transition = 'none';
-      tl.style.transform = `translate3d(0, ${-delta}px, 0)`;
-      void tl.offsetHeight;
-      tl.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
-      tl.style.transform = 'translate3d(0, 0, 0)';
-      this.flipTimer = window.setTimeout(() => {
-        tl.style.transition = '';
-        tl.style.transform = '';
-        this.flipTimer = 0;
-      }, 220);
-    }
+  private syncHeight(): void {
+    const height = weeksInMonth(this.currentMonth) * WEEK_ROW_HEIGHT_PX;
+    this.scrollerEl.style.height = `${height}px`;
   }
 
   private async ensureCountsLoaded(): Promise<void> {
@@ -465,7 +399,7 @@ export class CalendarController {
 
     if (diffMonths(month, this.currentMonth) !== 0) {
       this.currentMonth = month;
-      this.syncHeight(true);
+      this.syncHeight();
       this.options.onMonthChange(this.currentMonth, this.getMonthCount());
     }
 

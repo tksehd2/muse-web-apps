@@ -37,7 +37,19 @@ function mustEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+function syncThemeColorMeta(): void {
+  const meta = document.getElementById('themeColorMeta');
+  if (!meta || typeof window.matchMedia !== 'function') return;
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const apply = (): void => {
+    meta.setAttribute('content', mq.matches ? '#161615' : '#FAFAFA');
+  };
+  apply();
+  mq.addEventListener('change', apply);
+}
+
 async function bootstrap(): Promise<void> {
+  syncThemeColorMeta();
   setupButtonFeedback();
   const db = new NoteDatabase();
   void requestPersistentStorage();
@@ -186,8 +198,6 @@ async function bootstrap(): Promise<void> {
   const viewport = setupViewport({
     appShellEl,
     timelineScrollEl,
-    timelineListEl,
-    composerWrapEl,
     isEditing: () => timeline.getEditingId() !== null,
     ensureEditVisible: () => timeline.ensureEditVisible(),
     onKeyboardClose: () => timeline.handleKeyboardClosed(),
@@ -205,7 +215,6 @@ async function bootstrap(): Promise<void> {
 
   const calendar = new CalendarController({
     containerEl: calendarEl,
-    timelineEl: timelineScrollEl,
     getSelectedDate: () => selectedDate,
     getToday,
     loadCountsRange: (from, to) => db.countsBetween(from, to),
