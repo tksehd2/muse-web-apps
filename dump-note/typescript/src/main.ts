@@ -42,6 +42,7 @@ async function bootstrap(): Promise<void> {
   const db = new NoteDatabase();
   void requestPersistentStorage();
 
+  const appShellEl = mustEl<HTMLElement>('appShell');
   const headerTitleSlot = mustEl<HTMLElement>('headerTitleSlot');
   const menuBtn = mustEl<HTMLButtonElement>('menuBtn');
   const calToggleBtn = mustEl<HTMLButtonElement>('calToggleBtn');
@@ -182,6 +183,7 @@ async function bootstrap(): Promise<void> {
   });
 
   const viewport = setupViewport({
+    appShellEl,
     timelineScrollEl,
     isEditing: () => timeline.getEditingId() !== null,
     ensureEditVisible: () => timeline.ensureEditVisible(),
@@ -223,6 +225,7 @@ async function bootstrap(): Promise<void> {
         viewport.scrollTimelineToBottom();
       } else if (scrollMode === 'top') {
         timelineScrollEl.scrollTop = 0;
+        viewport.setPinnedToBottom(viewport.isAtBottom());
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

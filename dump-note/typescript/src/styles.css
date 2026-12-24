@@ -56,6 +56,8 @@
 
 html,
 body {
+  position: fixed;
+  inset: 0;
   margin: 0;
   padding: 0;
   width: 100%;
@@ -105,10 +107,10 @@ textarea {
   display: none !important;
 }
 
-/* アプリ全体シェル（iOS visualViewport に追従・常時 GPU レイヤー化による文字滲みを避けるため top を使用） */
+/* アプリ全体シェル（iOS visualViewport に追従・静止時は transform なしで文字鮮明度を保つ） */
 .app-shell {
   position: fixed;
-  top: var(--vp-top);
+  top: 0;
   left: 0;
   right: 0;
   height: var(--vp-h);
