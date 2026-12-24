@@ -102,6 +102,41 @@ describe('CalendarController smooth jump and unfold animation', () => {
     vi.useRealTimers();
   });
 
+  it('calls onRequestClose on upward swipe but ignores horizontal month swipe', async () => {
+    document.body.innerHTML = `<section id="cal" hidden></section>`;
+    const containerEl = document.getElementById('cal')!;
+    const onRequestClose = vi.fn();
+
+    const cal = new CalendarController({
+      containerEl,
+      getSelectedDate: () => '2026-12-24',
+      getToday: () => '2026-12-24',
+      loadCountsRange: async () => new Map(),
+      onSelectDate: vi.fn(),
+      onMonthChange: vi.fn(),
+      onRequestClose,
+    });
+
+    await cal.showForMonth({ year: 2026, month: 12 });
+
+    const touchEvent = (type: string, x: number, y: number): Event => {
+      const ev = new Event(type, { bubbles: true });
+      Object.defineProperty(ev, 'touches', { value: [{ clientX: x, clientY: y }] });
+      return ev;
+    };
+
+    // 横スワイプでは閉じない
+    containerEl.dispatchEvent(touchEvent('touchstart', 200, 120));
+    containerEl.dispatchEvent(touchEvent('touchmove', 130, 110));
+    containerEl.dispatchEvent(new Event('touchend'));
+    expect(onRequestClose).not.toHaveBeenCalled();
+
+    // 明確な上スワイプで閉じる要求が発火する
+    containerEl.dispatchEvent(touchEvent('touchstart', 200, 160));
+    containerEl.dispatchEvent(touchEvent('touchmove', 205, 110));
+    expect(onRequestClose).toHaveBeenCalledTimes(1);
+  });
+
   it('animates scrollLeft smoothly via requestAnimationFrame instead of jumping immediately', async () => {
     document.body.innerHTML = `<section id="cal" hidden></section>`;
     const containerEl = document.getElementById('cal')!;

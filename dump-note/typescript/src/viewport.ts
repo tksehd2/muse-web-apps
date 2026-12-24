@@ -6,17 +6,13 @@ export interface ViewportControllerOptions {
 }
 
 export interface ViewportController {
-  capturePinState: () => void;
-  setPinnedToBottom: (pinned: boolean) => void;
   scrollTimelineToBottom: () => void;
-  isAtBottom: () => boolean;
+  scrollTimelineToTop: () => void;
   destroy: () => void;
 }
 
-const BOTTOM_THRESHOLD_PX = 80;
 const KEYBOARD_OPEN_THRESHOLD_PX = 80;
 const DRAG_DISMISS_THRESHOLD_PX = 12;
-const KEYBOARD_TRACK_WINDOW_MS = 380;
 
 export function setupViewport(options: ViewportControllerOptions): ViewportController {
   const { appShellEl, timelineScrollEl, isEditing, ensureEditVisible } = options;
@@ -25,43 +21,17 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
   let lastScreenWidth = window.innerWidth;
   let maxObservedHeight = vv ? vv.height : window.innerHeight;
-  let prevHeight = maxObservedHeight;
-  let pinnedToBottom = true;
-  let isSyncing = false;
-
   let touchStartY = 0;
   let trackingDragDismiss = false;
-  let trackRaf = 0;
-  let trackUntil = 0;
 
-  const isAtBottom = (): boolean => {
-    const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
-    if (maxScroll <= 1) return true;
-    return timelineScrollEl.scrollTop >= maxScroll - BOTTOM_THRESHOLD_PX;
-  };
-
-  const snapTimelineToBottomSync = (): void => {
-    const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
-    if (maxScroll <= 0) return;
-    if (timelineScrollEl.scrollTop >= maxScroll - 1) return;
-    timelineScrollEl.scrollTop = maxScroll;
-  };
-
+  // column-reverse コンテナでは scrollTop = 0 が最下部、-maxScroll が最上部になる
   const scrollTimelineToBottom = (): void => {
-    pinnedToBottom = true;
-    window.requestAnimationFrame(() => {
-      isSyncing = true;
-      snapTimelineToBottomSync();
-      isSyncing = false;
-    });
+    timelineScrollEl.scrollTop = 0;
   };
 
-  const setPinnedToBottom = (pinned: boolean): void => {
-    pinnedToBottom = pinned;
-  };
-
-  const capturePinState = (): void => {
-    pinnedToBottom = isAtBottom();
+  const scrollTimelineToTop = (): void => {
+    const maxScroll = Math.max(0, timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight);
+    timelineScrollEl.scrollTop = -maxScroll;
   };
 
   // iOS Safari のズーム操作（ピンチ・マルチタッチ・非入力領域の長押しメニュー）を抑止する
@@ -117,87 +87,37 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     trackingDragDismiss = false;
   };
 
-  // ユーザー自身のスクロールでのみ最下部固定フラグを更新する
-  const onTimelineScroll = (): void => {
-    if (isSyncing) return;
-    pinnedToBottom = isAtBottom();
-  };
-
+  // 最下部の維持は CSS (column-reverse) に任せ、JS は visualViewport の高さ反映のみ行う
   const syncViewport = (): void => {
-    isSyncing = true;
-    try {
-      // offsetTop を読む前にドキュメント側のスクロールずれを必ず 0 に戻し、二重ジャンプを防ぐ
-      if (window.scrollY !== 0 || window.scrollX !== 0) {
-        window.scrollTo(0, 0);
-      }
-
-      if (window.innerWidth !== lastScreenWidth) {
-        lastScreenWidth = window.innerWidth;
-        maxObservedHeight = vv ? vv.height : window.innerHeight;
-      }
-
-      const height = vv ? vv.height : window.innerHeight;
-      const offsetTop = vv ? vv.offsetTop : 0;
-
-      if (height > maxObservedHeight) {
-        maxObservedHeight = height;
-      }
-
-      const keyboardHeight = Math.max(0, maxObservedHeight - height);
-      const keyboardOpen = keyboardHeight > KEYBOARD_OPEN_THRESHOLD_PX;
-      const heightChanged = Math.abs(height - prevHeight) >= 1;
-
-      root.style.setProperty('--vp-h', `${Math.round(height)}px`);
-      // 静止時 (offsetTop === 0) は transform を外し Windows Chrome の文字鮮明度を保つ
-      appShellEl.style.transform =
-        offsetTop > 0.5 ? `translate3d(0, ${Math.round(offsetTop)}px, 0)` : '';
-
-      if (keyboardOpen) {
-        root.dataset['keyboard'] = 'open';
-      } else {
-        delete root.dataset['keyboard'];
-      }
-
-      // ビューポート縮小中・キーボード表示中は同一フレーム内で同期的に最下部/編集行を追従させる
-      if (heightChanged || keyboardOpen) {
-        if (isEditing() && keyboardOpen) {
-          ensureEditVisible();
-        } else if (pinnedToBottom) {
-          snapTimelineToBottomSync();
-        }
-      }
-
-      prevHeight = height;
-    } finally {
-      isSyncing = false;
+    if (window.scrollY !== 0 || window.scrollX !== 0) {
+      window.scrollTo(0, 0);
     }
-  };
 
-  // iOS キーボード開閉アニメ中は visualViewport.resize の発火が遅れるため短時間 rAF で追従する
-  const startKeyboardTrackWindow = (): void => {
-    trackUntil = performance.now() + KEYBOARD_TRACK_WINDOW_MS;
-    if (trackRaf) return;
-    const tick = (): void => {
-      syncViewport();
-      if (performance.now() < trackUntil) {
-        trackRaf = window.requestAnimationFrame(tick);
-      } else {
-        trackRaf = 0;
-      }
-    };
-    trackRaf = window.requestAnimationFrame(tick);
-  };
-
-  const onFocusIn = (e: FocusEvent): void => {
-    if (e.target instanceof HTMLTextAreaElement) {
-      capturePinState();
-      startKeyboardTrackWindow();
+    if (window.innerWidth !== lastScreenWidth) {
+      lastScreenWidth = window.innerWidth;
+      maxObservedHeight = vv ? vv.height : window.innerHeight;
     }
-  };
 
-  const onFocusOut = (e: FocusEvent): void => {
-    if (e.target instanceof HTMLTextAreaElement) {
-      startKeyboardTrackWindow();
+    const height = vv ? vv.height : window.innerHeight;
+    const offsetTop = vv ? vv.offsetTop : 0;
+
+    if (height > maxObservedHeight) {
+      maxObservedHeight = height;
+    }
+
+    const keyboardOpen = maxObservedHeight - height > KEYBOARD_OPEN_THRESHOLD_PX;
+
+    root.style.setProperty('--vp-h', `${Math.round(height)}px`);
+    appShellEl.style.transform =
+      offsetTop > 0.5 ? `translate3d(0, ${Math.round(offsetTop)}px, 0)` : '';
+
+    if (keyboardOpen) {
+      root.dataset['keyboard'] = 'open';
+      if (isEditing()) {
+        ensureEditVisible();
+      }
+    } else {
+      delete root.dataset['keyboard'];
     }
   };
 
@@ -213,10 +133,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   document.addEventListener('gestureend', preventGesture, { passive: false });
   document.addEventListener('touchstart', preventMultiTouch, { passive: false });
   document.addEventListener('contextmenu', preventContextMenu);
-  document.addEventListener('focusin', onFocusIn);
-  document.addEventListener('focusout', onFocusOut);
 
-  timelineScrollEl.addEventListener('scroll', onTimelineScroll, { passive: true });
   timelineScrollEl.addEventListener('touchstart', onTimelineTouchStart, { passive: true });
   timelineScrollEl.addEventListener('touchmove', onTimelineTouchMove, { passive: true });
   timelineScrollEl.addEventListener('touchend', onTimelineTouchEnd, { passive: true });
@@ -230,21 +147,15 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   syncViewport();
 
   return {
-    capturePinState,
-    setPinnedToBottom,
     scrollTimelineToBottom,
-    isAtBottom,
+    scrollTimelineToTop,
     destroy: () => {
-      if (trackRaf) window.cancelAnimationFrame(trackRaf);
       document.removeEventListener('gesturestart', preventGesture);
       document.removeEventListener('gesturechange', preventGesture);
       document.removeEventListener('gestureend', preventGesture);
       document.removeEventListener('touchstart', preventMultiTouch);
       document.removeEventListener('contextmenu', preventContextMenu);
-      document.removeEventListener('focusin', onFocusIn);
-      document.removeEventListener('focusout', onFocusOut);
 
-      timelineScrollEl.removeEventListener('scroll', onTimelineScroll);
       timelineScrollEl.removeEventListener('touchstart', onTimelineTouchStart);
       timelineScrollEl.removeEventListener('touchmove', onTimelineTouchMove);
       timelineScrollEl.removeEventListener('touchend', onTimelineTouchEnd);

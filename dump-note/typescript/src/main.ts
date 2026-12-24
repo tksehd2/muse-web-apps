@@ -192,6 +192,7 @@ async function bootstrap(): Promise<void> {
   const elastic = attachElasticScroll({
     scrollEl: timelineScrollEl,
     contentEl: timelineListEl,
+    reversed: true,
     onBounceStateChange: (bouncing) => {
       if (!calendarOpen) {
         timeline.setCalendarPaused(bouncing);
@@ -212,7 +213,20 @@ async function bootstrap(): Promise<void> {
         renderHeader(month, count);
       }
     },
+    onRequestClose: () => {
+      closeCalendar();
+    },
   });
+
+  const closeCalendar = (): void => {
+    if (!calendarOpen) return;
+    calendarOpen = false;
+    calendar.hide();
+    timeline.setCalendarPaused(false);
+    timeline.refreshEditability();
+    updateComposerVisibility();
+    renderHeader();
+  };
 
   const loadDay = async (scrollMode: 'bottom' | 'top' | 'none'): Promise<void> => {
     try {
@@ -224,8 +238,7 @@ async function bootstrap(): Promise<void> {
       if (scrollMode === 'bottom') {
         viewport.scrollTimelineToBottom();
       } else if (scrollMode === 'top') {
-        timelineScrollEl.scrollTop = 0;
-        viewport.setPinnedToBottom(viewport.isAtBottom());
+        viewport.scrollTimelineToTop();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -290,10 +303,6 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  composerInputEl.addEventListener('focus', () => {
-    viewport.capturePinState();
-  });
-
   composerInputEl.addEventListener('input', () => {
     updateComposerUi();
   });
@@ -308,8 +317,8 @@ async function bootstrap(): Promise<void> {
   });
 
   calToggleBtn.addEventListener('click', () => {
-    calendarOpen = !calendarOpen;
-    if (calendarOpen) {
+    if (!calendarOpen) {
+      calendarOpen = true;
       if (document.activeElement instanceof HTMLTextAreaElement) {
         document.activeElement.blur();
       }
@@ -322,11 +331,7 @@ async function bootstrap(): Promise<void> {
       renderHeader(month, calendar.getMonthCount(month));
       void calendar.showForMonth(month);
     } else {
-      calendar.hide();
-      timeline.setCalendarPaused(false);
-      timeline.refreshEditability();
-      updateComposerVisibility();
-      renderHeader();
+      closeCalendar();
     }
   });
 

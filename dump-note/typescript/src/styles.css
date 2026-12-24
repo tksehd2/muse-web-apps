@@ -339,10 +339,12 @@ button.header-title:active {
   height: 16px;
 }
 
-/* タイムライン */
+/* タイムライン（column-reverse でブラウザネイティブに最下部を基準点に固定する） */
 .timeline-scroll {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column-reverse;
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
@@ -356,8 +358,10 @@ button.header-title:active {
 }
 
 .timeline-list {
+  flex-shrink: 0;
   list-style: none;
-  margin: 0;
+  /* 記録が少ない日は余白を下側に逃がし上から積み上げる */
+  margin: 0 0 auto;
   padding: 8px 16px;
 }
 

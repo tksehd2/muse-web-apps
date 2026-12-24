@@ -253,7 +253,7 @@ export class TimelineController {
 
     // プログラム的な位置補正で編集中キャンセルが誤発動しないようフラグを下ろす
     this.userScrolling = false;
-    const targetTop = Math.max(0, this.scrollEl.scrollTop + delta);
+    const targetTop = this.scrollEl.scrollTop + delta;
     if (smooth && typeof this.scrollEl.scrollTo === 'function') {
       this.scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
     } else {

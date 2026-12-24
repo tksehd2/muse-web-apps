@@ -1,6 +1,7 @@
 export interface ElasticScrollOptions {
   scrollEl: HTMLElement;
   contentEl: HTMLElement;
+  reversed?: boolean;
   onBounceStateChange?: (bouncing: boolean) => void;
 }
 
@@ -23,7 +24,7 @@ const WHEEL_IDLE_MS = 95;
 const MAX_WHEEL_DELTA = 360;
 
 export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrollController {
-  const { scrollEl, contentEl, onBounceStateChange } = options;
+  const { scrollEl, contentEl, reversed = false, onBounceStateChange } = options;
 
   let touchActive = false;
   let pulling = false;
@@ -49,6 +50,14 @@ export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrol
   };
 
   const getMaxScroll = (): number => Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+
+  // column-reverse では上端が -maxScroll、下端が 0 になる
+  const getBounds = (): { topBound: number; bottomBound: number; maxScroll: number } => {
+    const maxScroll = getMaxScroll();
+    return reversed
+      ? { topBound: -maxScroll, bottomBound: 0, maxScroll }
+      : { topBound: 0, bottomBound: maxScroll, maxScroll };
+  };
 
   const isInsideScrollableTextarea = (target: EventTarget | null): boolean => {
     if (!(target instanceof HTMLTextAreaElement)) return false;
@@ -112,9 +121,9 @@ export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrol
     lastTouchY = touch.clientY;
     touchMovedPx += Math.abs(stepY);
 
-    const maxScroll = getMaxScroll();
-    const atTop = scrollEl.scrollTop <= 0.5;
-    const atBottom = scrollEl.scrollTop >= maxScroll - 0.5;
+    const { topBound, bottomBound } = getBounds();
+    const atTop = scrollEl.scrollTop <= topBound + 0.5;
+    const atBottom = scrollEl.scrollTop >= bottomBound - 0.5;
 
     if (!pulling) {
       if (touchMovedPx < 3) return;
@@ -165,9 +174,9 @@ export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrol
     if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
     if (isInsideScrollableTextarea(e.target)) return;
 
-    const maxScroll = getMaxScroll();
-    const atTop = scrollEl.scrollTop <= 0.5;
-    const atBottom = scrollEl.scrollTop >= maxScroll - 0.5;
+    const { topBound, bottomBound } = getBounds();
+    const atTop = scrollEl.scrollTop <= topBound + 0.5;
+    const atBottom = scrollEl.scrollTop >= bottomBound - 0.5;
 
     const pushingTop = atTop && e.deltaY < 0;
     const pushingBottom = atBottom && e.deltaY > 0;
@@ -209,7 +218,7 @@ export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrol
     const now = performance.now();
     const current = scrollEl.scrollTop;
     const dt = now - prevScrollTime;
-    const maxScroll = getMaxScroll();
+    const { topBound, bottomBound, maxScroll } = getBounds();
 
     if (dt > 0 && dt < 120) {
       scrollVelocity = (current - prevScrollTop) / dt;
@@ -218,8 +227,9 @@ export function attachElasticScroll(options: ElasticScrollOptions): ElasticScrol
     }
 
     if (!touchActive && !pulling && wheelDelta === 0 && maxScroll > 20) {
-      const hitTop = current <= 0.5 && prevScrollTop > 1 && scrollVelocity < -0.35;
-      const hitBottom = current >= maxScroll - 0.5 && prevScrollTop < maxScroll - 1 && scrollVelocity > 0.35;
+      const hitTop = current <= topBound + 0.5 && prevScrollTop > topBound + 1 && scrollVelocity < -0.35;
+      const hitBottom =
+        current >= bottomBound - 0.5 && prevScrollTop < bottomBound - 1 && scrollVelocity > 0.35;
 
       if (hitTop || hitBottom) {
         const strength = Math.min(34, Math.max(10, Math.abs(scrollVelocity) * 20));

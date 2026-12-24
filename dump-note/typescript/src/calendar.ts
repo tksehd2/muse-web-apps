@@ -15,6 +15,7 @@ export interface CalendarControllerOptions {
   loadCountsRange: (from: string, toInclusive: string) => Promise<Map<string, number>>;
   onSelectDate: (date: string) => void;
   onMonthChange: (month: MonthRef, monthCount: number) => void;
+  onRequestClose?: () => void;
 }
 
 const WINDOW_RADIUS = 12;
@@ -92,6 +93,77 @@ export class CalendarController {
         this.scrollRaf = window.requestAnimationFrame(() => {
           void this.handleScrollEndFrame();
         });
+      },
+      { passive: true },
+    );
+
+    this.attachSwipeUpToClose();
+  }
+
+  // カレンダー領域の上スワイプ（およびホイール下方向）で閉じる（横スワイプの月移動とは競合させない）
+  private attachSwipeUpToClose(): void {
+    let tracking = false;
+    let startX = 0;
+    let startY = 0;
+    let startScrollLeft = 0;
+
+    const begin = (x: number, y: number): void => {
+      if (!this.open || !this.options.onRequestClose) return;
+      tracking = true;
+      startX = x;
+      startY = y;
+      startScrollLeft = this.scrollerEl.scrollLeft;
+    };
+
+    const move = (x: number, y: number): void => {
+      if (!tracking || !this.open) return;
+      const dx = x - startX;
+      const dy = y - startY;
+      if (
+        Math.abs(this.scrollerEl.scrollLeft - startScrollLeft) > 8 ||
+        (Math.abs(dx) > 16 && Math.abs(dx) >= Math.abs(dy))
+      ) {
+        tracking = false;
+        return;
+      }
+      if (dy <= -36 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+        tracking = false;
+        this.options.onRequestClose?.();
+      }
+    };
+
+    const end = (): void => {
+      tracking = false;
+    };
+
+    this.containerEl.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (t) begin(t.clientX, t.clientY);
+      },
+      { passive: true },
+    );
+    this.containerEl.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (t) move(t.clientX, t.clientY);
+      },
+      { passive: true },
+    );
+    this.containerEl.addEventListener('touchend', end, { passive: true });
+    this.containerEl.addEventListener('touchcancel', end, { passive: true });
+
+    this.containerEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.open || !this.options.onRequestClose) return;
+        if (e.deltaY >= 24 && Math.abs(e.deltaY) > Math.abs(e.deltaX) * 1.5) {
+          this.options.onRequestClose();
+        }
       },
       { passive: true },
     );

@@ -10,7 +10,7 @@ class FakeVisualViewport extends EventTarget {
   }
 }
 
-describe('setupViewport keyboard tracking', () => {
+describe('setupViewport (CSS column-reverse + event-only visualViewport)', () => {
   const origVV = Object.getOwnPropertyDescriptor(window, 'visualViewport');
 
   afterEach(() => {
@@ -22,7 +22,7 @@ describe('setupViewport keyboard tracking', () => {
     delete document.documentElement.dataset['keyboard'];
   });
 
-  it('keeps timeline pinned to bottom synchronously across multi-step keyboard resize', () => {
+  it('updates viewport height and keyboard flag without touching scrollTop on resize', () => {
     const vv = new FakeVisualViewport(844);
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
@@ -31,40 +31,36 @@ describe('setupViewport keyboard tracking', () => {
     document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
-
-    let timelineHeight = 700;
     Object.defineProperty(timelineScrollEl, 'scrollHeight', { value: 1200, configurable: true });
-    Object.defineProperty(timelineScrollEl, 'clientHeight', {
-      get: () => timelineHeight,
-      configurable: true,
-    });
-    timelineScrollEl.scrollTop = 500; // 最下部 (1200 - 700)
+    Object.defineProperty(timelineScrollEl, 'clientHeight', { value: 700, configurable: true });
 
+    const ensureEditVisible = vi.fn();
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
       isEditing: () => false,
-      ensureEditVisible: vi.fn(),
+      ensureEditVisible,
     });
-    ctrl.capturePinState();
 
-    // ステップ1: キーボードが途中(60px < 80px)まで開く → 最下部維持が解除されないこと
-    vv.height = 784;
-    timelineHeight = 640;
-    vv.dispatchEvent(new Event('resize'));
-    expect(timelineScrollEl.scrollTop).toBe(560); // 1200 - 640
+    // column-reverse の原点(0)が最下部、-maxScroll が最上部
+    ctrl.scrollTimelineToBottom();
+    expect(timelineScrollEl.scrollTop).toBe(0);
 
-    // ステップ2: キーボードが完全に開く(334px) → 同一フレームで同期追従
+    ctrl.scrollTimelineToTop();
+    expect(timelineScrollEl.scrollTop).toBe(-500);
+
+    // キーボード表示で高さが縮んでも JS で scrollTop を無理に書き換えない（CSS に委譲）
     vv.height = 510;
-    timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
-    expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
+    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
     expect(document.documentElement.dataset['keyboard']).toBe('open');
+    expect(timelineScrollEl.scrollTop).toBe(-500);
+    expect(ensureEditVisible).not.toHaveBeenCalled();
 
     ctrl.destroy();
   });
 
-  it('does not move scroll position when user scrolled up to read earlier entries', () => {
+  it('calls ensureEditVisible when keyboard opens during editing', () => {
     const vv = new FakeVisualViewport(844);
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
@@ -72,30 +68,18 @@ describe('setupViewport keyboard tracking', () => {
     document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
-
-    let timelineHeight = 700;
-    Object.defineProperty(timelineScrollEl, 'scrollHeight', { value: 1200, configurable: true });
-    Object.defineProperty(timelineScrollEl, 'clientHeight', {
-      get: () => timelineHeight,
-      configurable: true,
-    });
+    const ensureEditVisible = vi.fn();
 
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
-      isEditing: () => false,
-      ensureEditVisible: vi.fn(),
+      isEditing: () => true,
+      ensureEditVisible,
     });
 
-    // 上へスクロールして古い記録を閲覧中
-    timelineScrollEl.scrollTop = 120;
-    timelineScrollEl.dispatchEvent(new Event('scroll'));
-    ctrl.capturePinState();
-
     vv.height = 510;
-    timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
-    expect(timelineScrollEl.scrollTop).toBe(120);
+    expect(ensureEditVisible).toHaveBeenCalledTimes(1);
 
     ctrl.destroy();
   });
