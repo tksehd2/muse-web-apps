@@ -10,6 +10,8 @@ export interface ViewportControllerOptions {
 export interface ViewportController {
   scrollTimelineToBottom: (smooth?: boolean) => void;
   scrollTimelineToTop: () => void;
+  adjustAfterContentShrink: (prevScrollTop: number) => void;
+  runProgrammaticScroll: (fn: () => void) => void;
   destroy: () => void;
 }
 
@@ -34,6 +36,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
+  let suppressScrollUntil = 0;
   let smoothScrollingUntil = 0;
   let scrollIdleTimer = 0;
   let closeAnimCleanupTimer = 0;
@@ -96,6 +99,35 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     pinnedToBottom = isAtBottom();
   };
 
+  // 編集ボックス終了などでコンテンツ高さが縮んだ際、最下部付近での急なクランプ落ちを 120Hz smooth scroll で吸収する
+  const adjustAfterContentShrink = (prevScrollTop: number): void => {
+    if (typeof timelineScrollEl.scrollTo !== 'function') return;
+    if (timelineListEl.style.minHeight) {
+      timelineListEl.style.minHeight = '';
+    }
+    const clientHeight = timelineScrollEl.clientHeight;
+    const baseScrollHeight = timelineScrollEl.scrollHeight;
+    const baseMaxScroll = Math.max(0, baseScrollHeight - clientHeight);
+    const clampedBy = prevScrollTop - baseMaxScroll;
+
+    if (clampedBy <= 2) {
+      if (closeAnimTargetTop !== null) {
+        clearClosePad();
+      }
+      return;
+    }
+
+    timelineListEl.style.minHeight = `${Math.ceil(clientHeight + prevScrollTop)}px`;
+    isSyncing = true;
+    timelineScrollEl.scrollTop = prevScrollTop;
+    void timelineScrollEl.scrollTop;
+    closeAnimTargetTop = baseMaxScroll;
+    smoothScrollingUntil = performance.now() + 500;
+    timelineScrollEl.scrollTo({ top: baseMaxScroll, behavior: 'smooth' });
+    isSyncing = false;
+    scheduleClosePadCleanup(650);
+  };
+
   // iOS Safari のズーム操作（ピンチ・非入力領域の長押しメニュー）を抑止する
   // ※ touchstart に passive:false を付けると WebKit の 120Hz 非同期スクロールが阻害されるため gesture* のみ使う
   const preventGesture = (e: Event): void => {
@@ -110,9 +142,18 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     e.preventDefault();
   };
 
+  // カレンダー開閉等のプログラム的なスクロール補正で pinnedToBottom が誤書き換えされないよう保護する
+  const runProgrammaticScroll = (fn: () => void): void => {
+    isSyncing = true;
+    suppressScrollUntil = performance.now() + 80;
+    fn();
+    isSyncing = false;
+  };
+
   // タイムラインのドラッグでキーボードを閉じる（編集中およびアクティブな textarea 内スクロールは除外）
   const onTimelineTouchStart = (e: TouchEvent): void => {
     touchActive = true;
+    suppressScrollUntil = 0;
     if (closeAnimTargetTop !== null) {
       window.clearTimeout(closeAnimCleanupTimer);
       closeAnimCleanupTimer = 0;
@@ -169,7 +210,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
   // スクロール中は毎フレーム scrollHeight を読まず、停止時と入力フォーカス時にのみ判定する
   const onTimelineScroll = (): void => {
-    if (isSyncing) return;
+    if (isSyncing || performance.now() < suppressScrollUntil) return;
     if (closeAnimTargetTop !== null && timelineScrollEl.scrollTop <= closeAnimTargetTop + 1) {
       clearClosePad();
     }
@@ -315,6 +356,8 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   return {
     scrollTimelineToBottom,
     scrollTimelineToTop,
+    adjustAfterContentShrink,
+    runProgrammaticScroll,
     destroy: () => {
       clearClosePad();
       window.clearTimeout(scrollIdleTimer);

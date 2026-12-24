@@ -33,7 +33,7 @@ export class SettingsSheet {
     const backupBtn = document.createElement('button');
     backupBtn.type = 'button';
     backupBtn.className = 'sheet-item';
-    backupBtn.textContent = 'JSON 백업';
+    backupBtn.textContent = '기억을 보관';
     backupBtn.addEventListener('click', () => {
       this.close();
       options.onBackup();
@@ -42,7 +42,7 @@ export class SettingsSheet {
     const restoreBtn = document.createElement('button');
     restoreBtn.type = 'button';
     restoreBtn.className = 'sheet-item';
-    restoreBtn.textContent = 'JSON 복원';
+    restoreBtn.textContent = '기억을 가져오기';
 
     this.fileInputEl = document.createElement('input');
     this.fileInputEl.type = 'file';

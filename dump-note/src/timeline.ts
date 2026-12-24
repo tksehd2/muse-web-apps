@@ -8,12 +8,14 @@ export interface TimelineControllerOptions {
   getToday: () => string;
   isCalendarOpen: () => boolean;
   onEditStateChange: (editingId: number | null) => void;
+  onEditExitComplete?: (prevScrollTop: number) => void;
   onSaveEdit: (id: number, text: string) => Promise<NoteEntry | null>;
   onDeleteEdit?: (entry: NoteEntry) => Promise<boolean>;
 }
 
 const EDIT_MIN_HEIGHT_PX = 84; // 3行 (16px * 1.75 * 3)
 const EDIT_MAX_HEIGHT_PX = 168; // 6行 (16px * 1.75 * 6)
+const EDIT_EXIT_FALLBACK_MS = 145;
 const SCROLL_IDLE_DELAY_MS = 140;
 
 export class TimelineController {
@@ -31,6 +33,7 @@ export class TimelineController {
   private pulsePaused = false;
   private savingEdit = false;
   private swipingEdit = false;
+  private pendingExitFlush: (() => void) | null = null;
 
   constructor(options: TimelineControllerOptions) {
     this.options = options;
@@ -83,8 +86,15 @@ export class TimelineController {
     this.listEl.classList.toggle('is-pulse-paused', paused);
   }
 
+  private flushPendingExit(): void {
+    const flush = this.pendingExitFlush;
+    this.pendingExitFlush = null;
+    flush?.();
+  }
+
   setEntries(rows: NoteEntry[]): void {
-    this.cancelEditInternal(false);
+    this.flushPendingExit();
+    this.cancelEditInternal(false, false);
     this.entries = [...rows];
     this.renderAll();
   }
@@ -121,7 +131,7 @@ export class TimelineController {
     }
   }
 
-  // 編集完了後に該当行だけテキスト表示へ戻す
+  // 編集完了後に 120Hz 退場アニメーションを経て該当行だけテキスト表示へ戻す
   replaceEntry(updated: NoteEntry): void {
     const prevTextarea = this.editTextareaEl;
     const idx = this.entries.findIndex((e) => e.id === updated.id);
@@ -138,11 +148,7 @@ export class TimelineController {
     this.options.onEditStateChange(null);
 
     if (row) {
-      this.unwrapEditingRow(row);
-      const bodySlot = row.querySelector<HTMLElement>('.tl-body');
-      if (bodySlot) {
-        this.restoreReadBodyWithSettle(bodySlot, updated);
-      }
+      this.startRowExitAnimation(row, updated);
     }
   }
 
@@ -156,6 +162,7 @@ export class TimelineController {
 
   // 該当行だけ DOM から取り除き、先頭行・末尾行の接続線とパルス表示を整合させる
   removeEntry(id: number): void {
+    this.flushPendingExit();
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx === -1) return;
     this.entries.splice(idx, 1);
@@ -192,15 +199,15 @@ export class TimelineController {
     }
   }
 
-  // ユーザーがキーボードを直接閉じたときに編集モードも終了する（保存中・左スワイプ中は除外）
+  // ユーザーがキーボードを直接閉じたときに編集モードも滑らかに終了する（保存中・左スワイプ中は除外）
   handleKeyboardClosed(): void {
     if (this.editingId === null) return;
     if (this.savingEdit || this.swipingEdit) return;
-    this.cancelEdit();
+    this.cancelEdit(true);
   }
 
-  cancelEdit(): void {
-    this.cancelEditInternal(true);
+  cancelEdit(animated = false): void {
+    this.cancelEditInternal(true, animated);
   }
 
   private restoreReadBodyWithSettle(bodySlot: HTMLElement, entry: NoteEntry): void {
@@ -217,7 +224,63 @@ export class TimelineController {
     );
   }
 
-  private cancelEditInternal(notify: boolean): void {
+  private finishRowToRead(row: HTMLLIElement, entry: NoteEntry, settle: boolean): void {
+    const prevScrollTop = this.scrollEl.scrollTop;
+    this.unwrapEditingRow(row);
+    const bodySlot = row.querySelector<HTMLElement>('.tl-body');
+    if (bodySlot) {
+      if (settle) {
+        this.restoreReadBodyWithSettle(bodySlot, entry);
+      } else {
+        bodySlot.replaceChildren(this.createReadBody(entry));
+      }
+    }
+    if (settle) {
+      this.options.onEditExitComplete?.(prevScrollTop);
+    }
+  }
+
+  private startRowExitAnimation(row: HTMLLIElement, entry: NoteEntry): void {
+    this.flushPendingExit();
+    const box = row.querySelector<HTMLElement>('.edit-box');
+    const reducedMotion =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!box || reducedMotion) {
+      this.finishRowToRead(row, entry, true);
+      return;
+    }
+
+    let done = false;
+    const finish = (settle: boolean): void => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      box.removeEventListener('animationend', onAnimEnd);
+      if (this.pendingExitFlush === flushImmediate) {
+        this.pendingExitFlush = null;
+      }
+      if (!row.isConnected) return;
+      this.finishRowToRead(row, entry, settle);
+    };
+
+    const onAnimEnd = (e: AnimationEvent): void => {
+      if (e.target === box) {
+        finish(true);
+      }
+    };
+
+    const flushImmediate = (): void => {
+      finish(false);
+    };
+
+    this.pendingExitFlush = flushImmediate;
+    box.addEventListener('animationend', onAnimEnd);
+    box.classList.add('is-exiting');
+    const timer = window.setTimeout(() => finish(true), EDIT_EXIT_FALLBACK_MS);
+  }
+
+  private cancelEditInternal(notify: boolean, animated: boolean): void {
     if (this.editingId === null) return;
     const prevId = this.editingId;
     const prevRow = this.editRowEl;
@@ -230,21 +293,27 @@ export class TimelineController {
     this.swipingEdit = false;
     prevTextarea?.blur();
 
-    if (prevRow) {
-      this.unwrapEditingRow(prevRow);
-      const entry = this.entries.find((e) => e.id === prevId);
-      const bodySlot = prevRow.querySelector<HTMLElement>('.tl-body');
-      if (entry && bodySlot) {
-        this.restoreReadBodyWithSettle(bodySlot, entry);
-      }
-    }
     if (notify) {
       this.options.onEditStateChange(null);
+    }
+
+    if (prevRow) {
+      const entry = this.entries.find((e) => e.id === prevId);
+      if (entry) {
+        if (animated) {
+          this.startRowExitAnimation(prevRow, entry);
+        } else {
+          this.finishRowToRead(prevRow, entry, notify);
+        }
+      } else {
+        this.unwrapEditingRow(prevRow);
+      }
     }
   }
 
   // 日付跨ぎ・カレンダー切替時に各行のタップ可否を更新する
   refreshEditability(): void {
+    this.flushPendingExit();
     if (this.entries.length === 0) return;
     for (const entry of this.entries) {
       if (entry.id === this.editingId) continue;
@@ -398,9 +467,10 @@ export class TimelineController {
 
   private startEditSync(entry: NoteEntry): void {
     if (this.options.isCalendarOpen()) return;
+    this.flushPendingExit();
     if (this.editingId === entry.id) return;
     if (this.editingId !== null) {
-      this.cancelEditInternal(false);
+      this.cancelEditInternal(false, false);
     }
 
     const row = this.listEl.querySelector<HTMLLIElement>(`li[data-id="${entry.id}"]`);
@@ -480,7 +550,7 @@ export class TimelineController {
         if (!e.repeat) void submitEdit();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        this.cancelEdit();
+        this.cancelEdit(true);
       }
     });
 
@@ -491,7 +561,7 @@ export class TimelineController {
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn-outlined';
     cancelBtn.textContent = '취소';
-    cancelBtn.addEventListener('click', () => this.cancelEdit());
+    cancelBtn.addEventListener('click', () => this.cancelEdit(true));
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';

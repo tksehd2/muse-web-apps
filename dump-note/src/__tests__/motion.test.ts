@@ -57,7 +57,9 @@ describe('SettingsSheet slide animation', () => {
     });
 
     const versionEl = overlayEl.querySelector('.sheet-version');
-    expect(versionEl?.textContent).toMatch(/^v\d+\.\d+\.\d+/);
+    expect(versionEl?.textContent).toMatch(/^\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}$/);
+    const items = Array.from(overlayEl.querySelectorAll('.sheet-item')).map((el) => el.textContent);
+    expect(items).toEqual(['기억을 보관', '기억을 가져오기']);
 
     sheet.open();
     expect(overlayEl.hidden).toBe(false);

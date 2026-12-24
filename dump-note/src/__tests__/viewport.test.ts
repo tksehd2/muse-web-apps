@@ -203,4 +203,54 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
 
     ctrl.destroy();
   });
+
+  it('smoothly glides scrollTop on adjustAfterContentShrink and preserves scroll during runProgrammaticScroll', () => {
+    const vv = new FakeVisualViewport(844);
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><ol id="list"></ol></main></div>`;
+    const appShellEl = document.getElementById('shell')!;
+    const timelineScrollEl = document.getElementById('scroll')!;
+    const timelineListEl = document.getElementById('list')!;
+
+    let contentHeight = 1000;
+    Object.defineProperty(timelineScrollEl, 'scrollHeight', {
+      get: () => contentHeight,
+      configurable: true,
+    });
+    Object.defineProperty(timelineScrollEl, 'clientHeight', { value: 680, configurable: true });
+    timelineScrollEl.scrollTop = 450; // 縮小前の最下部想定
+
+    const scrollToSpy = vi.fn(({ top }: { top?: number }) => {
+      if (typeof top === 'number') {
+        timelineScrollEl.scrollTop = top;
+      }
+    });
+    timelineScrollEl.scrollTo = scrollToSpy as unknown as typeof timelineScrollEl.scrollTo;
+
+    const ctrl = setupViewport({
+      appShellEl,
+      timelineScrollEl,
+      timelineListEl,
+      isEditing: () => false,
+      ensureEditVisible: vi.fn(),
+    });
+
+    // 編集ボックス退場で scrollHeight が縮んだとき、450 -> 320(1000-680) へ 120Hz smooth scroll で戻る
+    ctrl.adjustAfterContentShrink(450);
+    expect(timelineListEl.style.minHeight).toBe('1130px');
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 320, behavior: 'smooth' });
+    timelineScrollEl.dispatchEvent(new Event('scroll'));
+    expect(timelineListEl.style.minHeight).toBe('');
+
+    // カレンダー開閉のプログラムスクロール補正はエラーなく実行され、位置を正確に維持できる
+    contentHeight = 1270;
+    ctrl.runProgrammaticScroll(() => {
+      timelineScrollEl.scrollTop = 590;
+    });
+    expect(timelineScrollEl.scrollTop).toBe(590);
+
+    ctrl.destroy();
+  });
 });

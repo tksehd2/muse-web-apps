@@ -124,7 +124,12 @@ async function bootstrap(): Promise<void> {
   const getToday = (): string => todayStr();
 
   const updateComposerVisibility = (): void => {
-    composerWrapEl.hidden = calendarOpen || timeline.getEditingId() !== null;
+    const shouldHide = calendarOpen || timeline.getEditingId() !== null;
+    composerWrapEl.classList.toggle('is-hidden', shouldHide);
+    composerWrapEl.setAttribute('aria-hidden', String(shouldHide));
+    if ('inert' in composerWrapEl) {
+      composerWrapEl.inert = shouldHide;
+    }
   };
 
   const updateComposerUi = (): void => {
@@ -198,6 +203,9 @@ async function bootstrap(): Promise<void> {
       updateComposerVisibility();
       renderHeader();
     },
+    onEditExitComplete: (prevScrollTop) => {
+      viewport.adjustAfterContentShrink(prevScrollTop);
+    },
     onSaveEdit: async (id, text) => {
       try {
         return await db.updateEntryText(id, text);
@@ -261,15 +269,19 @@ async function bootstrap(): Promise<void> {
   });
 
   // カレンダー開閉時の上部パディングを差分調整し、タイムラインの見た目位置を 1px も跳ねさせない
+  // ※ パディング変更前に scrollTop を読むことで、縮小時のブラウザ自動クランプとの二重減算を防ぐ
   let currentCalPad = 0;
   const applyCalendarPad = (nextPad: number): void => {
     const delta = nextPad - currentCalPad;
     if (delta === 0) return;
     currentCalPad = nextPad;
-    timelineListEl.style.setProperty('--cal-pad', `${nextPad}px`);
-    if (timelineScrollEl.scrollTop > 0 || delta > 0) {
-      timelineScrollEl.scrollTop = Math.max(0, timelineScrollEl.scrollTop + delta);
-    }
+    viewport.runProgrammaticScroll(() => {
+      const prevScrollTop = timelineScrollEl.scrollTop;
+      timelineListEl.style.setProperty('--cal-pad', `${nextPad}px`);
+      if (prevScrollTop > 0 || delta > 0) {
+        timelineScrollEl.scrollTop = Math.max(0, prevScrollTop + delta);
+      }
+    });
   };
 
   const calendar = new CalendarController({

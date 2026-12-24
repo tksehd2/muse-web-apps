@@ -130,6 +130,7 @@ textarea {
   height: var(--vp-h);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--bg);
   max-width: 680px;
   margin: 0 auto;
@@ -389,8 +390,12 @@ button.header-title:active {
 .timeline-list {
   list-style: none;
   margin: 0;
-  padding: calc(8px + var(--cal-pad, 0px)) 16px 8px;
+  padding: calc(8px + var(--cal-pad, 0px)) 16px calc(98px + max(8px, env(safe-area-inset-bottom)));
   min-height: calc(100% + 1px);
+}
+
+[data-keyboard='open'] .timeline-list {
+  padding-bottom: 106px;
 }
 
 .tl-row {
@@ -543,17 +548,31 @@ button.header-title:active {
   }
 }
 
+@keyframes edit-box-exit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.985);
+  }
+}
+
 @keyframes tl-body-settle {
   from {
-    opacity: 0.35;
+    opacity: 0.01;
+    transform: translate3d(0, 4px, 0);
   }
   to {
     opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .tl-body.is-settling {
-  animation: tl-body-settle 180ms ease-out;
+  animation: tl-body-settle 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
 }
 
 /* 編集行の全幅左スワイプ削除レイヤー */
@@ -615,6 +634,12 @@ button.header-title:active {
   box-shadow: var(--composer-shadow);
   transform-origin: top center;
   animation: edit-box-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.edit-box.is-exiting {
+  pointer-events: none;
+  animation: edit-box-exit 140ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  will-change: transform, opacity;
 }
 
 .edit-ta-wrap {
@@ -696,11 +721,30 @@ button.header-title:active {
   opacity: 0.45;
 }
 
-/* 下部固定入力ボックス */
+/* 下部固定入力ボックス（CoreAnimation 120Hz の transform + opacity で開閉し、タイムライン高さを揺らさない） */
 .composer-wrap {
-  flex-shrink: 0;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
   padding: 8px 16px max(8px, env(safe-area-inset-bottom));
   background: var(--bg);
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease-out;
+  will-change: transform, opacity;
+}
+
+.composer-wrap.is-hidden {
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 170ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 140ms ease-in;
 }
 
 [data-keyboard='open'] .composer-wrap {
@@ -785,7 +829,7 @@ button.header-title:active {
   background: var(--bg);
   border-radius: 16px 16px 0 0;
   box-shadow: var(--sheet-shadow);
-  padding: 8px 0 max(12px, env(safe-area-inset-bottom));
+  padding: 8px 0 max(22px, env(safe-area-inset-bottom));
   transform: translate3d(0, 100%, 0);
   transition: transform 200ms cubic-bezier(0.4, 0, 1, 1);
   will-change: transform;
@@ -871,13 +915,16 @@ button.header-title:active {
 
 .sheet-version {
   position: absolute;
-  right: 16px;
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 14px);
+  left: 0;
+  right: 0;
+  bottom: max(6px, calc(env(safe-area-inset-bottom, 0px) - 20px));
   margin: 0;
   padding: 0;
+  text-align: center;
   font-size: 11px;
   line-height: 1;
   color: var(--dim);
+  opacity: 0.72;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }

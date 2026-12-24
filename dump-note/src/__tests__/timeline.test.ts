@@ -177,8 +177,10 @@ describe('TimelineController', () => {
     row2.querySelector<HTMLButtonElement>('button.is-editable')!.click();
     expect(row2.classList.contains('is-editing-row')).toBe(true);
 
-    // キャンセル時に元のフラットな行構造へ復元されること
+    // キャンセル時に退場アニメーション(is-exiting)を経て元のフラットな行構造へ復元されること
     row2.querySelector<HTMLButtonElement>('.btn-outlined')!.click();
+    expect(row2.querySelector('.edit-box')?.classList.contains('is-exiting')).toBe(true);
+    vi.advanceTimersByTime(150);
     expect(row2.classList.contains('is-editing-row')).toBe(false);
     expect(row2.querySelector('.row-swipe-bg')).toBeNull();
     expect(row2.querySelector('.tl-row-fg')).toBeNull();
@@ -207,6 +209,7 @@ describe('TimelineController', () => {
     vi.advanceTimersByTime(10);
     row2.querySelector<HTMLButtonElement>('.btn-outlined')!.click();
     expect(timeline.getEditingId()).toBeNull();
+    vi.advanceTimersByTime(150);
 
     // 再度編集に入って閾値以上の左スワイプ → armed → 離すと削除＆接続線修復
     row2.querySelector<HTMLButtonElement>('button.is-editable')!.click();
@@ -261,6 +264,7 @@ describe('TimelineController', () => {
   });
 
   it('applies period line-break formatting on edit save and renders existing newlines verbatim', async () => {
+    vi.useFakeTimers();
     const { listEl, timeline, onSaveEdit } = createTimelineFixture();
     const todayIso = new Date(2026, 11, 24, 9, 0, 0).toISOString();
     // インポート済みのデータにピリオドが含まれていても表示時に再加工せず、既存改行をそのまま描画する
@@ -270,7 +274,7 @@ describe('TimelineController', () => {
     const btn = listEl.querySelector<HTMLButtonElement>('button.is-editable')!;
     expect(btn.textContent).toBe('원래 문장. 그대로\n둘째 줄.');
 
-    // 編集保存時はピリオド基準で改行を挿入し、末尾ピリオドには改行を入れない
+    // 編集保存時はピリオド基準で改行を挿入し、退場アニメーション完了後にテキスト表示へ戻る
     btn.click();
     const ta = listEl.querySelector<HTMLTextAreaElement>('textarea.edit-textarea')!;
     ta.value = '수정 첫째. 수정 둘째.';
@@ -278,6 +282,9 @@ describe('TimelineController', () => {
     await Promise.resolve();
 
     expect(onSaveEdit).toHaveBeenCalledWith(1, '수정 첫째.\n수정 둘째.');
+    expect(listEl.querySelector('.edit-box')?.classList.contains('is-exiting')).toBe(true);
+    vi.advanceTimersByTime(150);
     expect(listEl.querySelector<HTMLElement>('.tl-text')?.textContent).toBe('수정 첫째.\n수정 둘째.');
+    vi.useRealTimers();
   });
 });
