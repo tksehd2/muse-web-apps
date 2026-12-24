@@ -41,6 +41,13 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     });
     timelineScrollEl.scrollTop = 500; // 最下部 (1200 - 700)
 
+    const scrollToSpy = vi.fn(({ top }: { top?: number }) => {
+      if (typeof top === 'number') {
+        timelineScrollEl.scrollTop = top;
+      }
+    });
+    timelineScrollEl.scrollTo = scrollToSpy as unknown as typeof timelineScrollEl.scrollTo;
+
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
@@ -49,37 +56,38 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
       ensureEditVisible: vi.fn(),
     });
 
-    // キーボードが開き高さが縮小 → 同一同期ターンで +334px の逆オフセットが即適用され跳ねを防ぐ
+    // キーボードが開き高さが縮小 → ネイティブ scrollTo({ behavior: 'smooth' }) で最下部(834)へ追従する
     vv.height = 510;
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
     expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
-    expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
-    expect(timelineListEl.style.transform).toMatch(/^translate3d\(0(?:px)?, 334px, 0(?:px)?\)$/);
-    expect(timelineListEl.style.transition).toBe('none');
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 834, behavior: 'smooth' });
+    expect(timelineScrollEl.scrollTop).toBe(834);
+    expect(timelineListEl.style.transform).toBe('');
     expect(document.documentElement.dataset['keyboard']).toBe('open');
     expect(appShellEl.style.transform).toBe('');
 
-    // キーボードを閉じると scrollTop が 834 -> 500 へクランプ → 同一同期ターンで -334px が即適用
+    // キーボードを閉じる → 一時的な minHeight でクランプ落ちを防ぎ、最下部(500)へ滑らかに戻る
+    scrollToSpy.mockClear();
     vv.height = 844;
     timelineHeight = 700;
     vv.dispatchEvent(new Event('resize'));
-    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('844px');
-    expect(timelineScrollEl.scrollTop).toBe(500);
-    expect(timelineListEl.style.transform).toMatch(/^translate3d\(0(?:px)?, -334px, 0(?:px)?\)$/);
+    expect(timelineListEl.style.minHeight).toBe('1534px');
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 500, behavior: 'smooth' });
+    // 到達後の scroll イベントで一時的な minHeight が即時回収される
+    timelineScrollEl.dispatchEvent(new Event('scroll'));
+    expect(timelineListEl.style.minHeight).toBe('');
 
-    // アニメーション完了後は transform がクリアされる
-    await new Promise((r) => setTimeout(r, 300));
-    expect(timelineListEl.style.transform).toBe('');
-
-    // 上にスクロールして古い記録を閲覧中に再度開く → 位置が動かず transform も付かない
+    // 上にスクロールして古い記録を閲覧中に再度開く → 位置が動かない
     timelineScrollEl.scrollTop = 120;
     timelineScrollEl.dispatchEvent(new Event('scroll'));
-    await new Promise((r) => setTimeout(r, 130));
+    await new Promise((r) => setTimeout(r, 150));
 
+    scrollToSpy.mockClear();
     vv.height = 510;
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
+    expect(scrollToSpy).not.toHaveBeenCalled();
     expect(timelineScrollEl.scrollTop).toBe(120);
     expect(timelineListEl.style.transform).toBe('');
 
@@ -90,13 +98,15 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     const vv = new FakeVisualViewport(844);
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
 
-    document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><ol id="list"></ol></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
+    const timelineListEl = document.getElementById('list')!;
 
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
+      timelineListEl,
       isEditing: () => false,
       ensureEditVisible: vi.fn(),
     });
@@ -116,14 +126,16 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
 
-    document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><ol id="list"></ol></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
+    const timelineListEl = document.getElementById('list')!;
     const ensureEditVisible = vi.fn();
 
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
+      timelineListEl,
       isEditing: () => true,
       ensureEditVisible,
     });
@@ -140,9 +152,10 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
 
-    document.body.innerHTML = `<div id="shell"><main id="scroll"><textarea id="ta"></textarea></main></div>`;
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><ol id="list"></ol><textarea id="ta"></textarea></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
+    const timelineListEl = document.getElementById('list')!;
     const ta = document.getElementById('ta') as HTMLTextAreaElement;
     ta.focus();
 
@@ -151,6 +164,7 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
+      timelineListEl,
       isEditing: () => editing,
       ensureEditVisible: vi.fn(),
       onKeyboardClose,

@@ -1,7 +1,7 @@
 export interface ViewportControllerOptions {
   appShellEl: HTMLElement;
   timelineScrollEl: HTMLElement;
-  timelineListEl?: HTMLElement;
+  timelineListEl: HTMLElement;
   isEditing: () => boolean;
   ensureEditVisible: (smooth?: boolean) => void;
   onKeyboardClose?: () => void;
@@ -18,7 +18,14 @@ const KEYBOARD_OPEN_THRESHOLD_PX = 80;
 const DRAG_DISMISS_THRESHOLD_PX = 12;
 
 export function setupViewport(options: ViewportControllerOptions): ViewportController {
-  const { appShellEl, timelineScrollEl, timelineListEl, isEditing, ensureEditVisible, onKeyboardClose } = options;
+  const {
+    appShellEl,
+    timelineScrollEl,
+    timelineListEl,
+    isEditing,
+    ensureEditVisible,
+    onKeyboardClose,
+  } = options;
   const root = document.documentElement;
   const vv = window.visualViewport;
 
@@ -27,46 +34,31 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
+  let smoothScrollingUntil = 0;
   let scrollIdleTimer = 0;
+  let closeAnimCleanupTimer = 0;
+  let closeAnimTargetTop: number | null = null;
+  let touchActive = false;
   let touchStartY = 0;
   let trackingDragDismiss = false;
-  let listAnimRaf = 0;
-  let listAnimTimer = 0;
 
-  const cancelListAnim = (): void => {
-    if (listAnimRaf) {
-      window.cancelAnimationFrame(listAnimRaf);
-      listAnimRaf = 0;
-    }
-    window.clearTimeout(listAnimTimer);
-    listAnimTimer = 0;
-    if (timelineListEl) {
-      timelineListEl.style.transition = '';
-      timelineListEl.style.transform = '';
+  const clearClosePad = (): void => {
+    window.clearTimeout(closeAnimCleanupTimer);
+    closeAnimCleanupTimer = 0;
+    closeAnimTargetTop = null;
+    if (timelineListEl.style.minHeight) {
+      timelineListEl.style.minHeight = '';
     }
   };
 
-  // scrollTop の更新と同一同期ターンで style.transform を即座に当て、
-  // 1 フレームの跳ね・ちらつきを完全に防いだ上で 220ms で 0 へ戻す
-  const animateListDelta = (dy: number): void => {
-    if (!timelineListEl || Math.abs(dy) < 2) {
-      return;
-    }
-    cancelListAnim();
-    timelineListEl.style.transition = 'none';
-    timelineListEl.style.transform = `translate3d(0, ${Math.round(dy)}px, 0)`;
-
-    listAnimRaf = window.requestAnimationFrame(() => {
-      listAnimRaf = 0;
-      void timelineListEl.offsetHeight;
-      timelineListEl.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
-      timelineListEl.style.transform = 'translate3d(0, 0, 0)';
-      listAnimTimer = window.setTimeout(() => {
-        listAnimTimer = 0;
-        timelineListEl.style.transition = '';
-        timelineListEl.style.transform = '';
-      }, 240);
-    });
+  const scheduleClosePadCleanup = (delayMs: number): void => {
+    window.clearTimeout(closeAnimCleanupTimer);
+    closeAnimCleanupTimer = window.setTimeout(() => {
+      if (!touchActive) {
+        clearClosePad();
+        pinnedToBottom = isAtBottom();
+      }
+    }, delayMs);
   };
 
   const isAtBottom = (): boolean => {
@@ -89,6 +81,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   };
 
   const scrollTimelineToBottom = (smooth = false): void => {
+    clearClosePad();
     pinnedToBottom = true;
     window.requestAnimationFrame(() => {
       snapTimelineToBottom(smooth);
@@ -96,6 +89,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   };
 
   const scrollTimelineToTop = (): void => {
+    clearClosePad();
     isSyncing = true;
     timelineScrollEl.scrollTop = 0;
     isSyncing = false;
@@ -118,7 +112,17 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
   // タイムラインのドラッグでキーボードを閉じる（編集中およびアクティブな textarea 内スクロールは除外）
   const onTimelineTouchStart = (e: TouchEvent): void => {
-    cancelListAnim();
+    touchActive = true;
+    if (closeAnimTargetTop !== null) {
+      window.clearTimeout(closeAnimCleanupTimer);
+      closeAnimCleanupTimer = 0;
+      if (timelineScrollEl.scrollTop <= closeAnimTargetTop + 1) {
+        clearClosePad();
+      } else {
+        // 閉じるアニメーション中に触れた場合は現在位置で下端を止め、空白へのスクロールと跳ねを防ぐ
+        timelineListEl.style.minHeight = `${Math.ceil(timelineScrollEl.clientHeight + timelineScrollEl.scrollTop)}px`;
+      }
+    }
     if (isEditing()) {
       trackingDragDismiss = false;
       return;
@@ -152,18 +156,39 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   };
 
   const onTimelineTouchEnd = (): void => {
+    touchActive = false;
     trackingDragDismiss = false;
+    if (closeAnimTargetTop !== null) {
+      if (timelineScrollEl.scrollTop <= closeAnimTargetTop + 1) {
+        clearClosePad();
+      } else {
+        scheduleClosePadCleanup(350);
+      }
+    }
   };
 
   // スクロール中は毎フレーム scrollHeight を読まず、停止時と入力フォーカス時にのみ判定する
   const onTimelineScroll = (): void => {
     if (isSyncing) return;
+    if (closeAnimTargetTop !== null && timelineScrollEl.scrollTop <= closeAnimTargetTop + 1) {
+      clearClosePad();
+    }
     window.clearTimeout(scrollIdleTimer);
     scrollIdleTimer = window.setTimeout(() => {
       if (!isSyncing) {
+        if (closeAnimTargetTop !== null && !touchActive) {
+          clearClosePad();
+        }
         pinnedToBottom = isAtBottom();
       }
-    }, 100);
+    }, 120);
+  };
+
+  const onTimelineScrollEnd = (): void => {
+    if (closeAnimTargetTop !== null && !touchActive) {
+      clearClosePad();
+      pinnedToBottom = isAtBottom();
+    }
   };
 
   const onFocusIn = (e: FocusEvent): void => {
@@ -189,10 +214,16 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
     const keyboardOpen = maxObservedHeight - visualHeight > KEYBOARD_OPEN_THRESHOLD_PX;
     const wasKeyboardOpen = prevKeyboardOpen;
-    const keyboardToggled = wasKeyboardOpen !== keyboardOpen;
+    const justOpened = !wasKeyboardOpen && keyboardOpen;
+    const justClosed = wasKeyboardOpen && !keyboardOpen;
     prevKeyboardOpen = keyboardOpen;
 
+    // レイアウト拡張前のスクロール位置を保持し、キーボード閉鎖時のクランプ落ちを補間可能にする
     const prevScrollTop = timelineScrollEl.scrollTop;
+
+    if (justOpened) {
+      clearClosePad();
+    }
 
     root.style.setProperty('--vp-h', `${Math.round(visualHeight)}px`);
     appShellEl.style.transform = '';
@@ -207,27 +238,38 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       window.scrollTo(0, 0);
     }
 
-    if (wasKeyboardOpen && !keyboardOpen) {
+    let animatedClose = false;
+    if (justClosed) {
       onKeyboardClose?.();
-    }
-
-    if (isEditing() && keyboardOpen) {
-      ensureEditVisible(false);
-    } else if (pinnedToBottom) {
-      snapTimelineToBottom(false);
-    }
-
-    // キーボード開閉による scrollTop の変化分だけ CoreAnimation 120Hz (220ms) で滑らかに繋ぐ
-    if (keyboardToggled) {
-      const maxScroll = Math.max(0, timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight);
-      const nextScrollTop = Math.min(timelineScrollEl.scrollTop, maxScroll);
-      if (timelineScrollEl.scrollTop !== nextScrollTop) {
+      clearClosePad();
+      const newClientHeight = timelineScrollEl.clientHeight;
+      const newBaseScrollHeight = timelineScrollEl.scrollHeight;
+      const newBaseMaxScroll = Math.max(0, newBaseScrollHeight - newClientHeight);
+      const clampedBy = prevScrollTop - newBaseMaxScroll;
+      if (clampedBy > 2 && typeof timelineScrollEl.scrollTo === 'function') {
+        // 一時的に下端余白を確保して scrollTop の即時クランプを防ぎ、120Hz ネイティブ smooth scroll で滑らかに戻す
+        timelineListEl.style.minHeight = `${Math.ceil(newClientHeight + prevScrollTop)}px`;
         isSyncing = true;
-        timelineScrollEl.scrollTop = nextScrollTop;
+        timelineScrollEl.scrollTop = prevScrollTop;
+        void timelineScrollEl.scrollTop;
+        closeAnimTargetTop = newBaseMaxScroll;
+        smoothScrollingUntil = performance.now() + 500;
+        timelineScrollEl.scrollTo({ top: newBaseMaxScroll, behavior: 'smooth' });
         isSyncing = false;
+        scheduleClosePadCleanup(650);
+        animatedClose = true;
       }
-      const dy = nextScrollTop - prevScrollTop;
-      animateListDelta(dy);
+    }
+
+    if (justOpened) {
+      // ネイティブ smooth scroll が直後の ResizeObserver 即時スナップで打ち消されないよう保護する
+      smoothScrollingUntil = performance.now() + 360;
+    }
+    if (isEditing() && keyboardOpen) {
+      ensureEditVisible(justOpened);
+    } else if (pinnedToBottom && !animatedClose && closeAnimTargetTop === null) {
+      // キーボード展開直後はネイティブ UIScrollView の 120Hz smooth scroll で滑らかに追従する
+      snapTimelineToBottom(justOpened);
     }
   };
 
@@ -235,6 +277,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   const resizeObserver =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
+          if (performance.now() < smoothScrollingUntil || closeAnimTargetTop !== null) return;
           if (isEditing()) {
             ensureEditVisible(false);
           } else if (pinnedToBottom) {
@@ -257,6 +300,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   document.addEventListener('focusin', onFocusIn);
 
   timelineScrollEl.addEventListener('scroll', onTimelineScroll, { passive: true });
+  timelineScrollEl.addEventListener('scrollend', onTimelineScrollEnd, { passive: true });
   timelineScrollEl.addEventListener('touchstart', onTimelineTouchStart, { passive: true });
   timelineScrollEl.addEventListener('touchmove', onTimelineTouchMove, { passive: true });
   timelineScrollEl.addEventListener('touchend', onTimelineTouchEnd, { passive: true });
@@ -272,7 +316,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     scrollTimelineToBottom,
     scrollTimelineToTop,
     destroy: () => {
-      cancelListAnim();
+      clearClosePad();
       window.clearTimeout(scrollIdleTimer);
       resizeObserver?.disconnect();
       document.removeEventListener('gesturestart', preventGesture);
@@ -282,6 +326,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       document.removeEventListener('focusin', onFocusIn);
 
       timelineScrollEl.removeEventListener('scroll', onTimelineScroll);
+      timelineScrollEl.removeEventListener('scrollend', onTimelineScrollEnd);
       timelineScrollEl.removeEventListener('touchstart', onTimelineTouchStart);
       timelineScrollEl.removeEventListener('touchmove', onTimelineTouchMove);
       timelineScrollEl.removeEventListener('touchend', onTimelineTouchEnd);
