@@ -228,4 +228,35 @@ describe('TimelineController', () => {
     expect(remaining.querySelector('.tl-dot.is-pulsing')).not.toBeNull();
     vi.useRealTimers();
   });
+
+  it('ends editing on handleKeyboardClosed unless actively swiping to delete', () => {
+    const { listEl, timeline, onEditStateChange } = createTimelineFixture();
+    const todayIso = new Date(2026, 11, 24, 9, 0, 0).toISOString();
+    timeline.setEntries([{ id: 1, text: '메모', forDate: '2026-12-24', createdAt: todayIso }]);
+
+    listEl.querySelector<HTMLButtonElement>('button.is-editable')!.click();
+    expect(timeline.getEditingId()).toBe(1);
+
+    // スワイプ中にキーボードが閉じても編集は中断されず、textarea 上からのスワイプ開始でもフォーカスが維持される
+    const ta = listEl.querySelector<HTMLTextAreaElement>('textarea.edit-textarea')!;
+    const mkPtr = (type: string, x: number): PointerEvent => {
+      const ev = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 80 }) as PointerEvent;
+      Object.defineProperty(ev, 'pointerId', { value: 1 });
+      Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+      return ev;
+    };
+    ta.dispatchEvent(mkPtr('pointerdown', 300));
+    ta.dispatchEvent(mkPtr('pointermove', 250));
+    expect(document.activeElement).toBe(ta);
+    timeline.handleKeyboardClosed();
+    expect(timeline.getEditingId()).toBe(1);
+
+    // 通常状態でキーボードを直接閉じると編集終了する
+    timeline.cancelEdit();
+    listEl.querySelector<HTMLButtonElement>('button.is-editable')!.click();
+    expect(timeline.getEditingId()).toBe(1);
+    timeline.handleKeyboardClosed();
+    expect(timeline.getEditingId()).toBeNull();
+    expect(onEditStateChange).toHaveBeenLastCalledWith(null);
+  });
 });

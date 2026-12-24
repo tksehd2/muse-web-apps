@@ -3,6 +3,7 @@ export interface ViewportControllerOptions {
   timelineScrollEl: HTMLElement;
   isEditing: () => boolean;
   ensureEditVisible: () => void;
+  onKeyboardClose?: () => void;
 }
 
 export interface ViewportController {
@@ -16,12 +17,13 @@ const KEYBOARD_OPEN_THRESHOLD_PX = 80;
 const DRAG_DISMISS_THRESHOLD_PX = 12;
 
 export function setupViewport(options: ViewportControllerOptions): ViewportController {
-  const { appShellEl, timelineScrollEl, isEditing, ensureEditVisible } = options;
+  const { appShellEl, timelineScrollEl, isEditing, ensureEditVisible, onKeyboardClose } = options;
   const root = document.documentElement;
   const vv = window.visualViewport;
 
   let lastScreenWidth = window.innerWidth;
   let maxObservedHeight = vv ? vv.height : window.innerHeight;
+  let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
   let scrollIdleTimer = 0;
@@ -80,8 +82,12 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     e.preventDefault();
   };
 
-  // タイムラインのドラッグでキーボードを閉じる（アクティブな textarea 内スクロールは除外）
+  // タイムラインのドラッグでキーボードを閉じる（編集中およびアクティブな textarea 内スクロールは除外）
   const onTimelineTouchStart = (e: TouchEvent): void => {
+    if (isEditing()) {
+      trackingDragDismiss = false;
+      return;
+    }
     const active = document.activeElement;
     if (!(active instanceof HTMLTextAreaElement)) {
       trackingDragDismiss = false;
@@ -147,6 +153,9 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     }
 
     const keyboardOpen = maxObservedHeight - visualHeight > KEYBOARD_OPEN_THRESHOLD_PX;
+    const wasKeyboardOpen = prevKeyboardOpen;
+    prevKeyboardOpen = keyboardOpen;
+
     root.style.setProperty('--vp-h', `${Math.round(visualHeight)}px`);
     appShellEl.style.transform = '';
 
@@ -158,6 +167,10 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
     if (window.scrollY !== 0 || window.scrollX !== 0) {
       window.scrollTo(0, 0);
+    }
+
+    if (wasKeyboardOpen && !keyboardOpen) {
+      onKeyboardClose?.();
     }
 
     if (isEditing() && keyboardOpen) {

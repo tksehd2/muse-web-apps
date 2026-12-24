@@ -29,6 +29,7 @@ export class TimelineController {
   private scrollIdleTimer = 0;
   private pulsePaused = false;
   private savingEdit = false;
+  private swipingEdit = false;
 
   constructor(options: TimelineControllerOptions) {
     this.options = options;
@@ -121,6 +122,7 @@ export class TimelineController {
 
   // 編集完了後に該当行だけテキスト表示へ戻す
   replaceEntry(updated: NoteEntry): void {
+    const prevTextarea = this.editTextareaEl;
     const idx = this.entries.findIndex((e) => e.id === updated.id);
     if (idx !== -1) {
       this.entries[idx] = updated;
@@ -130,6 +132,8 @@ export class TimelineController {
     this.editRowEl = null;
     this.editTextareaEl = null;
     this.editWasVisible = false;
+    this.swipingEdit = false;
+    prevTextarea?.blur();
     this.options.onEditStateChange(null);
 
     if (row) {
@@ -187,6 +191,13 @@ export class TimelineController {
     }
   }
 
+  // ユーザーがキーボードを直接閉じたときに編集モードも終了する（保存中・左スワイプ中は除外）
+  handleKeyboardClosed(): void {
+    if (this.editingId === null) return;
+    if (this.savingEdit || this.swipingEdit) return;
+    this.cancelEdit();
+  }
+
   cancelEdit(): void {
     this.cancelEditInternal(true);
   }
@@ -209,11 +220,14 @@ export class TimelineController {
     if (this.editingId === null) return;
     const prevId = this.editingId;
     const prevRow = this.editRowEl;
+    const prevTextarea = this.editTextareaEl;
 
     this.editingId = null;
     this.editRowEl = null;
     this.editTextareaEl = null;
     this.editWasVisible = false;
+    this.swipingEdit = false;
+    prevTextarea?.blur();
 
     if (prevRow) {
       this.unwrapEditingRow(prevRow);
@@ -482,6 +496,10 @@ export class TimelineController {
     saveBtn.type = 'button';
     saveBtn.className = 'btn-filled';
     saveBtn.textContent = '저장';
+    // 保存ボタン押下直前の blur でキーボード閉じ判定が先走りしないようフォーカスを維持する
+    saveBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+    });
     saveBtn.addEventListener('click', () => {
       void submitEdit();
     });
@@ -520,7 +538,9 @@ export class TimelineController {
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(ta.value.length, ta.value.length);
     window.requestAnimationFrame(() => {
+      if (this.editingId !== entry.id) return;
       this.ensureEditVisible(true);
+      this.editWasVisible = true;
     });
   }
 
@@ -556,6 +576,7 @@ export class TimelineController {
       row.classList.remove('is-swiping');
       window.setTimeout(() => {
         if (!locked) {
+          this.swipingEdit = false;
           fg.style.transition = '';
           fg.style.transform = '';
           fg.style.opacity = '';
@@ -604,12 +625,10 @@ export class TimelineController {
         }
 
         locked = true;
+        this.swipingEdit = true;
         suppressNextClick = true;
         row.classList.add('is-swiping');
         fg.style.transition = 'none';
-        if (startedInTextarea) {
-          ta.blur();
-        }
         try {
           fg.setPointerCapture(e.pointerId);
         } catch {
@@ -665,6 +684,7 @@ export class TimelineController {
             }
           } finally {
             this.savingEdit = false;
+            this.swipingEdit = false;
           }
         })();
       } else {

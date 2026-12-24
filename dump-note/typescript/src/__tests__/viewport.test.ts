@@ -121,4 +121,59 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
 
     ctrl.destroy();
   });
+
+  it('fires onKeyboardClose on open->close transition and keeps keyboard open when dragging timeline during editing', () => {
+    const vv = new FakeVisualViewport(844);
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
+
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><textarea id="ta"></textarea></main></div>`;
+    const appShellEl = document.getElementById('shell')!;
+    const timelineScrollEl = document.getElementById('scroll')!;
+    const ta = document.getElementById('ta') as HTMLTextAreaElement;
+    ta.focus();
+
+    const onKeyboardClose = vi.fn();
+    let editing = true;
+    const ctrl = setupViewport({
+      appShellEl,
+      timelineScrollEl,
+      isEditing: () => editing,
+      ensureEditVisible: vi.fn(),
+      onKeyboardClose,
+    });
+
+    // 編集中にタイムラインをドラッグしてもキーボード(textarea フォーカス)は閉じない
+    const mkTouch = (type: string, y: number): Event => {
+      const ev = new Event(type, { bubbles: true });
+      Object.defineProperty(ev, 'touches', { value: [{ clientX: 100, clientY: y }] });
+      return ev;
+    };
+    timelineScrollEl.dispatchEvent(mkTouch('touchstart', 300));
+    timelineScrollEl.dispatchEvent(mkTouch('touchmove', 250));
+    expect(document.activeElement).toBe(ta);
+
+    // キーボードが開く → 閉じる遷移で onKeyboardClose が 1 回だけ呼ばれる
+    vv.height = 510;
+    vv.dispatchEvent(new Event('resize'));
+    expect(onKeyboardClose).not.toHaveBeenCalled();
+
+    vv.height = 844;
+    vv.dispatchEvent(new Event('resize'));
+    expect(onKeyboardClose).toHaveBeenCalledTimes(1);
+
+    // 既に閉じている状態でのリサイズでは再発火しない
+    vv.height = 840;
+    vv.dispatchEvent(new Event('resize'));
+    expect(onKeyboardClose).toHaveBeenCalledTimes(1);
+
+    // 非編集中はタイムラインドラッグでキーボードが閉じる
+    editing = false;
+    ta.focus();
+    timelineScrollEl.dispatchEvent(mkTouch('touchstart', 300));
+    timelineScrollEl.dispatchEvent(mkTouch('touchmove', 250));
+    expect(document.activeElement).not.toBe(ta);
+
+    ctrl.destroy();
+  });
 });

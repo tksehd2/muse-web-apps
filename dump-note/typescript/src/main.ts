@@ -188,6 +188,7 @@ async function bootstrap(): Promise<void> {
     timelineScrollEl,
     isEditing: () => timeline.getEditingId() !== null,
     ensureEditVisible: () => timeline.ensureEditVisible(),
+    onKeyboardClose: () => timeline.handleKeyboardClosed(),
   });
 
   const elastic = attachElasticScroll({
@@ -385,6 +386,7 @@ async function bootstrap(): Promise<void> {
   });
 
   menuBtn.addEventListener('click', () => {
+    timeline.cancelEdit();
     if (document.activeElement instanceof HTMLTextAreaElement) {
       document.activeElement.blur();
     }
