@@ -28,9 +28,12 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     Object.defineProperty(window, 'innerHeight', { value: 844, configurable: true });
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
 
-    document.body.innerHTML = `<div id="shell"><main id="scroll"></main></div>`;
+    document.body.innerHTML = `<div id="shell"><main id="scroll"><ol id="list"></ol></main></div>`;
     const appShellEl = document.getElementById('shell')!;
     const timelineScrollEl = document.getElementById('scroll')!;
+    const timelineListEl = document.getElementById('list')!;
+    const animateSpy = vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null }));
+    timelineListEl.animate = animateSpy as unknown as typeof timelineListEl.animate;
 
     let timelineHeight = 700;
     Object.defineProperty(timelineScrollEl, 'scrollHeight', { value: 1200, configurable: true });
@@ -43,30 +46,37 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     const ctrl = setupViewport({
       appShellEl,
       timelineScrollEl,
+      timelineListEl,
       isEditing: () => false,
       ensureEditVisible: vi.fn(),
     });
 
-    // キーボードが開き高さが縮小 → --vp-h を更新しネイティブ smooth scroll で新しい maxScroll へ追従
-    const scrollToSpy = vi.fn(({ top }: { top: number }) => {
-      timelineScrollEl.scrollTop = top;
-    });
-    timelineScrollEl.scrollTo = scrollToSpy as unknown as typeof timelineScrollEl.scrollTo;
-
+    // キーボードが開き高さが縮小 → scrollTop を即時更新し差分(+334px)を 220ms WAAPI で補間
     vv.height = 510;
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
     expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
-    expect(scrollToSpy).toHaveBeenCalledWith({ top: 834, behavior: 'smooth' });
     expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
+    expect(animateSpy).toHaveBeenLastCalledWith(
+      [{ transform: 'translate3d(0, 334px, 0)' }, { transform: 'translate3d(0, 0, 0)' }],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
     expect(document.documentElement.dataset['keyboard']).toBe('open');
     expect(appShellEl.style.transform).toBe('');
 
-    // キーボードを閉じ、上にスクロールして古い記録を閲覧中に再度開く → 位置が動かない
+    // キーボードを閉じると高さ復帰に伴い scrollTop が 834 -> 500 へクランプ → 差分(-334px)も 220ms WAAPI で滑らかに補間
     vv.height = 844;
     timelineHeight = 700;
     vv.dispatchEvent(new Event('resize'));
     expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('844px');
+    expect(timelineScrollEl.scrollTop).toBe(500);
+    expect(animateSpy).toHaveBeenLastCalledWith(
+      [{ transform: 'translate3d(0, -334px, 0)' }, { transform: 'translate3d(0, 0, 0)' }],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+
+    // 上にスクロールして古い記録を閲覧中に再度開く → 位置が動かずアニメも発火しない
+    animateSpy.mockClear();
     timelineScrollEl.scrollTop = 120;
     timelineScrollEl.dispatchEvent(new Event('scroll'));
     await new Promise((r) => setTimeout(r, 130));
@@ -75,6 +85,7 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
     expect(timelineScrollEl.scrollTop).toBe(120);
+    expect(animateSpy).not.toHaveBeenCalled();
 
     ctrl.destroy();
   });

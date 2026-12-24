@@ -198,6 +198,7 @@ async function bootstrap(): Promise<void> {
   const viewport = setupViewport({
     appShellEl,
     timelineScrollEl,
+    timelineListEl,
     isEditing: () => timeline.getEditingId() !== null,
     ensureEditVisible: (smooth) => timeline.ensureEditVisible(smooth),
     onKeyboardClose: () => timeline.handleKeyboardClosed(),

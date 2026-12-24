@@ -1,6 +1,7 @@
 export interface ViewportControllerOptions {
   appShellEl: HTMLElement;
   timelineScrollEl: HTMLElement;
+  timelineListEl?: HTMLElement;
   isEditing: () => boolean;
   ensureEditVisible: (smooth?: boolean) => void;
   onKeyboardClose?: () => void;
@@ -17,7 +18,7 @@ const KEYBOARD_OPEN_THRESHOLD_PX = 80;
 const DRAG_DISMISS_THRESHOLD_PX = 12;
 
 export function setupViewport(options: ViewportControllerOptions): ViewportController {
-  const { appShellEl, timelineScrollEl, isEditing, ensureEditVisible, onKeyboardClose } = options;
+  const { appShellEl, timelineScrollEl, timelineListEl, isEditing, ensureEditVisible, onKeyboardClose } = options;
   const root = document.documentElement;
   const vv = window.visualViewport;
 
@@ -26,10 +27,36 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
-  let smoothScrollingUntil = 0;
   let scrollIdleTimer = 0;
   let touchStartY = 0;
   let trackingDragDismiss = false;
+  let activeListAnim: Animation | null = null;
+
+  const cancelListAnim = (): void => {
+    if (activeListAnim) {
+      activeListAnim.cancel();
+      activeListAnim = null;
+    }
+  };
+
+  // scrollTop の差分だけ Web Animations API (CoreAnimation 120Hz) で 220ms 補間する
+  const animateListDelta = (dy: number): void => {
+    if (!timelineListEl || Math.abs(dy) < 2 || typeof timelineListEl.animate !== 'function') {
+      return;
+    }
+    cancelListAnim();
+    const anim = timelineListEl.animate(
+      [{ transform: `translate3d(0, ${Math.round(dy)}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
+    activeListAnim = anim;
+    anim.onfinish = () => {
+      if (activeListAnim === anim) activeListAnim = null;
+    };
+    anim.oncancel = () => {
+      if (activeListAnim === anim) activeListAnim = null;
+    };
+  };
 
   const isAtBottom = (): boolean => {
     const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
@@ -80,6 +107,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
   // タイムラインのドラッグでキーボードを閉じる（編集中およびアクティブな textarea 内スクロールは除外）
   const onTimelineTouchStart = (e: TouchEvent): void => {
+    cancelListAnim();
     if (isEditing()) {
       trackingDragDismiss = false;
       return;
@@ -150,7 +178,10 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
 
     const keyboardOpen = maxObservedHeight - visualHeight > KEYBOARD_OPEN_THRESHOLD_PX;
     const wasKeyboardOpen = prevKeyboardOpen;
+    const keyboardToggled = wasKeyboardOpen !== keyboardOpen;
     prevKeyboardOpen = keyboardOpen;
+
+    const prevScrollTop = timelineScrollEl.scrollTop;
 
     root.style.setProperty('--vp-h', `${Math.round(visualHeight)}px`);
     appShellEl.style.transform = '';
@@ -169,16 +200,23 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       onKeyboardClose?.();
     }
 
-    const justOpened = !wasKeyboardOpen && keyboardOpen;
-    if (justOpened) {
-      // ネイティブ smooth scroll が直後の ResizeObserver 即時スナップで打ち消されないよう保護する
-      smoothScrollingUntil = performance.now() + 360;
-    }
     if (isEditing() && keyboardOpen) {
-      ensureEditVisible(justOpened);
+      ensureEditVisible(false);
     } else if (pinnedToBottom) {
-      // キーボード展開直後はネイティブ UIScrollView の 120Hz smooth scroll で滑らかに追従する
-      snapTimelineToBottom(justOpened);
+      snapTimelineToBottom(false);
+    }
+
+    // キーボード開閉による scrollTop の変化分だけ CoreAnimation 120Hz (220ms) で滑らかに繋ぐ
+    if (keyboardToggled) {
+      const maxScroll = Math.max(0, timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight);
+      const nextScrollTop = Math.min(timelineScrollEl.scrollTop, maxScroll);
+      if (timelineScrollEl.scrollTop !== nextScrollTop) {
+        isSyncing = true;
+        timelineScrollEl.scrollTop = nextScrollTop;
+        isSyncing = false;
+      }
+      const dy = nextScrollTop - prevScrollTop;
+      animateListDelta(dy);
     }
   };
 
@@ -186,7 +224,6 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   const resizeObserver =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
-          if (performance.now() < smoothScrollingUntil) return;
           if (isEditing()) {
             ensureEditVisible(false);
           } else if (pinnedToBottom) {
@@ -224,6 +261,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     scrollTimelineToBottom,
     scrollTimelineToTop,
     destroy: () => {
+      cancelListAnim();
       window.clearTimeout(scrollIdleTimer);
       resizeObserver?.disconnect();
       document.removeEventListener('gesturestart', preventGesture);
