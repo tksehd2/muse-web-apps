@@ -47,11 +47,17 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
       ensureEditVisible: vi.fn(),
     });
 
-    // キーボードが開き高さが縮小 → --vp-h を更新し最下部閲覧中なので新しい maxScroll へ追従
+    // キーボードが開き高さが縮小 → --vp-h を更新しネイティブ smooth scroll で新しい maxScroll へ追従
+    const scrollToSpy = vi.fn(({ top }: { top: number }) => {
+      timelineScrollEl.scrollTop = top;
+    });
+    timelineScrollEl.scrollTo = scrollToSpy as unknown as typeof timelineScrollEl.scrollTo;
+
     vv.height = 510;
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
     expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 834, behavior: 'smooth' });
     expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
     expect(document.documentElement.dataset['keyboard']).toBe('open');
     expect(appShellEl.style.transform).toBe('');

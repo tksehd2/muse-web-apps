@@ -199,7 +199,7 @@ async function bootstrap(): Promise<void> {
     appShellEl,
     timelineScrollEl,
     isEditing: () => timeline.getEditingId() !== null,
-    ensureEditVisible: () => timeline.ensureEditVisible(),
+    ensureEditVisible: (smooth) => timeline.ensureEditVisible(smooth),
     onKeyboardClose: () => timeline.handleKeyboardClosed(),
   });
 
@@ -213,6 +213,18 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  // カレンダー開閉時の上部パディングを差分調整し、タイムラインの見た目位置を 1px も跳ねさせない
+  let currentCalPad = 0;
+  const applyCalendarPad = (nextPad: number): void => {
+    const delta = nextPad - currentCalPad;
+    if (delta === 0) return;
+    currentCalPad = nextPad;
+    timelineListEl.style.setProperty('--cal-pad', `${nextPad}px`);
+    if (timelineScrollEl.scrollTop > 0 || delta > 0) {
+      timelineScrollEl.scrollTop = Math.max(0, timelineScrollEl.scrollTop + delta);
+    }
+  };
+
   const calendar = new CalendarController({
     containerEl: calendarEl,
     getSelectedDate: () => selectedDate,
@@ -225,6 +237,9 @@ async function bootstrap(): Promise<void> {
       if (calendarOpen) {
         renderHeader(month, count);
       }
+    },
+    onHeightChange: (heightPx) => {
+      applyCalendarPad(heightPx);
     },
     onRequestClose: () => {
       closeCalendar();

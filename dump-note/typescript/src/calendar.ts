@@ -15,6 +15,7 @@ export interface CalendarControllerOptions {
   loadCountsRange: (from: string, toInclusive: string) => Promise<Map<string, number>>;
   onSelectDate: (date: string) => void;
   onMonthChange: (month: MonthRef, monthCount: number) => void;
+  onHeightChange?: (heightPx: number) => void;
   onRequestClose?: () => void;
 }
 
@@ -32,7 +33,8 @@ export class CalendarController {
   private loadedRangeKey: string | null = null;
   private downScrollLeft = 0;
   private scrollRaf = 0;
-  private animRaf = 0;
+  private animIdleTimer = 0;
+  private animSafetyTimer = 0;
   private closeTimer = 0;
   private isAnimatingScroll = false;
   private open = false;
@@ -213,7 +215,7 @@ export class CalendarController {
 
     if (wasHidden) {
       this.containerEl.classList.remove('is-open');
-      // 閉じた状態（0fr）を確定させてから展開アニメーションを開始する
+      // 画面上外 (-100%) の初期状態を確定させてから CoreAnimation transform でスライドインさせる
       void this.containerEl.offsetHeight;
       this.containerEl.classList.add('is-open');
     }
@@ -235,10 +237,11 @@ export class CalendarController {
       this.containerEl.removeEventListener('transitionend', onEnd);
       if (!this.open) {
         this.containerEl.hidden = true;
+        this.options.onHeightChange?.(0);
       }
     };
     const onEnd = (e: TransitionEvent): void => {
-      if (e.target === this.containerEl && e.propertyName === 'grid-template-rows') {
+      if (e.target === this.containerEl && e.propertyName === 'transform') {
         finish();
       }
     };
@@ -269,22 +272,20 @@ export class CalendarController {
   }
 
   private cancelScrollAnimation(): void {
-    if (this.animRaf) {
-      window.cancelAnimationFrame(this.animRaf);
-      this.animRaf = 0;
-    }
+    window.clearTimeout(this.animIdleTimer);
+    window.clearTimeout(this.animSafetyTimer);
+    this.animIdleTimer = 0;
+    this.animSafetyTimer = 0;
     if (this.isAnimatingScroll) {
       this.isAnimatingScroll = false;
       this.scrollerEl.classList.remove('is-animating');
     }
   }
 
-  // scroll-snap を一時解除して Flutter と同じ 300ms easeOut で滑らかに月移動する
-  private animateScrollLeft(targetLeft: number, durationMs = 300): Promise<void> {
+  // ネイティブ UIScrollView の smooth scroll (120Hz) を完了まで途中切断せず待機する
+  private animateScrollLeft(targetLeft: number): Promise<void> {
     this.cancelScrollAnimation();
-    const startLeft = this.scrollerEl.scrollLeft;
-    const distance = targetLeft - startLeft;
-    if (Math.abs(distance) < 1) {
+    if (Math.abs(targetLeft - this.scrollerEl.scrollLeft) < 1) {
       this.scrollerEl.scrollLeft = targetLeft;
       return Promise.resolve();
     }
@@ -293,28 +294,40 @@ export class CalendarController {
     this.scrollerEl.classList.add('is-animating');
 
     return new Promise<void>((resolve) => {
-      const startTime = performance.now();
-      const step = (now: number): void => {
-        if (!this.open || !this.isAnimatingScroll) {
-          resolve();
+      const finish = (): void => {
+        window.clearTimeout(this.animIdleTimer);
+        window.clearTimeout(this.animSafetyTimer);
+        this.animIdleTimer = 0;
+        this.animSafetyTimer = 0;
+        this.scrollerEl.removeEventListener('scroll', onScrollProgress);
+        this.scrollerEl.removeEventListener('scrollend', finish);
+        if (this.open) {
+          this.scrollerEl.scrollLeft = targetLeft;
+        }
+        this.isAnimatingScroll = false;
+        this.scrollerEl.classList.remove('is-animating');
+        resolve();
+      };
+
+      const onScrollProgress = (): void => {
+        window.clearTimeout(this.animIdleTimer);
+        if (Math.abs(this.scrollerEl.scrollLeft - targetLeft) < 1.5) {
+          finish();
           return;
         }
-        const elapsed = now - startTime;
-        const t = Math.min(1, elapsed / durationMs);
-        const eased = 1 - (1 - t) * (1 - t) * (1 - t); // easeOutCubic
-        this.scrollerEl.scrollLeft = startLeft + distance * eased;
-
-        if (t < 1) {
-          this.animRaf = window.requestAnimationFrame(step);
-        } else {
-          this.animRaf = 0;
-          this.scrollerEl.scrollLeft = targetLeft;
-          this.isAnimatingScroll = false;
-          this.scrollerEl.classList.remove('is-animating');
-          resolve();
-        }
+        this.animIdleTimer = window.setTimeout(finish, 130);
       };
-      this.animRaf = window.requestAnimationFrame(step);
+
+      this.scrollerEl.addEventListener('scroll', onScrollProgress, { passive: true });
+      this.scrollerEl.addEventListener('scrollend', finish, { once: true });
+      this.animSafetyTimer = window.setTimeout(finish, 900);
+
+      if (typeof this.scrollerEl.scrollTo === 'function') {
+        this.scrollerEl.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      } else {
+        this.scrollerEl.scrollLeft = targetLeft;
+        finish();
+      }
     });
   }
 
@@ -337,7 +350,7 @@ export class CalendarController {
     if (inCurrentWindow) {
       const targetLeft = (offsetFromCenter + WINDOW_RADIUS) * width;
       if (smooth) {
-        await this.animateScrollLeft(targetLeft, 300);
+        await this.animateScrollLeft(targetLeft);
       } else {
         this.scrollerEl.scrollLeft = targetLeft;
       }
@@ -354,7 +367,7 @@ export class CalendarController {
       return;
     }
 
-    // 大きく離れた月へ戻る場合も、隣接月へ滑らかにアニメーションしてから窓を再構築する
+    // 大きく離れた月へ戻る場合も隣接月からネイティブ smooth scroll で戻す
     this.windowCenter = { ...month };
     this.loadedRangeKey = null;
     await this.ensureCountsLoaded();
@@ -365,7 +378,7 @@ export class CalendarController {
     this.renderWindow(addMonths(month, -direction));
     this.scrollerEl.scrollLeft = startOffset * width;
     if (smooth) {
-      await this.animateScrollLeft(WINDOW_RADIUS * width, 300);
+      await this.animateScrollLeft(WINDOW_RADIUS * width);
     } else {
       this.scrollerEl.scrollLeft = WINDOW_RADIUS * width;
     }
@@ -373,8 +386,12 @@ export class CalendarController {
   }
 
   private syncHeight(): void {
-    const height = weeksInMonth(this.currentMonth) * WEEK_ROW_HEIGHT_PX;
-    this.scrollerEl.style.height = `${height}px`;
+    const scrollerHeight = weeksInMonth(this.currentMonth) * WEEK_ROW_HEIGHT_PX;
+    this.scrollerEl.style.height = `${scrollerHeight}px`;
+    if (this.open) {
+      const totalHeight = Math.round(this.containerEl.getBoundingClientRect().height) || scrollerHeight + 28;
+      this.options.onHeightChange?.(totalHeight);
+    }
   }
 
   private async ensureCountsLoaded(): Promise<void> {

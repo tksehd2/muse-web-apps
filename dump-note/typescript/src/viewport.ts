@@ -2,7 +2,7 @@ export interface ViewportControllerOptions {
   appShellEl: HTMLElement;
   timelineScrollEl: HTMLElement;
   isEditing: () => boolean;
-  ensureEditVisible: () => void;
+  ensureEditVisible: (smooth?: boolean) => void;
   onKeyboardClose?: () => void;
 }
 
@@ -26,6 +26,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   let prevKeyboardOpen = false;
   let pinnedToBottom = true;
   let isSyncing = false;
+  let smoothScrollingUntil = 0;
   let scrollIdleTimer = 0;
   let touchStartY = 0;
   let trackingDragDismiss = false;
@@ -36,28 +37,23 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     return timelineScrollEl.scrollTop >= maxScroll - BOTTOM_THRESHOLD_PX;
   };
 
-  const snapTimelineToBottomSync = (): void => {
+  const snapTimelineToBottom = (smooth = false): void => {
     const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
     if (maxScroll <= 0) return;
     if (timelineScrollEl.scrollTop >= maxScroll - 1) return;
     isSyncing = true;
-    timelineScrollEl.scrollTop = maxScroll;
+    if (smooth && typeof timelineScrollEl.scrollTo === 'function') {
+      timelineScrollEl.scrollTo({ top: maxScroll, behavior: 'smooth' });
+    } else {
+      timelineScrollEl.scrollTop = maxScroll;
+    }
     isSyncing = false;
   };
 
   const scrollTimelineToBottom = (smooth = false): void => {
     pinnedToBottom = true;
     window.requestAnimationFrame(() => {
-      const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
-      if (maxScroll <= 0) return;
-      if (timelineScrollEl.scrollTop >= maxScroll - 1) return;
-      isSyncing = true;
-      if (smooth && typeof timelineScrollEl.scrollTo === 'function') {
-        timelineScrollEl.scrollTo({ top: maxScroll, behavior: 'smooth' });
-      } else {
-        timelineScrollEl.scrollTop = maxScroll;
-      }
-      isSyncing = false;
+      snapTimelineToBottom(smooth);
     });
   };
 
@@ -173,10 +169,16 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       onKeyboardClose?.();
     }
 
+    const justOpened = !wasKeyboardOpen && keyboardOpen;
+    if (justOpened) {
+      // ネイティブ smooth scroll が直後の ResizeObserver 即時スナップで打ち消されないよう保護する
+      smoothScrollingUntil = performance.now() + 360;
+    }
     if (isEditing() && keyboardOpen) {
-      ensureEditVisible();
+      ensureEditVisible(justOpened);
     } else if (pinnedToBottom) {
-      snapTimelineToBottomSync();
+      // キーボード展開直後はネイティブ UIScrollView の 120Hz smooth scroll で滑らかに追従する
+      snapTimelineToBottom(justOpened);
     }
   };
 
@@ -184,10 +186,11 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   const resizeObserver =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => {
+          if (performance.now() < smoothScrollingUntil) return;
           if (isEditing()) {
-            ensureEditVisible();
+            ensureEditVisible(false);
           } else if (pinnedToBottom) {
-            snapTimelineToBottomSync();
+            snapTimelineToBottom(false);
           }
         })
       : null;
@@ -216,16 +219,11 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   vv?.addEventListener('resize', syncViewport);
 
   syncViewport();
-  // 初回レイアウト確定後にのみ高さトランジションを有効にし、起動時の不要なアニメーションを防ぐ
-  const readyRaf = window.requestAnimationFrame(() => {
-    appShellEl.classList.add('is-ready');
-  });
 
   return {
     scrollTimelineToBottom,
     scrollTimelineToTop,
     destroy: () => {
-      window.cancelAnimationFrame(readyRaf);
       window.clearTimeout(scrollIdleTimer);
       resizeObserver?.disconnect();
       document.removeEventListener('gesturestart', preventGesture);

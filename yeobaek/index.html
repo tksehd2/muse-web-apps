@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" id="themeColorMeta" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161615">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="여백">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" href="./icons/Icon-192.png">
   <link rel="icon" type="image/png" href="./favicon.png">
   <title>여백</title>
-  <script type="module" crossorigin src="./assets/index-_7E6-4Qn.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-zdpeFNHC.css">
+  <script type="module" crossorigin src="./assets/index-DSIwW3-B.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-D5RXRvx2.css">
 </head>
 <body>
   <div class="app-shell" id="appShell">
@@ -31,11 +31,13 @@
       <button type="button" class="icon-btn" id="calToggleBtn" aria-label="캘린더" aria-pressed="false"></button>
     </header>
 
-    <section class="calendar-section" id="calendarSection" hidden></section>
+    <div class="app-body">
+      <section class="calendar-section" id="calendarSection" hidden></section>
 
-    <main class="timeline-scroll" id="timelineScroll" aria-label="타임라인">
-      <ol class="timeline-list" id="timelineList"></ol>
-    </main>
+      <main class="timeline-scroll" id="timelineScroll" aria-label="타임라인">
+        <ol class="timeline-list" id="timelineList"></ol>
+      </main>
+    </div>
 
     <div class="composer-wrap" id="composerWrap">
       <div class="composer">

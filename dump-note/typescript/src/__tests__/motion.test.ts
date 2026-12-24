@@ -137,7 +137,8 @@ describe('CalendarController smooth jump and unfold animation', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
-  it('animates scrollLeft smoothly via requestAnimationFrame instead of jumping immediately', async () => {
+  it('animates scrollLeft via native scrollTo smooth scroll without cutting off early', async () => {
+    vi.useFakeTimers();
     document.body.innerHTML = `<section id="cal" hidden></section>`;
     const containerEl = document.getElementById('cal')!;
 
@@ -152,38 +153,29 @@ describe('CalendarController smooth jump and unfold animation', () => {
 
     const scrollerEl = containerEl.querySelector<HTMLElement>('.cal-scroller')!;
     Object.defineProperty(scrollerEl, 'clientWidth', { value: 390, configurable: true });
+    const scrollToSpy = vi.fn();
+    scrollerEl.scrollTo = scrollToSpy as unknown as typeof scrollerEl.scrollTo;
 
     await cal.showForMonth({ year: 2026, month: 10 });
-    const startLeft = scrollerEl.scrollLeft; // 10月 = index 12 * 390 = 4680
-    expect(startLeft).toBe(12 * 390);
-
-    const frames: FrameRequestCallback[] = [];
-    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      frames.push(cb);
-      return frames.length;
-    });
-    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    expect(scrollerEl.scrollLeft).toBe(12 * 390);
 
     const jumpPromise = cal.jumpToMonth({ year: 2026, month: 12 }, true);
-    // 開始直後はまだ目的地へ瞬間移動していない
-    expect(scrollerEl.scrollLeft).toBe(startLeft);
-    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
-    expect(frames).toHaveLength(1);
-
-    // 150ms 時点（中間フレーム）では開始位置と目的地の中間にある
-    frames.shift()!(1150);
     const targetLeft = 14 * 390;
-    expect(scrollerEl.scrollLeft).toBeGreaterThan(startLeft);
-    expect(scrollerEl.scrollLeft).toBeLessThan(targetLeft);
+    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
+    expect(scrollToSpy).toHaveBeenCalledWith({ left: targetLeft, behavior: 'smooth' });
 
-    // 300ms 時点で目的地に到達し is-animating が外れる
-    frames.shift()!(1300);
+    // スクロール進行中は途中切断されず、scrollend 発火で確定する
+    scrollerEl.scrollLeft = 13 * 390;
+    scrollerEl.dispatchEvent(new Event('scroll'));
+    vi.advanceTimersByTime(80);
+    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
+
+    scrollerEl.scrollLeft = targetLeft;
+    scrollerEl.dispatchEvent(new Event('scrollend'));
     await jumpPromise;
     expect(scrollerEl.scrollLeft).toBe(targetLeft);
     expect(scrollerEl.classList.contains('is-animating')).toBe(false);
-
-    rafSpy.mockRestore();
-    nowSpy.mockRestore();
+    vi.useRealTimers();
   });
 });
 

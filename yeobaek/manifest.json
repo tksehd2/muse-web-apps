@@ -3,8 +3,6 @@
   "short_name": "여백",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#FAFAFA",
-  "theme_color": "#FAFAFA",
   "description": "머릿속 기억과 생각을 그대로 덤프하는 노트 앱",
   "orientation": "portrait-primary",
   "icons": [
