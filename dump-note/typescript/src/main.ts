@@ -186,6 +186,8 @@ async function bootstrap(): Promise<void> {
   const viewport = setupViewport({
     appShellEl,
     timelineScrollEl,
+    timelineListEl,
+    composerWrapEl,
     isEditing: () => timeline.getEditingId() !== null,
     ensureEditVisible: () => timeline.ensureEditVisible(),
     onKeyboardClose: () => timeline.handleKeyboardClosed(),
@@ -203,6 +205,7 @@ async function bootstrap(): Promise<void> {
 
   const calendar = new CalendarController({
     containerEl: calendarEl,
+    timelineEl: timelineScrollEl,
     getSelectedDate: () => selectedDate,
     getToday,
     loadCountsRange: (from, to) => db.countsBetween(from, to),

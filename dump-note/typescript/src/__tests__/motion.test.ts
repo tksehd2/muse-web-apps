@@ -74,14 +74,17 @@ describe('SettingsSheet slide animation', () => {
   });
 });
 
-describe('CalendarController smooth jump and unfold animation', () => {
-  it('unfolds with is-open class on show and hides after fold transition', async () => {
+describe('CalendarController GPU FLIP unfold and native smooth jump', () => {
+  it('unfolds with GPU translate3d FLIP on show and hides after fold transition', async () => {
     vi.useFakeTimers();
-    document.body.innerHTML = `<section id="cal" hidden></section>`;
+    document.body.innerHTML = `<section id="cal" hidden></section><main id="tl"></main>`;
     const containerEl = document.getElementById('cal')!;
+    const timelineEl = document.getElementById('tl')!;
+    vi.spyOn(containerEl, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 260));
 
     const cal = new CalendarController({
       containerEl,
+      timelineEl,
       getSelectedDate: () => '2026-12-24',
       getToday: () => '2026-12-24',
       loadCountsRange: async () => new Map(),
@@ -91,14 +94,21 @@ describe('CalendarController smooth jump and unfold animation', () => {
 
     await cal.showForMonth({ year: 2026, month: 12 });
     expect(containerEl.hidden).toBe(false);
-    expect(containerEl.classList.contains('is-open')).toBe(true);
+    expect(containerEl.style.transition).toContain('transform');
+    expect(timelineEl.style.transition).toContain('transform');
+
+    vi.advanceTimersByTime(300);
+    expect(containerEl.style.transform).toBe('');
+    expect(timelineEl.style.transform).toBe('');
 
     cal.hide();
-    expect(containerEl.classList.contains('is-open')).toBe(false);
     expect(containerEl.hidden).toBe(false);
+    expect(containerEl.style.transform).toMatch(/^translate3d\(0(?:px)?, -260px, 0(?:px)?\)$/);
+    expect(timelineEl.style.transform).toMatch(/^translate3d\(0(?:px)?, -260px, 0(?:px)?\)$/);
 
     vi.advanceTimersByTime(250);
     expect(containerEl.hidden).toBe(true);
+    expect(timelineEl.style.transform).toBe('');
     vi.useRealTimers();
   });
 
@@ -137,7 +147,8 @@ describe('CalendarController smooth jump and unfold animation', () => {
     expect(onRequestClose).toHaveBeenCalledTimes(1);
   });
 
-  it('animates scrollLeft smoothly via requestAnimationFrame instead of jumping immediately', async () => {
+  it('delegates smooth month jump to native scrollTo while temporarily disabling scroll-snap', async () => {
+    vi.useFakeTimers();
     document.body.innerHTML = `<section id="cal" hidden></section>`;
     const containerEl = document.getElementById('cal')!;
 
@@ -152,38 +163,23 @@ describe('CalendarController smooth jump and unfold animation', () => {
 
     const scrollerEl = containerEl.querySelector<HTMLElement>('.cal-scroller')!;
     Object.defineProperty(scrollerEl, 'clientWidth', { value: 390, configurable: true });
+    const scrollToSpy = vi.fn();
+    scrollerEl.scrollTo = scrollToSpy as unknown as typeof scrollerEl.scrollTo;
 
     await cal.showForMonth({ year: 2026, month: 10 });
-    const startLeft = scrollerEl.scrollLeft; // 10月 = index 12 * 390 = 4680
-    expect(startLeft).toBe(12 * 390);
-
-    const frames: FrameRequestCallback[] = [];
-    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
-      frames.push(cb);
-      return frames.length;
-    });
-    const nowSpy = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    expect(scrollerEl.scrollLeft).toBe(12 * 390);
 
     const jumpPromise = cal.jumpToMonth({ year: 2026, month: 12 }, true);
-    // 開始直後はまだ目的地へ瞬間移動していない
-    expect(scrollerEl.scrollLeft).toBe(startLeft);
-    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
-    expect(frames).toHaveLength(1);
-
-    // 150ms 時点（中間フレーム）では開始位置と目的地の中間にある
-    frames.shift()!(1150);
     const targetLeft = 14 * 390;
-    expect(scrollerEl.scrollLeft).toBeGreaterThan(startLeft);
-    expect(scrollerEl.scrollLeft).toBeLessThan(targetLeft);
+    expect(scrollerEl.classList.contains('is-animating')).toBe(true);
+    expect(scrollToSpy).toHaveBeenCalledWith({ left: targetLeft, behavior: 'smooth' });
 
-    // 300ms 時点で目的地に到達し is-animating が外れる
-    frames.shift()!(1300);
+    // scrollend 発火でスナップが復帰し目的地に確定する
+    scrollerEl.dispatchEvent(new Event('scrollend'));
     await jumpPromise;
     expect(scrollerEl.scrollLeft).toBe(targetLeft);
     expect(scrollerEl.classList.contains('is-animating')).toBe(false);
-
-    rafSpy.mockRestore();
-    nowSpy.mockRestore();
+    vi.useRealTimers();
   });
 });
 
