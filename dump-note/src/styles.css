@@ -520,6 +520,11 @@ button.header-title:active {
   line-height: 1;
 }
 
+.tl-key-noun {
+  font-size: 1.3em;
+  line-height: 1;
+}
+
 .tl-added-badge {
   display: inline-block;
   margin-top: 4px;
@@ -1008,3 +1013,4 @@ button.header-title:active {
 .toast-action:active {
   transform: scale(0.94);
 }
+

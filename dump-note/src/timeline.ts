@@ -1,5 +1,5 @@
 import { addedLabel, canEditEntry, formatTime, splitFirstChar } from './date';
-import { formatNoteText } from './text';
+import { findKeyNoun, formatNoteText } from './text';
 import type { NoteEntry } from './types';
 
 export interface TimelineControllerOptions {
@@ -789,6 +789,20 @@ export class TimelineController {
   }
 
   private appendRichText(parent: HTMLElement, text: string): void {
+    // 核心名詞が見つかればそれを大きく表示し、なければ先頭文字を大きくする。
+    // 行DOM生成時に一度だけ判定するのでスクロール中の再判定は起きない。
+    const key = findKeyNoun(text);
+    if (key) {
+      const before = text.slice(0, key.index);
+      const after = text.slice(key.index + key.word.length);
+      if (before) parent.append(document.createTextNode(before));
+      const keySpan = document.createElement('span');
+      keySpan.className = 'tl-key-noun';
+      keySpan.textContent = key.word;
+      parent.append(keySpan);
+      if (after) parent.append(document.createTextNode(after));
+      return;
+    }
     const [head, rest] = splitFirstChar(text);
     if (!head) return;
     const firstSpan = document.createElement('span');
@@ -800,3 +814,4 @@ export class TimelineController {
     }
   }
 }
+
