@@ -259,4 +259,25 @@ describe('TimelineController', () => {
     expect(timeline.getEditingId()).toBeNull();
     expect(onEditStateChange).toHaveBeenLastCalledWith(null);
   });
+
+  it('applies period line-break formatting on edit save and renders existing newlines verbatim', async () => {
+    const { listEl, timeline, onSaveEdit } = createTimelineFixture();
+    const todayIso = new Date(2026, 11, 24, 9, 0, 0).toISOString();
+    // インポート済みのデータにピリオドが含まれていても表示時に再加工せず、既存改行をそのまま描画する
+    timeline.setEntries([
+      { id: 1, text: '원래 문장. 그대로\n둘째 줄.', forDate: '2026-12-24', createdAt: todayIso },
+    ]);
+    const btn = listEl.querySelector<HTMLButtonElement>('button.is-editable')!;
+    expect(btn.textContent).toBe('원래 문장. 그대로\n둘째 줄.');
+
+    // 編集保存時はピリオド基準で改行を挿入し、末尾ピリオドには改行を入れない
+    btn.click();
+    const ta = listEl.querySelector<HTMLTextAreaElement>('textarea.edit-textarea')!;
+    ta.value = '수정 첫째. 수정 둘째.';
+    listEl.querySelector<HTMLButtonElement>('.btn-filled')!.click();
+    await Promise.resolve();
+
+    expect(onSaveEdit).toHaveBeenCalledWith(1, '수정 첫째.\n수정 둘째.');
+    expect(listEl.querySelector<HTMLElement>('.tl-text')?.textContent).toBe('수정 첫째.\n수정 둘째.');
+  });
 });

@@ -48,8 +48,10 @@ export function parseBackupJson(raw: string): NewNoteEntry[] {
   return rows;
 }
 
-export async function shareOrDownloadBackup(json: string, today: string): Promise<void> {
-  const filename = `yeobaek-${today}.json`;
+export const BACKUP_FILENAME = 'yeobaek-backup.json';
+
+export async function shareOrDownloadBackup(json: string): Promise<void> {
+  const filename = BACKUP_FILENAME;
   const blob = new Blob([json], { type: 'application/json' });
 
   // iOS Safari / PWA ではネイティブ共有シートでファイルを渡せる

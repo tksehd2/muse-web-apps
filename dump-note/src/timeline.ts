@@ -1,4 +1,5 @@
 import { addedLabel, canEditEntry, formatTime, splitFirstChar } from './date';
+import { formatNoteText } from './text';
 import type { NoteEntry } from './types';
 
 export interface TimelineControllerOptions {
@@ -457,12 +458,12 @@ export class TimelineController {
 
     const submitEdit = async (): Promise<void> => {
       if (this.savingEdit) return;
-      const trimmed = ta.value.trim();
-      if (!trimmed) return;
+      const formatted = formatNoteText(ta.value);
+      if (!formatted) return;
       this.savingEdit = true;
       saveBtn.disabled = true;
       try {
-        const updated = await this.options.onSaveEdit(entry.id, trimmed);
+        const updated = await this.options.onSaveEdit(entry.id, formatted);
         if (updated) {
           this.replaceEntry(updated);
         }

@@ -7,6 +7,7 @@ import { NoteDatabase, requestPersistentStorage } from './db';
 import { attachElasticScroll } from './elastic';
 import { setupButtonFeedback } from './feedback';
 import { SettingsSheet, ToastPresenter } from './sheet';
+import { formatNoteText } from './text';
 import { TimelineController } from './timeline';
 import type { MonthRef } from './types';
 import { setupViewport } from './viewport';
@@ -344,7 +345,7 @@ async function bootstrap(): Promise<void> {
 
   const submit = async (): Promise<void> => {
     if (submitting) return;
-    const text = composerInputEl.value.trim();
+    const text = formatNoteText(composerInputEl.value);
     if (!text) return;
 
     submitting = true;
@@ -432,7 +433,7 @@ async function bootstrap(): Promise<void> {
         try {
           const all = await db.allEntries();
           const json = buildBackupJson(all);
-          await shareOrDownloadBackup(json, getToday());
+          await shareOrDownloadBackup(json);
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           toast.show(`백업 오류: ${msg}`);
