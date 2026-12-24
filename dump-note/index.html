@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" id="themeColorMeta" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161615">
   <meta name="mobile-web-app-capable" content="yes">
@@ -16,8 +15,9 @@
   <title>여백</title>
 </head>
 <body>
+  <div class="status-bar-fill" id="statusBarFill" aria-hidden="true"></div>
   <div class="app-shell" id="appShell">
-    <header class="app-header">
+    <header class="app-header" id="appHeader">
       <div id="headerTitleSlot" style="flex:1;min-width:0;display:flex;"></div>
       <button type="button" class="icon-btn" id="menuBtn" aria-label="메뉴">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

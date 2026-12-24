@@ -109,6 +109,18 @@ textarea {
   display: none !important;
 }
 
+/* iOS 26/27 スタンドアロン PWA の上部ステータスバー色サンプリング用固定レイヤー */
+.status-bar-fill {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+  pointer-events: none;
+  z-index: 6;
+}
+
 /* アプリ全体シェル（top:0 固定・高さは visualViewport.height を直接反映し二重差し引きと跳ねを防ぐ） */
 .app-shell {
   position: fixed;
@@ -123,9 +135,10 @@ textarea {
   margin: 0 auto;
 }
 
-/* ヘッダー */
+/* ヘッダー（safe-area-inset-top が 0px の端末でも fixedContainerEdges 候補になるよう sticky を付与） */
 .app-header {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: 5;
   flex-shrink: 0;
   display: flex;

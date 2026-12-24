@@ -37,24 +37,69 @@ function mustEl<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-function syncThemeColorMeta(): void {
-  const meta = document.getElementById('themeColorMeta');
-  if (!meta || typeof window.matchMedia !== 'function') return;
+function syncThemeAppearance(statusBarFillEl: HTMLElement, appHeaderEl: HTMLElement): void {
+  if (typeof window.matchMedia !== 'function') return;
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  const apply = (): void => {
-    meta.setAttribute('content', mq.matches ? '#161615' : '#FAFAFA');
+  let lastDark = mq.matches;
+  let needsResumeNudge = false;
+  let nudgeRaf = 0;
+  let settleTimer = 0;
+
+  const setColors = (bg: string): void => {
+    document.documentElement.style.backgroundColor = bg;
+    document.body.style.backgroundColor = bg;
+    statusBarFillEl.style.backgroundColor = bg;
+    appHeaderEl.style.backgroundColor = bg;
   };
-  apply();
-  mq.addEventListener('change', apply);
+
+  // iOS Safari / PWA はコントロールセンターでのテーマ切替直後に上部色サンプリングが遅延することがあるため、
+  // 視覚的に判別不能な 1/255 差分で 1 フレームだけ再評価を促し正確なテーマ色へ戻す
+  const applyWithNudge = (): void => {
+    const dark = mq.matches;
+    lastDark = dark;
+    const target = dark ? '#161615' : '#FAFAFA';
+    const nudge = dark ? '#161616' : '#FAFAFB';
+    window.cancelAnimationFrame(nudgeRaf);
+    setColors(nudge);
+    nudgeRaf = window.requestAnimationFrame(() => {
+      nudgeRaf = 0;
+      setColors(target);
+    });
+  };
+
+  setColors(lastDark ? '#161615' : '#FAFAFA');
+
+  mq.addEventListener('change', () => {
+    applyWithNudge();
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(applyWithNudge, 350);
+    if (document.visibilityState !== 'visible' || !document.hasFocus()) {
+      needsResumeNudge = true;
+    }
+  });
+
+  const onResume = (): void => {
+    if (document.visibilityState !== 'visible') return;
+    if (!needsResumeNudge && mq.matches === lastDark) return;
+    needsResumeNudge = false;
+    window.clearTimeout(settleTimer);
+    applyWithNudge();
+  };
+
+  document.addEventListener('visibilitychange', onResume);
+  window.addEventListener('focus', onResume);
+  window.addEventListener('pageshow', onResume);
 }
 
 async function bootstrap(): Promise<void> {
-  syncThemeColorMeta();
   setupButtonFeedback();
   const db = new NoteDatabase();
   void requestPersistentStorage();
 
+  const statusBarFillEl = mustEl<HTMLElement>('statusBarFill');
   const appShellEl = mustEl<HTMLElement>('appShell');
+  const appHeaderEl = mustEl<HTMLElement>('appHeader');
+  syncThemeAppearance(statusBarFillEl, appHeaderEl);
   const headerTitleSlot = mustEl<HTMLElement>('headerTitleSlot');
   const menuBtn = mustEl<HTMLButtonElement>('menuBtn');
   const calToggleBtn = mustEl<HTMLButtonElement>('calToggleBtn');
