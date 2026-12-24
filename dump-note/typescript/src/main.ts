@@ -281,7 +281,7 @@ async function bootstrap(): Promise<void> {
       timeline.appendEntry(created);
       calendar.incrementCount(selectedDate);
       renderHeader();
-      viewport.scrollTimelineToBottom();
+      viewport.scrollTimelineToBottom(true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.show(`저장 오류: ${msg}`);

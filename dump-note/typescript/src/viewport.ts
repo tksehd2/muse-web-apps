@@ -6,7 +6,7 @@ export interface ViewportControllerOptions {
 }
 
 export interface ViewportController {
-  scrollTimelineToBottom: () => void;
+  scrollTimelineToBottom: (smooth?: boolean) => void;
   scrollTimelineToTop: () => void;
   destroy: () => void;
 }
@@ -43,10 +43,19 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     isSyncing = false;
   };
 
-  const scrollTimelineToBottom = (): void => {
+  const scrollTimelineToBottom = (smooth = false): void => {
     pinnedToBottom = true;
     window.requestAnimationFrame(() => {
-      snapTimelineToBottomSync();
+      const maxScroll = timelineScrollEl.scrollHeight - timelineScrollEl.clientHeight;
+      if (maxScroll <= 0) return;
+      if (timelineScrollEl.scrollTop >= maxScroll - 1) return;
+      isSyncing = true;
+      if (smooth && typeof timelineScrollEl.scrollTo === 'function') {
+        timelineScrollEl.scrollTo({ top: maxScroll, behavior: 'smooth' });
+      } else {
+        timelineScrollEl.scrollTop = maxScroll;
+      }
+      isSyncing = false;
     });
   };
 
@@ -194,11 +203,16 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
   vv?.addEventListener('resize', syncViewport);
 
   syncViewport();
+  // 初回レイアウト確定後にのみ高さトランジションを有効にし、起動時の不要なアニメーションを防ぐ
+  const readyRaf = window.requestAnimationFrame(() => {
+    appShellEl.classList.add('is-ready');
+  });
 
   return {
     scrollTimelineToBottom,
     scrollTimelineToTop,
     destroy: () => {
+      window.cancelAnimationFrame(readyRaf);
       window.clearTimeout(scrollIdleTimer);
       resizeObserver?.disconnect();
       document.removeEventListener('gesturestart', preventGesture);

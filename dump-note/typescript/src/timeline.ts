@@ -46,14 +46,16 @@ export class TimelineController {
     this.scrollEl.addEventListener(
       'scroll',
       () => {
-        this.pauseDotPulse(true);
-        window.clearTimeout(this.scrollIdleTimer);
-        this.scrollIdleTimer = window.setTimeout(() => {
-          this.userScrolling = false;
-          if (!this.options.isCalendarOpen()) {
-            this.pauseDotPulse(false);
-          }
-        }, SCROLL_IDLE_DELAY_MS);
+        if (this.userScrolling) {
+          this.pauseDotPulse(true);
+          window.clearTimeout(this.scrollIdleTimer);
+          this.scrollIdleTimer = window.setTimeout(() => {
+            this.userScrolling = false;
+            if (!this.options.isCalendarOpen()) {
+              this.pauseDotPulse(false);
+            }
+          }, SCROLL_IDLE_DELAY_MS);
+        }
 
         this.checkEditVisibilityOnScroll();
       },

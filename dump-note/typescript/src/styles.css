@@ -120,6 +120,10 @@ textarea {
   margin: 0 auto;
 }
 
+.app-shell.is-ready {
+  transition: height 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* ヘッダー */
 .app-header {
   flex-shrink: 0;
@@ -431,8 +435,7 @@ button.header-title:active {
 }
 
 .timeline-list.is-pulse-paused .tl-dot.is-pulsing {
-  animation: none;
-  opacity: 1;
+  animation-play-state: paused;
 }
 
 .tl-body {
