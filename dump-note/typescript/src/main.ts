@@ -51,6 +51,7 @@ async function bootstrap(): Promise<void> {
   const timelineListEl = mustEl<HTMLOListElement>('timelineList');
   const composerWrapEl = mustEl<HTMLElement>('composerWrap');
   const composerInputEl = mustEl<HTMLTextAreaElement>('composerInput');
+  const composerShieldEl = mustEl<HTMLButtonElement>('composerShield');
   const sendBtnEl = mustEl<HTMLButtonElement>('sendBtn');
   const sheetOverlayEl = mustEl<HTMLElement>('sheetOverlay');
   const toastEl = mustEl<HTMLElement>('toast');
@@ -300,6 +301,22 @@ async function bootstrap(): Promise<void> {
     if (e.detail === 0) {
       void submit();
     }
+  });
+
+  // 非フォーカス時の直接タップを避け、click 内の focus({ preventScroll: true }) でキーボードのみ開く
+  composerShieldEl.addEventListener('click', () => {
+    composerShieldEl.hidden = true;
+    composerInputEl.focus({ preventScroll: true });
+    const len = composerInputEl.value.length;
+    composerInputEl.setSelectionRange(len, len);
+  });
+
+  composerInputEl.addEventListener('focus', () => {
+    composerShieldEl.hidden = true;
+  });
+
+  composerInputEl.addEventListener('blur', () => {
+    composerShieldEl.hidden = false;
   });
 
   composerInputEl.addEventListener('input', () => {

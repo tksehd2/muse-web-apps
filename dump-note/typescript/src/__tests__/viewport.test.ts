@@ -47,11 +47,11 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
       ensureEditVisible: vi.fn(),
     });
 
-    // キーボードが開き高さが縮小 → --kb-h を更新し最下部閲覧中なので新しい maxScroll へ追従
+    // キーボードが開き高さが縮小 → --vp-h を更新し最下部閲覧中なので新しい maxScroll へ追従
     vv.height = 510;
     timelineHeight = 366;
     vv.dispatchEvent(new Event('resize'));
-    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('334px');
+    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
     expect(timelineScrollEl.scrollTop).toBe(834); // 1200 - 366
     expect(document.documentElement.dataset['keyboard']).toBe('open');
     expect(appShellEl.style.transform).toBe('');
@@ -60,7 +60,7 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     vv.height = 844;
     timelineHeight = 700;
     vv.dispatchEvent(new Event('resize'));
-    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('0px');
+    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('844px');
     timelineScrollEl.scrollTop = 120;
     timelineScrollEl.dispatchEvent(new Event('scroll'));
     await new Promise((r) => setTimeout(r, 130));
@@ -93,7 +93,7 @@ describe('setupViewport (top-locked shell + ResizeObserver bottom anchoring)', (
     vv.dispatchEvent(new Event('resize'));
 
     expect(appShellEl.style.transform).toBe('');
-    expect(document.documentElement.style.getPropertyValue('--kb-h')).toBe('334px');
+    expect(document.documentElement.style.getPropertyValue('--vp-h')).toBe('510px');
 
     ctrl.destroy();
   });

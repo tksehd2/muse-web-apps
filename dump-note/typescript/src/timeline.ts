@@ -397,12 +397,35 @@ export class TimelineController {
     const box = document.createElement('div');
     box.className = 'edit-box';
 
+    const taWrap = document.createElement('div');
+    taWrap.className = 'edit-ta-wrap';
+
     const ta = document.createElement('textarea');
     ta.className = 'edit-textarea';
     ta.setAttribute('aria-label', '기록 수정');
     ta.setAttribute('enterkeyhint', 'send');
     ta.rows = 3;
     ta.value = entry.text;
+
+    const editShield = document.createElement('button');
+    editShield.type = 'button';
+    editShield.className = 'focus-shield';
+    editShield.tabIndex = -1;
+    editShield.setAttribute('aria-hidden', 'true');
+    editShield.hidden = true;
+    editShield.addEventListener('click', () => {
+      editShield.hidden = true;
+      ta.focus({ preventScroll: true });
+      const len = ta.value.length;
+      ta.setSelectionRange(len, len);
+    });
+    ta.addEventListener('focus', () => {
+      editShield.hidden = true;
+    });
+    ta.addEventListener('blur', () => {
+      editShield.hidden = false;
+    });
+    taWrap.append(ta, editShield);
 
     let prevHeight = EDIT_MIN_HEIGHT_PX;
     const resizeTextarea = (adjustScroll = false): void => {
@@ -462,7 +485,7 @@ export class TimelineController {
     });
 
     actions.append(cancelBtn, saveBtn);
-    box.append(ta, actions);
+    box.append(taWrap, actions);
     bodySlot.replaceChildren(box);
 
     // 編集中の 1 行だけ画面全幅スワイプ層で一時ラップし、時刻・点・線・カードを一体でスライドさせる

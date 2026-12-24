@@ -122,7 +122,7 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
     }
   };
 
-  // Flutter Web と同じく app-shell は画面全高に固定し、キーボード高のみ --kb-h (padding-bottom) へ反映する
+  // app-shell は top:0 に固定し、実測の visualViewport.height を --vp-h へ直接反映する
   const syncViewport = (): void => {
     if (window.innerWidth !== lastScreenWidth) {
       lastScreenWidth = window.innerWidth;
@@ -132,19 +132,13 @@ export function setupViewport(options: ViewportControllerOptions): ViewportContr
       );
     }
 
-    const layoutHeight = document.documentElement.clientHeight || window.innerHeight;
-    const visualHeight = vv ? vv.height : layoutHeight;
-    if (layoutHeight > maxObservedHeight) {
-      maxObservedHeight = layoutHeight;
-    }
+    const visualHeight = vv ? vv.height : window.innerHeight;
     if (visualHeight > maxObservedHeight) {
       maxObservedHeight = visualHeight;
     }
 
-    const kbHeight = Math.max(0, Math.round(maxObservedHeight - visualHeight));
-    const keyboardOpen = kbHeight > KEYBOARD_OPEN_THRESHOLD_PX;
-
-    root.style.setProperty('--kb-h', `${keyboardOpen ? kbHeight : 0}px`);
+    const keyboardOpen = maxObservedHeight - visualHeight > KEYBOARD_OPEN_THRESHOLD_PX;
+    root.style.setProperty('--vp-h', `${Math.round(visualHeight)}px`);
     appShellEl.style.transform = '';
 
     if (keyboardOpen) {

@@ -54,10 +54,20 @@ describe('TimelineController', () => {
 
     // 同期クリック直後に待機なしでフォーカスが移っていることを検証する
     btn!.click();
-    const ta = listEl.querySelector<HTMLTextAreaElement>('textarea.edit-textarea');
+    const ta = listEl.querySelector<HTMLTextAreaElement>('textarea.edit-textarea')!;
+    const shield = listEl.querySelector<HTMLButtonElement>('.focus-shield')!;
     expect(ta).not.toBeNull();
     expect(document.activeElement).toBe(ta);
+    expect(shield.hidden).toBe(true);
     expect(onEditStateChange).toHaveBeenCalledWith(1);
+
+    // キーボードを閉じた(blur)後はフォーカスシールドが再有効化され、再タップで preventScroll 付きフォーカスされる
+    ta.blur();
+    expect(shield.hidden).toBe(false);
+    const focusSpy = vi.spyOn(ta, 'focus');
+    shield.click();
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    expect(shield.hidden).toBe(true);
   });
 
   it('prevents editing for entries written on previous days or when calendar is open', () => {
