@@ -27,14 +27,14 @@ function progress(p:{status:string,file?:string,loaded?:number}){
   if(!file) return
   const label=file.includes('tokenizer')?'Tokenizer':file.includes('onnx')?'Model':'Configuration'
   if(p.status==='initiate'||p.status==='download') report(label+' · Loading '+file)
-  if(p.status==='progress' && file.endsWith('onnx_data')){
+  if(p.status==='progress' && file.endsWith('model_quantized.onnx')){
     const mb=Math.floor((p.loaded??0)/1e6)
     if(mb!==lastMB) report('Model · Loading weights · '+mb+' MB')
     lastMB=mb
   }
   if(p.status==='done'){
     lastFile=file
-    report(file.endsWith('onnx_data')?'Weights loaded · Preparing ONNX runtime and session':label+' · Loaded '+file)
+    report(file.endsWith('model_quantized.onnx')?'Weights loaded · Preparing ONNX runtime and session':label+' · Loaded '+file)
   }
 }
 function failure(e:unknown){
@@ -43,10 +43,10 @@ function failure(e:unknown){
 }
 self.addEventListener('unhandledrejection',e=>failure(e.reason))
 async function load(){
-  report('Loading Gemma files…')
+  report('Loading SmolLM2 files…')
   const start = now()
-  const generator = await pipeline('text-generation','onnx-community/gemma-3-270m-it-ONNX',{
-    dtype:'q4', device:'wasm',
+  const generator = await pipeline('text-generation','HuggingFaceTB/SmolLM2-135M-Instruct',{
+    dtype:'q8', device:'wasm',
     progress_callback: progress
   })
   report('ONNX session ready')

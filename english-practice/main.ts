@@ -94,7 +94,7 @@ function fail(message:string){
   worker?.terminate()
   worker=undefined
   const stage=info.textContent
-  info.textContent=['Check failed · Please retry', 'Transformers.js 4.3.2 · Q4 · WASM', 'Last event: '+stage, message].join('\n')
+  info.textContent=['Check failed · Please retry', 'Transformers.js 4.3.2 · SmolLM2-135M · Q8 · WASM', 'Last event: '+stage, message].join('\n')
   busy(false)
 }
 function run(test:boolean){
@@ -103,7 +103,7 @@ function run(test:boolean){
   clear()
   busy(true)
   if(test) results.textContent=''
-  info.textContent=worker?'Checking…':'Preparing Gemma…'
+  info.textContent=worker?'Checking…':'Preparing SmolLM2…'
   let count=0,hits=0,total=0,correct=false
   try{
     worker??=new Worker(new URL('./engine.ts',import.meta.url),{type:'module'})
