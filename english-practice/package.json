@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "build": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts && vite build && node -e \"require('fs').renameSync('release/app.html','index.html')\""
+    "build": "tsc --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck main.ts engine.ts && vite build && node -e \"require('fs').renameSync('release/app.html','index.html')\""
   },
   "keywords": [],
   "author": "",
@@ -11,7 +11,6 @@
   "type": "module",
   "dependencies": {
     "@huggingface/transformers": "^3.7.2",
-    "harper.js": "^3.2.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

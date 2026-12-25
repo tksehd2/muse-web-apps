@@ -1,1 +1,0 @@
-import{t}from"./BinaryModule-DMhzYB6c-DxausGoR.js";var e=new URL(`/muse-web-apps/english-practice/release/assets/harper_wasm_bg-BnO2gAsz.wasm`,``+import.meta.url).href,n=t.create(e,`full`);export{n as binary};

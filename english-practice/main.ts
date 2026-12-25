@@ -28,78 +28,117 @@ What did you do before breakfast?
 Who do you usually eat dinner with?
 What's your favorite place to visit?
 Why are you studying English?`.split('\n')
-
+const cases = [
+  ['I had rice yesterday.','yes'],['I played soccer yesterday.','no'],
+  ['I will eat rice tomorrow.','no'],["I didn't eat anything.",'yes'],
+  ['I had a sandwich.','yes'],['I had rice.','yes'],
+  ['I had a sandwich yesterday.','yes'],['Just pizza.','yes'],
+  ['I eat rice yesterday.','no'],['I ate pizza yesterday.','yes']
+]
+const get = (s:string)=>document.querySelector<HTMLElement>(s)!
+const box = get('section')
+const info = get('#status')
+const time = get('#time')
+const results = get('#results')
 const input = document.querySelector('textarea')!
-const result = document.querySelector('section')!
-const check = document.querySelector<HTMLButtonElement>('#check')!
-const next = document.querySelector<HTMLButtonElement>('#next')!
-let index = 0
-function show() {
-  document.querySelector('small')!.textContent = (index+1)+' / '+questions.length
-  document.querySelector('progress')!.value = index+1
-  document.querySelector('h1')!.textContent = questions[index]
-  input.value = result.textContent = ''
-  next.textContent = index===questions.length-1 ? '最初に戻る' : '次の質問 →'
+let worker:Worker|undefined
+let index=0, init=0
+function clear(){
+  box.replaceChildren()
+  time.textContent=info.textContent=''
+}
+function show(){
+  clear()
+  input.value=''
+  get('small').textContent=(index+1)+' / '+questions.length
+  document.querySelector('progress')!.value=index+1
+  get('h1').textContent=questions[index]
+  get('#next').textContent=index===questions.length-1?'Restart':'Next →'
 }
 show()
-next.onclick = () => { index=(index+1)%questions.length; show() }
-input.oninput = () => { result.textContent = '' }
+input.oninput=clear
+get('#next').onclick=()=>{index=(index+1)%questions.length;show()}
+function add(tag:string,text:string){
+  const el=document.createElement(tag)
+  el.textContent=text
+  box.append(el)
+  return el
+}
 
-async function load(name:string) {
-  const {env,AutoTokenizer,AutoModelForSequenceClassification} = await import('@huggingface/transformers')
-  env.allowLocalModels = false
-  env.backends.onnx.wasm!.numThreads = 1
-  const id = 'Xenova/ms-marco-'+name+'-v2'
-  const tokenizer = await AutoTokenizer.from_pretrained(id)
-  const model = await AutoModelForSequenceClassification.from_pretrained(id,{dtype:'q8',device:'wasm'})
-  return async (question:string,answer:string) => {
-    const output = await model(tokenizer(question,{text_pair:answer}))
-    const score = Number(output.logits.data[0])
-    if (!Number.isFinite(score)) throw Error('スコアを取得できません')
-    return score
+// 共通する単語は残し、提案と異なる箇所だけを強調する
+function compare(answer:string,suggestion:string){
+  const split=(s:string)=>s.match(/[a-zA-Z'’]+|\s+|./gu)??[]
+  const a=split(answer),b=split(suggestion)
+  const table=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1))
+  for(let i=a.length-1;i>=0;i--) for(let j=b.length-1;j>=0;j--)
+    table[i][j]=a[i]===b[j]?1+table[i+1][j+1]:Math.max(table[i+1][j],table[i][j+1])
+  add('b','Your answer')
+  const before=add('p','')
+  add('b','Suggested answer')
+  const after=add('p','')
+  let i=0,j=0
+  while(i<a.length||j<b.length){
+    if(a[i]===b[j]){before.append(a[i++]);after.append(b[j++]);continue}
+    const remove=j===b.length || (i<a.length && table[i+1][j]>=table[i][j+1])
+    const mark=document.createElement('mark')
+    mark.textContent=remove?a[i++]:b[j++]
+    if(remove) before.append(mark)
+    else after.append(mark)
   }
 }
-async function grammar() {
-  const {LocalLinter} = await import('harper.js')
-  const {binary} = await import('harper.js/binary')
-  return new LocalLinter({binary})
+function busy(value:boolean){
+  input.readOnly=value
+  document.querySelectorAll('button').forEach(b=>b.disabled=value)
 }
-let linter: Awaited<ReturnType<typeof grammar>> | undefined
-const models = new Map<string,Awaited<ReturnType<typeof load>>>()
-const ms = (start:number) => Math.round(performance.now()-start)+' ms'
-check.onclick = async () => {
-  const answer = input.value.trim()
-  if(!/[a-z]/i.test(answer)){ result.textContent='英語で回答を入力してください。'; return }
-  check.disabled = next.disabled = input.readOnly = true
-  const lines:string[] = []
-  const scores:number[] = []
-  let issues:number|undefined
-  try {
-    for(const name of ['TinyBERT-L-2','MiniLM-L-6']){
-      result.textContent = [...lines,name+' を準備中…'].join('\n')
-      try {
-        const start = performance.now()
-        const cached = models.has(name)
-        const run = models.get(name) ?? await load(name)
-        models.set(name,run)
-        const init = cached ? '' : ' ・ 初期化 '+ms(start)
-        const t = performance.now()
-        const score = await run(questions[index],answer)
-        scores.push(score)
-        lines.push(name+'　'+score.toFixed(2)+'\n推論 '+ms(t)+init)
-      } catch(e) {lines.push(name+' 読み込み・推論エラー: '+String(e).slice(0,180))}
+function fail(message:string){
+  worker?.terminate()
+  worker=undefined
+  info.textContent='Could not finish. Please retry. '+message
+  busy(false)
+}
+function run(test:boolean){
+  const answer=input.value.trim()
+  if(!test&&!/[a-z]/i.test(answer)){info.textContent='Type an English answer first.';return}
+  clear()
+  busy(true)
+  if(test) results.textContent=''
+  info.textContent=worker?'Checking…':'Preparing Gemma…'
+  let count=0,hits=0,total=0,correct=false
+  try{
+    worker??=new Worker(new URL('./engine.ts',import.meta.url),{type:'module'})
+    worker.onerror=e=>fail(e.message)
+    worker.onmessage=({data:d})=>{
+      if(d.error) return fail(d.error)
+      if(d.status) info.textContent=d.status
+      if(d.init!==undefined) init=d.init
+      if(d.verdict){
+        correct=d.verdict==='yes'
+        const label=correct?'Correct':d.verdict==='no'?'Incorrect':'Not sure'
+        if(test){
+          const expected=cases[count++][1]
+          total+=d.ms
+          if(expected===d.verdict) hits++
+          results.textContent+=d.answer+'\nExpected '+expected+' · Got '+d.verdict+' · '+d.ms+' ms\n\n'
+          time.textContent=hits+' / '+count+' matched · Average '+Math.round(total/count)+' ms · Setup '+init+' ms'
+        }else{
+          add('h2',label)
+          time.textContent='Check '+d.ms+' ms · Setup '+init+' ms'
+          if(d.verdict==='unknown') add('p','No clear verdict. Try rephrasing.')
+        }
+      }
+      if(d.feedback!==undefined){
+        const match=d.feedback.replace(/\*\*/g,'').match(/^Sentence:\s*(.+?)\s+Why:\s*([\s\S]+)/i)
+        if(match){
+          if(correct){add('b','Another way to say it');add('p',match[1])}
+          else compare(answer,match[1])
+          add('b','Why');add('p',match[2])
+        }else add('p',d.feedback||'No explanation available.')
+        time.textContent+=' · Feedback '+d.delay+' ms'
+      }
+      if(d.done){busy(false);info.textContent=test?'Test complete.':''}
     }
-    result.textContent = [...lines,'文法チェック中…'].join('\n')
-    try {
-      linter ??= await grammar()
-      const hints = await linter.lint(answer)
-      issues = hints.length
-      lines.push('Harper ・ 指摘 '+issues+' 件', ...hints.map(h=>'・'+h.message()))
-    } catch(e){ linter=undefined; lines.push('文法チェック失敗: '+String(e).slice(0,160)) }
-    // 検索用モデルの生スコアを比較するための仮の境界値
-    const verdict = scores.length!==2 || issues===undefined ? '判定保留 ・ 再試行してください'
-      : issues ? '表現を確認しよう' : scores.every(s=>s>=0) ? 'OK（暫定）'
-      : scores.every(s=>s<0) ? '質問との関連が弱いかも' : '判定が分かれました'
-    result.textContent = [verdict,...lines,'関連度の生スコアを表示。両方が 0 以上で指摘なしの場合に仮の OK とします。'].join('\n\n')
-  } finally {check.disabled = next.disabled = input.readOnly = false}
+    worker.postMessage({question:questions[test?0:index],answers:test?cases.map(c=>c[0]):[answer],test})
+  }catch(e){fail(String(e))}
 }
+get('#check').onclick=()=>run(false)
+get('#test').onclick=()=>run(true)
