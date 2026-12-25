@@ -498,8 +498,8 @@ button.header-title:active {
   line-height: 1.75;
   color: var(--text);
   white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .tl-text.is-dummy {
