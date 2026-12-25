@@ -28,13 +28,13 @@ mark{background:#ffddd2;color:#862e19;border-radius:4px}
 summary{cursor:pointer;font-weight:700}
 #results{font-size:14px;margin-top:12px}
 footer{margin-top:16px}
-</style>
+label{display:flex;align-items:center;justify-content:space-between;margin-top:14px;font-size:14px}select{font:16px system-ui;color:inherit;padding:6px 12px;border:1px solid #c5d4cb;border-radius:10px;background:white}</style>
 <main>
 <header>Daily English <small></small></header><progress max="30"></progress>
 <article><span>CONVERSATION</span><h1></h1></article>
 <textarea rows="3" maxlength="300" placeholder="Type your answer…" aria-label="Your answer" autocapitalize="sentences" spellcheck="false"></textarea>
 <nav><button id="check">Check answer</button><button id="next">Next →</button></nav>
-<div role="status" id="status"></div>
+<label>Verdict token limit<select id="limit"><option>4</option><option>16</option><option>32</option></select></label><div role="status" id="status"></div>
 <section aria-live="polite"></section>
 <div id="time"></div>
 <details><summary>Test SmolLM2 · 10 answers</summary>

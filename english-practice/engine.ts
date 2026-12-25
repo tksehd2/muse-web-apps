@@ -58,12 +58,12 @@ async function load(){
     const value = (output[0] as {generated_text:unknown}).generated_text
     const text = Array.isArray(value) ? value.at(-1)?.content : value
     if(typeof text !== 'string') throw Error('Unexpected response format.')
-    return text.trim()
+    return text
   }
 }
 
 let generate:Awaited<ReturnType<typeof load>> | undefined
-self.onmessage = async ({data:{question,answers,test}}) => {
+self.onmessage = async ({data:{question,answers,test,limit}}) => {
   try {
     logs.length=0
     generate ??= await load()
@@ -71,9 +71,9 @@ self.onmessage = async ({data:{question,answers,test}}) => {
       const sample = 'Question: '+JSON.stringify(question)+'\nAnswer: '+JSON.stringify(answer)
       send({status:'Checking…'})
       const start = now()
-      const raw = await generate('Judge the English answer. Accept natural short replies, negatives and omitted details already in the question. Reject grammar errors, unrelated replies and wrong time frames. Reply only YES or NO.\n'+sample,4)
-      const verdict = raw.match(/^(?:\*\*)?(yes|no)\b/i)?.[1]?.toLowerCase() ?? 'unknown'
-      send({verdict,ms:elapsed(start),answer})
+      const raw = await generate('Judge the English answer. Accept natural short replies, negatives and omitted details already in the question. Reject grammar errors, unrelated replies and wrong time frames. Reply only YES or NO.\n'+sample,limit)
+      const verdict = raw.trim().match(/^(?:\*\*)?(yes|no)\b/i)?.[1]?.toLowerCase() ?? 'unknown'
+      send({verdict,raw,ms:elapsed(start),answer})
       if(test || verdict==='unknown') continue
       send({status:'Writing feedback…'})
       const t = now()
@@ -81,7 +81,7 @@ self.onmessage = async ({data:{question,answers,test}}) => {
         ? 'Give a natural alternative with the same meaning, then explain why the original works.'
         : 'Correct the answer with minimal edits. If unrelated, give an example answer. Explain the problem.'
       const feedback = await generate('You teach conversational English. '+task+' Use exactly two lines in English, without markdown:\nSentence: <one English sentence>\nWhy: <one short explanation>\n'+sample,88)
-      send({feedback,delay:elapsed(t)})
+      send({feedback:feedback.trim(),delay:elapsed(t)})
     }
     send({done:true})
   } catch(e){ failure(e) }

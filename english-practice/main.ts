@@ -86,7 +86,9 @@ function compare(answer:string,suggestion:string){
     else after.append(mark)
   }
 }
+const limitSelect=document.querySelector<HTMLSelectElement>('#limit')!
 function busy(value:boolean){
+  limitSelect.disabled=value
   input.readOnly=value
   document.querySelectorAll('button').forEach(b=>b.disabled=value)
 }
@@ -101,8 +103,9 @@ function run(test:boolean){
   const answer=input.value.trim()
   if(!test&&!/[a-z]/i.test(answer)){info.textContent='Type an English answer first.';return}
   clear()
+  const limit=Number(limitSelect.value)
   busy(true)
-  if(test) results.textContent=''
+  if(test) results.textContent='Token limit: '+limit+'\n\n'
   info.textContent=worker?'Checking…':'Preparing SmolLM2…'
   let count=0,hits=0,total=0,correct=false
   try{
@@ -114,16 +117,18 @@ function run(test:boolean){
       if(d.status) info.textContent=d.status
       if(d.init!==undefined) init=d.init
       if(d.verdict){
+        const raw='Raw output: '+JSON.stringify(d.raw)
         correct=d.verdict==='yes'
         const label=correct?'Correct':d.verdict==='no'?'Incorrect':'Not sure'
         if(test){
           const expected=cases[count++][1]
           total+=d.ms
           if(expected===d.verdict) hits++
-          results.textContent+=d.answer+'\nExpected '+expected+' · Got '+d.verdict+' · '+d.ms+' ms\n\n'
+          results.textContent+=d.answer+'\nExpected '+expected+' · Got '+d.verdict+' · '+d.ms+' ms\n'+raw+'\n\n'
           time.textContent=hits+' / '+count+' matched · Average '+Math.round(total/count)+' ms · Setup '+init+' ms'
         }else{
           add('h2',label)
+          add('p','Token limit: '+limit+'\n'+raw)
           time.textContent='Check '+d.ms+' ms · Setup '+init+' ms'
           if(d.verdict==='unknown') add('p','No clear verdict. Try rephrasing.')
         }
@@ -139,7 +144,7 @@ function run(test:boolean){
       }
       if(d.done){busy(false);info.textContent=test?'Test complete.':''}
     }
-    worker.postMessage({question:questions[test?0:index],answers:test?cases.map(c=>c[0]):[answer],test})
+    worker.postMessage({question:questions[test?0:index],answers:test?cases.map(c=>c[0]):[answer],test,limit})
   }catch(e){fail(String(e))}
 }
 get('#check').onclick=()=>run(false)
