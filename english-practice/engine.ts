@@ -6,15 +6,50 @@ const send = (data:object) => self.postMessage(data)
 const now = () => performance.now()
 const elapsed = (start:number) => Math.round(now()-start)
 
+const report = (status:string) => send({status})
+const logs:string[]=[]
+function describe(value:unknown):string {
+  if(value instanceof Error) return [value.name+': '+value.message,value.stack,value.cause && String(value.cause)].filter(Boolean).join('\n')
+  return String(value)
+}
+// WASM が数値だけを投げる場合に備え、直前の診断出力を保持する
+for(const key of ['warn','error'] as const){
+  const original=console[key].bind(console)
+  console[key]=(...args:unknown[])=>{
+    original(...args)
+    logs.push(args.map(describe).join(' ').slice(0,480))
+    if(logs.length>4) logs.shift()
+  }
+}
+let lastFile='', lastMB=-1
+function progress(p:{status:string,file?:string,loaded?:number}){
+  const file=p.file
+  if(!file) return
+  const label=file.includes('tokenizer')?'Tokenizer':file.includes('onnx')?'Model':'Configuration'
+  if(p.status==='initiate'||p.status==='download') report(label+' · Loading '+file)
+  if(p.status==='progress' && file.endsWith('onnx_data')){
+    const mb=Math.floor((p.loaded??0)/1e6)
+    if(mb!==lastMB) report('Model · Loading weights · '+mb+' MB')
+    lastMB=mb
+  }
+  if(p.status==='done'){
+    lastFile=file
+    report(file.endsWith('onnx_data')?'Weights loaded · Preparing ONNX runtime and session':label+' · Loaded '+file)
+  }
+}
+function failure(e:unknown){
+  const details=[describe(e).slice(0,1200),lastFile && 'Last file loaded: '+lastFile,...logs]
+  send({error:details.filter(Boolean).join('\n')||'Unknown runtime error'})
+}
+self.addEventListener('unhandledrejection',e=>failure(e.reason))
 async function load(){
+  report('Loading Gemma files…')
   const start = now()
   const generator = await pipeline('text-generation','onnx-community/gemma-3-270m-it-ONNX',{
     dtype:'q4', device:'wasm',
-    progress_callback: (p:any) => {
-      if(p.status==='progress' && p.file?.endsWith('onnx_data'))
-        send({status:'Loading Gemma · '+Math.round(p.loaded/1e6)+' MB'})
-    }
+    progress_callback: progress
   })
+  report('ONNX session ready')
   send({init:elapsed(start)})
   return async (prompt:string,limit:number) => {
     const output = await generator([{role:'user',content:prompt}],{
@@ -30,6 +65,7 @@ async function load(){
 let generate:Awaited<ReturnType<typeof load>> | undefined
 self.onmessage = async ({data:{question,answers,test}}) => {
   try {
+    logs.length=0
     generate ??= await load()
     for(const answer of answers){
       const sample = 'Question: '+JSON.stringify(question)+'\nAnswer: '+JSON.stringify(answer)
@@ -48,6 +84,5 @@ self.onmessage = async ({data:{question,answers,test}}) => {
       send({feedback,delay:elapsed(t)})
     }
     send({done:true})
-  } catch(e){ send({error:String(e).slice(0,230)}) }
+  } catch(e){ failure(e) }
 }
-

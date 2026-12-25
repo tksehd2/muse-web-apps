@@ -93,7 +93,8 @@ function busy(value:boolean){
 function fail(message:string){
   worker?.terminate()
   worker=undefined
-  info.textContent='Could not finish. Please retry. '+message
+  const stage=info.textContent
+  info.textContent=['Check failed · Please retry', 'Transformers.js 4.3.2 · Q4 · WASM', 'Last event: '+stage, message].join('\n')
   busy(false)
 }
 function run(test:boolean){
@@ -106,7 +107,8 @@ function run(test:boolean){
   let count=0,hits=0,total=0,correct=false
   try{
     worker??=new Worker(new URL('./engine.ts',import.meta.url),{type:'module'})
-    worker.onerror=e=>fail(e.message)
+    worker.onerror=e=>fail([e.message||'Worker stopped',e.filename,e.lineno].filter(Boolean).join(':'))
+    worker.onmessageerror=()=>fail('Worker message could not be read.')
     worker.onmessage=({data:d})=>{
       if(d.error) return fail(d.error)
       if(d.status) info.textContent=d.status
